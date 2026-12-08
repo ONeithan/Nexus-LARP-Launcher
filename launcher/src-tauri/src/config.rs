@@ -95,9 +95,9 @@ pub struct LauncherConfig {
     pub doomsday_amd_dir: String,
     #[serde(default)]
     pub nexus_booster_enabled: bool,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     pub doomsday_audio_fix: bool,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     pub doomsday_safe_queues: bool,
     #[serde(default = "default_doomsday_owned_addons")]
     pub doomsday_owned_addons: String,
@@ -110,7 +110,7 @@ fn default_true() -> bool {
 }
 
 fn default_amd_fg_backend() -> String {
-    "xess".to_string()
+    "fsr".to_string()
 }
 
 fn default_runtime_engine() -> String {
@@ -174,13 +174,13 @@ impl Default for LauncherConfig {
             amd_compiler_guard: true,
             amd_antilag2: false,
             amd_pipeline_hold_drawn: true,
-            amd_fg_backend: "xess".to_string(),
+            amd_fg_backend: "fsr".to_string(),
             runtime_engine: "larp".to_string(),
             doomsday_nvidia_dir: String::new(),
             doomsday_amd_dir: String::new(),
             nexus_booster_enabled: false,
-            doomsday_audio_fix: true,
-            doomsday_safe_queues: true,
+            doomsday_audio_fix: false,
+            doomsday_safe_queues: false,
             doomsday_owned_addons: "all".to_string(),
             last_seen_launcher_version: String::new(),
         }

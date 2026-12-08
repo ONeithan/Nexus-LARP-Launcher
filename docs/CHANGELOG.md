@@ -2,6 +2,14 @@
 
 Todas as alterações relevantes deste projeto estão documentadas em ordem cronológica reversa.
 
+## [1.0.4] (Fix 8 GB VRAM Spill 30–45+ FPS, Flags `v1.2.6-rc.2` / `larp-amd 4.6.1`, Doomsday NVIDIA Paralelo & Fix FSR/XeSS AMD) - 2026-12-08
+
+### Adicionado / Corrigido
+- **Fix Gargalo 8 GB VRAM em `Ultra 40+ FPS` (`mods.rs`, `HomePage.tsx`, `CachePage.tsx`)**: para GPUs `<= 8.5 GB`, `toggle_quality_fps_boost_mod_at` (`ultra_40fps`) passa a aplicar `texture_detail = "2 levels down"` e `stream_budget = "2048"` (`ms_doc` + `options.ini`), enquanto a Home envia `fgMode = 'off'` inicial em `<= 8.5 GB` para zerar o spill de VRAM para RAM compartilhada via PCIe (`1073 MB -> ~0 MB`). `CachePage.tsx` e chip da Home atualizados destacando `1024 MiB` como ideal oficial para 8 GB (`2048 MiB` para `>= 10 GB`).
+- **Flags `v1.2.6-rc.2` / `larp-amd 4.6.1` & Defaults Doomsday NVIDIA (`effective_settings.rs`, `config.rs`, `ModsPage.tsx`)**: `LARP_WAIT_SPIN_US` ajustado para `"50"`, adicionados `LARP_PIPELINE_WAIT_MS="8"`, `LARP_DSP_REVERB="0"` e `LARP_NO_TEARING="1"`; `doomsday_audio_fix` e `doomsday_safe_queues` tornam-se opt-in (`false` por padrão) preservando paralelismo multi-fila e threads de gravação em NVIDIA enquanto AMD RDNA mantém proteção automática (`DOOMSDAY_ONE_QUEUE=1` + `DOOMSDAY_COPIES_ON_GRAPHICS=1`).
+- **Correção AMD FSR vs XeSS (`Az0uss`) & `save_graphics_settings` (`effective_settings.rs`, `commands.rs`, `config.rs`)**: `amd_fg_backend` padrão alterado para `"fsr"`, `effective_settings.rs` respeita explicitamente `frame_generator = fsr` / `off` no `settings.ini` sem cair em `xess`, e `save_graphics_settings` escreve `options.ini` no `active_runtime_dir` sincronizando `amd_fg_backend`.
+- **Empacotamento `dist's/v1.0.4/`**: `Nexus-LARP-Launcher.exe` (`8.668.160` bytes · SHA-256 `c7f310ae4078c10613d2e95be0a0fab239b2c0fea293f0cc1e41804b232ccae1`) + `SHA256SUMS.txt`.
+
 ## [1.0.3] (4 Runtimes, Modo Ultra 40+ FPS, Escudo Anti-Crash Bug Reports, Tradução EN 100% & "O que há de novo") - 2026-12-08
 
 ### Adicionado / Corrigido

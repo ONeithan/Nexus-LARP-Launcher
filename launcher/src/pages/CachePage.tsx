@@ -40,6 +40,7 @@ export function CachePage({
   const [overview, setOverview] = useState<CacheOverview | null>(null);
   const [history, setHistory] = useState<OperationHistoryEntry[]>([]);
   const [busy, setBusy] = useState(false);
+  const is8GbOrLess = snapshot.hardware.gpu.vram_mb > 0 && snapshot.hardware.gpu.vram_mb <= 8500;
 
   async function reload() {
     try {
@@ -231,12 +232,12 @@ export function CachePage({
               </div>
               <p className="text-xs text-[#A1A1AA] mt-1">
                 {tr(
-                  'O padrão de 512 MiB do driver NVIDIA pode esgotar durante compilação pesada de shaders (0x887A0005). 2048 MiB é a mitigação recomendada.',
-                  'NVIDIA driver default 512 MiB shader heap can exhaust during heavy shader compilation (0x887A0005). 2048 MiB is the recommended mitigation.',
+                  'O padrão de 512 MiB do driver NVIDIA pode esgotar durante compilação pesada (0x887A0005). Recomendado oficial (`v1.2.6-rc.2` / `faq.md`): **1024 MiB em GPUs de 8 GB** (economiza 1 GB de VRAM contra queda de FPS/spill) e **2048 MiB em GPUs >= 10 GB**.',
+                  'NVIDIA driver default 512 MiB can exhaust during heavy shader compilation (0x887A0005). Official recommendation (`v1.2.6-rc.2` / `faq.md`): **1024 MiB on 8 GB GPUs** (saves 1 GB VRAM against PCIe spill) and **2048 MiB on >= 10 GB GPUs**.',
                 )}
               </p>
             </div>
-            <StatusBadge tone={heap?.heap_mb === 2048 ? 'success' : 'warning'}>
+            <StatusBadge tone={heap?.heap_mb === 1024 || heap?.heap_mb === 2048 ? 'success' : 'warning'}>
               {heap?.heap_mb ? `${heap.heap_mb} MiB ${tr('ativo', 'active')}` : tr('Padrão 512 MiB', 'Default 512 MiB')}
             </StatusBadge>
           </div>
@@ -249,18 +250,30 @@ export function CachePage({
             <button
               type="button"
               disabled={busy || running}
-              onClick={() => handleNvHeap(2048)}
-              className="nexus-play-glow px-4 py-2 rounded-xl text-xs font-semibold text-white disabled:opacity-40"
+              onClick={() => handleNvHeap(1024)}
+              className={
+                is8GbOrLess
+                  ? 'nexus-play-glow px-4 py-2 rounded-xl text-xs font-semibold text-white disabled:opacity-40'
+                  : 'px-3.5 py-2 rounded-xl text-xs font-medium bg-[#191927] border border-white/10 hover:border-white/25 text-white disabled:opacity-40'
+              }
             >
-              {tr('Aplicar 2048 MiB (UAC)', 'Apply 2048 MiB (UAC)')}
+              {is8GbOrLess
+                ? tr('Aplicar 1024 MiB — Ideal 8 GB (UAC)', 'Apply 1024 MiB — Ideal 8 GB (UAC)')
+                : tr('Aplicar 1024 MiB (UAC)', 'Apply 1024 MiB (UAC)')}
             </button>
             <button
               type="button"
               disabled={busy || running}
-              onClick={() => handleNvHeap(1024)}
-              className="px-3.5 py-2 rounded-xl text-xs font-medium bg-[#191927] border border-white/10 hover:border-white/25 text-white disabled:opacity-40"
+              onClick={() => handleNvHeap(2048)}
+              className={
+                !is8GbOrLess
+                  ? 'nexus-play-glow px-4 py-2 rounded-xl text-xs font-semibold text-white disabled:opacity-40'
+                  : 'px-3.5 py-2 rounded-xl text-xs font-medium bg-[#191927] border border-white/10 hover:border-white/25 text-white disabled:opacity-40'
+              }
             >
-              {tr('Aplicar 1024 MiB (UAC)', 'Apply 1024 MiB (UAC)')}
+              {!is8GbOrLess
+                ? tr('Aplicar 2048 MiB — >=10 GB (UAC)', 'Apply 2048 MiB — >=10 GB (UAC)')
+                : tr('Aplicar 2048 MiB (UAC)', 'Apply 2048 MiB (UAC)')}
             </button>
             <button
               type="button"

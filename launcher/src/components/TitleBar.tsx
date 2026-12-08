@@ -58,10 +58,10 @@ export function TitleBar({
         <button
           type="button"
           onClick={onOpenWhatsNew}
-          title={tr('O que há de novo na v1.0.3', "What's new in v1.0.3")}
+          title={tr('O que há de novo na v1.0.4', "What's new in v1.0.4")}
           className="text-xs font-semibold px-2 py-0.5 rounded-md bg-white/5 hover:bg-[#8B5CF6]/20 hover:border-[#8B5CF6]/50 text-[#A1A1AA] hover:text-white border border-white/10 shrink-0 transition-colors cursor-pointer"
         >
-          v1.0.3
+          v1.0.4
         </button>
         {launcherUpdateVersion && onApplyLauncherUpdate && (
           <button

@@ -683,13 +683,19 @@ export function HomePage({
                           await api.setFpsBoostMod(true);
                           onToast('success', tr('Mod FPS Boost 30+ aplicado (snapshot salvo).', 'FPS Boost 30+ applied (snapshot saved).'));
                         } else if (mode.id === 'ultra40') {
-                          await api.setQualityFpsBoostMod(true, 'ultra_40fps');
+                          const is8Gb = hardware.gpu.vram_mb > 0 && hardware.gpu.vram_mb <= 8500;
+                          await api.setQualityFpsBoostMod(true, 'ultra_40fps', is8Gb ? 'off' : '2x');
                           onToast(
                             'success',
-                            tr(
-                              'Modo Ultra 40+ FPS + Nexus Turbo Booster aplicados!',
-                              'Ultra 40+ FPS Mode + Nexus Turbo Booster applied!',
-                            ),
+                            is8Gb
+                              ? tr(
+                                  'Modo Ultra 40+ FPS (8 GB VRAM) aplicado: texturas 2 levels down + stream 2048 MB + FG Off + Booster para zerar spill PCIe!',
+                                  'Ultra 40+ FPS (8 GB VRAM) applied: 2 levels down textures + 2048 MB stream + FG Off + Booster to eliminate PCIe spill!',
+                                )
+                              : tr(
+                                  'Modo Ultra 40+ FPS + Nexus Turbo Booster aplicados!',
+                                  'Ultra 40+ FPS Mode + Nexus Turbo Booster applied!',
+                                ),
                           );
                         } else {
                           const safeTier = config.mod_quality_fps_tier === 'ultra_40fps' ? 'quality' : config.mod_quality_fps_tier;
@@ -759,7 +765,7 @@ export function HomePage({
             <span className="flex items-center gap-1.5 font-medium">
               <Cpu className="w-3.5 h-3.5 text-[#A78BFA]" /> GPU & Shader Heap
             </span>
-            <StatusBadge tone={nvHeap?.heap_mb === 2048 ? 'success' : 'warning'}>
+            <StatusBadge tone={nvHeap?.heap_mb === 1024 || nvHeap?.heap_mb === 2048 ? 'success' : 'warning'}>
               {nvHeap?.heap_mb ? `${nvHeap.heap_mb} MiB` : tr('Padrão', 'Default')}
             </StatusBadge>
           </div>

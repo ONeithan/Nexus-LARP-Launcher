@@ -1,12 +1,21 @@
 # Relatório de Testes e Validação — Nexus LARP Launcher (`docs/TEST-REPORT.md`)
 
 **Data:** 2026-12-08  
-**Versão testada:** `1.0.3` (`LARP + Doomsday 4-in-1`, `Modo Ultra 40+ FPS`, `Escudo Filas Seguras 0x887A`, `Nexus Turbo Booster`, `EN 100%`, `Perfis S/X`, `Anti-Lag 2 / XeSS / RT / Motion Blur`, `"O que há de novo"`)  
+**Versão testada:** `1.0.4` (`Fix 8 GB VRAM Spill 30–45+ FPS`, `LARP v1.2.6-rc.2 / larp-amd 4.6.1 Flags`, `Doomsday NVIDIA Multi-Queue`, `AMD FSR vs XeSS Fix`)  
 **Toolchain:** `rustc 1.100.1` (`stable-x86_64-pc-windows-gnu`), `w64devkit GCC`, `Node v24.18.0`, `npm 11.16.0`
 
 ---
 
-## 1. Resumo dos Resultados Executados na v1.0.3
+## 1. Resumo dos Resultados Executados na v1.0.4
+
+| Suíte / Verificação | Comando / Método | Resultado Real Observado |
+|---|---|---|
+| Backend Rust (`cargo test`) | `cargo test -- --nocapture` (`launcher/src-tauri`) | **43 passed / 0 failed** (`1 ignored` — `live_discord_ipc_handshake_and_set_activity`, zero warnings) — inclui `amd_fsr_frame_generator_in_ini_is_not_overridden_by_xess`, `ultra_40fps_tier_applies_full_relief_booster_and_restores_snapshot`, `doomsday_runtime_and_nexus_booster_emit_expected_env_vars` |
+| TypeScript + Vite Build (`v1.0.4`) | `npx tsc --noEmit && npm run build` | **PASSOU** (`exit 0`, `1633` módulos transformados, `8.22s`) |
+| Build Standalone `v1.0.4` | `npm run tauri build -- --no-bundle` + `cargo build --release` (`launcher/standalone-exe`) | **PASSOU** — gerado único **`Nexus-LARP-Launcher.exe`** (`8.668.160` bytes · `ProductVersion='1.0.4'`, `SHA256='c7f310ae4078c10613d2e95be0a0fab239b2c0fea293f0cc1e41804b232ccae1'`) |
+| Smoke Test Isolado Zero-AppData (`v1.0.4`) | Execução de `dist's/v1.0.4/Nexus-LARP-Launcher.exe --root <tmp>\TestDrive` em pasta vazia | **PASSOU** — **`PRODUCT_VERSION=1.0.4`**, **`WORKSPACE_CREATED=True`**, **`PORTABLE_WEBVIEW2=True`**, **`APPDATA_NEW_WEBVIEW2_COUNT=0`**, log `[2026-12-08 16:01:19] [INFO] Nexus LARP Launcher v1.0.4 iniciado.` |
+
+## Histórico Anterior — v1.0.3
 
 | Suíte / Verificação | Comando / Método | Resultado Real Observado |
 |---|---|---|

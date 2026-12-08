@@ -1,5 +1,16 @@
 # PROGRESS — Nexus LARP Launcher
 
+## 2026-12-08 — v1.0.4 (Fix 8 GB VRAM Spill 30–45+ FPS Reais, Flags `v1.2.6-rc.2`, Doomsday NVIDIA Paralelo & Fix FSR/XeSS AMD em `dist's/v1.0.4/` — Concluída)
+
+### Entregas e Verificações Reais
+- **Causa raiz real de `15 (45) FPS` no `play.log.err` (GPU NVIDIA de 8 GB VRAM):** identificado spill de `1073 MB` para RAM compartilhada via PCIe + `43.9M/min` recusas de streaming por uso de `nv-profile 2048 MiB`, `texture_detail=1 level down`, `stream_budget=2560`, `3x FG` e tier `"quality"` em vez de `Ultra 40+ FPS`.
+- **Correções VRAM 8 GB & Doomsday NVIDIA (`mods.rs`, `HomePage.tsx`, `CachePage.tsx`, `config.rs`, `effective_settings.rs`):** `Ultra 40+ FPS` em `<= 8.5 GB` passa a usar `2 levels down` + `stream_budget=2048` + FG inicial `Off`; **Cache & Shaders** destaca **`1024 MiB`** como recomendado oficial para 8 GB; `doomsday_audio_fix` e `doomsday_safe_queues` passam a opt-in na NVIDIA (mantidos automáticos em AMD); Booster atualizado com `LARP_WAIT_SPIN_US=50`, `LARP_PIPELINE_WAIT_MS=8`, `LARP_DSP_REVERB=0`, `LARP_NO_TEARING=1`.
+- **Correção AMD FSR vs XeSS (`Az0uss`) & `save_graphics_settings` (`effective_settings.rs`, `commands.rs`, `config.rs`):** `amd_fg_backend` padrão alterado para `"fsr"`, `frame_generator = fsr` no INI não sofre override para `xess`, e `save_graphics_settings` usa `active_runtime_dir`.
+- **Artefato em `dist's/v1.0.4/`:** `Nexus-LARP-Launcher.exe` (`8.668.160` bytes · SHA-256 `c7f310ae4078c10613d2e95be0a0fab239b2c0fea293f0cc1e41804b232ccae1`) + `SHA256SUMS.txt`.
+- **Verificações:** `cargo test` (`43 passed / 0 failed / 1 ignored`), `tsc && vite build` (`1633` módulos, `exit 0`), smoke test isolado Zero-AppData (`PRODUCT_VERSION=1.0.4`, `WORKSPACE_CREATED=True`, `PORTABLE_WEBVIEW2=True`, `APPDATA_NEW_WEBVIEW2_COUNT=0`).
+
+---
+
 ## 2026-12-08 — v1.0.3 (4 Runtimes, Modo Ultra 40+ FPS, Correções dos 10 Bug Reports Doomsday/AMD, Tradução EN 100%, Perfis S/X & "O que há de novo" em `dist's/v1.0.3/` — Concluída)
 
 ### Entregas e Verificações Reais

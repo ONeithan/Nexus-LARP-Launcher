@@ -221,7 +221,7 @@ export function SettingsPage({
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#09090F] border border-white/10 p-3.5 text-xs">
             <div>
               <div className="font-semibold text-white">
-                {tr('Versão atual do Launcher', 'Current Launcher version')}: v1.0.3
+                {tr('Versão atual do Launcher', 'Current Launcher version')}: v1.0.4
               </div>
               <div className="text-[#A1A1AA]">
                 {launcherUpdate?.update_available
@@ -241,7 +241,7 @@ export function SettingsPage({
                 onClick={onOpenWhatsNew}
                 className="px-3 py-1.5 rounded-lg bg-[#8B5CF6]/20 border border-[#8B5CF6]/45 hover:bg-[#8B5CF6]/30 text-[#E9D5FF] flex items-center gap-1.5"
               >
-                {tr('O que há de novo (v1.0.3)', "What's New (v1.0.3)")}
+                {tr('O que há de novo (v1.0.4)', "What's New (v1.0.4)")}
               </button>
               <button
                 type="button"

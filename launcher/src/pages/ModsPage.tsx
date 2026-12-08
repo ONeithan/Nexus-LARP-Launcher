@@ -262,8 +262,8 @@ export function ModsPage({ snapshot, diagnostics, onRefresh, onToast }: ModsPage
                 'Fix Doomsday audio stuttering (`DOOMSDAY_RECORD_SIDE=off`)',
               )}
               description={tr(
-                'Aplicada automaticamente no Doomsday segundo o fix da comunidade.',
-                'Automatically applied on Doomsday launch per community audio fix.',
+                'Opt-in: só ative se ouvir áudio picotando (mantê-lo desligado preserva prioridade máxima nas threads do Doomsday NVIDIA).',
+                'Opt-in: enable only if audio crackles (keeping off preserves maximum Doomsday thread scheduling throughput).',
               )}
             />
           </div>
@@ -287,8 +287,8 @@ export function ModsPage({ snapshot, diagnostics, onRefresh, onToast }: ModsPage
                 'Anti-Crash 0x887A0005 / 0x887A0006 Shield',
               )}
               description={tr(
-                'Injeta DOOMSDAY_COPIES_ON_GRAPHICS=1 + DOOMSDAY_ONE_QUEUE=1 para evitar "no list for the copy queue" e travamentos TDR multi-fila.',
-                'Injects DOOMSDAY_COPIES_ON_GRAPHICS=1 + DOOMSDAY_ONE_QUEUE=1 to prevent copy-queue and multi-queue TDR crashes.',
+                'Automático em AMD RDNA; em NVIDIA mantenha Off para máximo paralelismo multi-fila (ligue só se houver Device Hung).',
+                'Auto-enabled on AMD RDNA; keep Off on NVIDIA for full multi-queue throughput unless experiencing Device Hung crashes.',
               )}
             />
           </div>
@@ -296,8 +296,8 @@ export function ModsPage({ snapshot, diagnostics, onRefresh, onToast }: ModsPage
             <div className="font-semibold text-white">
               {tr('Flags verificados injetados automaticamente:', 'Verified Booster flags injected:')}
             </div>
-            <div>• LARP: <code>LARP_CORES=fast</code>, <code>LARP_COPY_MEMO=1</code>, <code>LARP_QUAD_PREWARM=1</code>, <code>LARP_WAIT_SPIN_US=150</code>, <code>LARP_AUDIO_LOCK=1</code></div>
-            <div>• Doomsday: <code>DOOMSDAY_CORES=fast</code>, <code>DOOMSDAY_FEED_MERGE=1</code>, <code>DOOMSDAY_SEND_ONCE=1</code>, <code>DOOMSDAY_WC_KEEP_MB</code>, <code>DOOMSDAY_DSTORAGE_CACHE_GB=8</code>, <code>DOOMSDAY_COPIES_ON_GRAPHICS=1</code>, <code>DOOMSDAY_ONE_QUEUE=1</code>, <code>DOOMSDAY_STREAMLINE_DIR</code></div>
+            <div>• LARP: <code>LARP_CORES=fast</code>, <code>LARP_WAIT_SPIN_US=50</code>, <code>LARP_PIPELINE_WAIT_MS=8</code>, <code>LARP_DSP_REVERB=0</code>, <code>LARP_NO_TEARING=1</code>, <code>LARP_COPY_MEMO=1</code>, <code>LARP_QUAD_PREWARM=1</code>, <code>LARP_AUDIO_LOCK=1</code></div>
+            <div>• Doomsday: <code>DOOMSDAY_CORES=fast</code>, <code>DOOMSDAY_FEED_MERGE=1</code>, <code>DOOMSDAY_SEND_ONCE=1</code>, <code>DOOMSDAY_WC_KEEP_MB</code>, <code>DOOMSDAY_DSTORAGE_CACHE_GB=8</code>, <code>DOOMSDAY_STREAMLINE_DIR</code></div>
           </div>
         </div>
       </div>

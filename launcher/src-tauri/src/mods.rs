@@ -457,7 +457,18 @@ pub fn toggle_fps_boost_mod_at(
         for (k, v) in FPS_BOOST_MENU_KEYS {
             ms_doc.set("", k, v);
         }
-        let sb = safe_stream_budget_for_vram(gpu_vram_mb);
+        let is_ultra40 = cfg.mod_quality_fps_tier == "ultra_40fps";
+        let sb = if is_ultra40 {
+            if gpu_vram_mb > 0 && gpu_vram_mb <= 8_500 {
+                "2048"
+            } else if gpu_vram_mb > 8_500 {
+                "3072"
+            } else {
+                "default"
+            }
+        } else {
+            safe_stream_budget_for_vram(gpu_vram_mb)
+        };
         ms_doc.set("", "stream_budget", sb);
         if let Some(cb) = safe_card_budget_for_vram(gpu_vram_mb) {
             ms_doc.set("", "card_budget", cb);
@@ -708,7 +719,18 @@ pub fn toggle_quality_fps_boost_mod_at(
         for (k, v) in QUALITY_FPS_MENU_KEYS {
             ms_doc.set("", k, v);
         }
-        let sb = safe_stream_budget_for_vram(gpu_vram_mb);
+        let is_ultra40 = cfg.mod_quality_fps_tier == "ultra_40fps";
+        let sb = if is_ultra40 {
+            if gpu_vram_mb > 0 && gpu_vram_mb <= 8_500 {
+                "2048"
+            } else if gpu_vram_mb > 8_500 {
+                "3072"
+            } else {
+                "default"
+            }
+        } else {
+            safe_stream_budget_for_vram(gpu_vram_mb)
+        };
         ms_doc.set("", "stream_budget", sb);
         if let Some(cb) = safe_card_budget_for_vram(gpu_vram_mb) {
             ms_doc.set("", "card_budget", cb);
@@ -749,7 +771,6 @@ pub fn toggle_quality_fps_boost_mod_at(
             .trim()
             .to_ascii_lowercase();
         let is_720p = cur_res == "1280x720";
-        let is_ultra40 = cfg.mod_quality_fps_tier == "ultra_40fps";
         let upscaler_mode = match (is_720p, cfg.mod_quality_fps_tier.as_str()) {
             (true, "ultra_40fps") => "balanced",
             (true, "high_fps") => "quality",
@@ -765,7 +786,7 @@ pub fn toggle_quality_fps_boost_mod_at(
             "dlss"
         };
         let safe_tex = if is_ultra40 {
-            if gpu_vram_mb > 0 && gpu_vram_mb <= 6_500 {
+            if gpu_vram_mb > 0 && gpu_vram_mb <= 8_500 {
                 "2 levels down"
             } else if gpu_vram_mb > 12_500 {
                 "full"
@@ -1224,7 +1245,12 @@ mod tests {
         assert!(cfg.mod_quality_fps_boost);
         assert_eq!(cfg.mod_quality_fps_tier, "ultra_40fps");
         assert!(cfg.nexus_booster_enabled);
+        let ms = load_ini(&title_data.join("menu_style.ini"));
+        assert_eq!(ms.get("", "stream_budget"), Some("2048"));
+        let opt = load_ini(&larp.join("options.ini"));
+        assert_eq!(opt.get("", "stream_budget"), Some("2048"));
         let st = load_ini(&title_data.join("settings.ini"));
+        assert_eq!(st.get("picture", "texture_detail"), Some("2 levels down"));
         assert_eq!(st.get("picture", "upscaler_mode"), Some("performance"));
         assert_eq!(st.get("picture", "motion_blur"), Some("off"));
         assert_eq!(st.get("untested", "async_compute_enabled"), Some("off"));

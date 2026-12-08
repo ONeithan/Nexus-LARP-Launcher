@@ -9,7 +9,7 @@ interface WhatsNewModalProps {
   onClose: () => void;
 }
 
-export const CURRENT_LAUNCHER_VERSION = '1.0.3';
+export const CURRENT_LAUNCHER_VERSION = '1.0.4';
 
 export function WhatsNewModal({ open, onClose }: WhatsNewModalProps) {
   const { tr } = useI18n();
@@ -17,58 +17,47 @@ export function WhatsNewModal({ open, onClose }: WhatsNewModalProps) {
 
   const itemsV103 = [
     {
-      badge: '4-in-1 Engine',
+      badge: 'v1.0.4 · 30–45+ FPS (8 GB)',
       title: tr(
-        'LARP (NVIDIA + AMD) & Doomsday (NVIDIA + AMD) unificados',
-        'Unified LARP (NVIDIA + AMD) & Doomsday (NVIDIA + AMD)',
+        'Fim do gargalo de VRAM 8 GB (PCIe Spill -> 0 MB)',
+        '8 GB VRAM Bottleneck Fix (Zero PCIe Shared Spill)',
       ),
       desc: tr(
-        'Alterne na Tela Inicial entre LARP e Doomsday (0.7.1+) e entre canais NVIDIA e AMD mantendo seus saves, caches e settings.ini compartilhados.',
-        'Switch between LARP and Doomsday (0.7.1+) and between NVIDIA & AMD directly on Home while sharing saves, caches, and settings.ini.',
+        'O modo "40+ FPS" agora calibra GPUs <= 8.5 GB com texture_detail = 2 levels down + stream_budget = 2048 MB + FG inicial Off (sem estourar 1.1 GB para RAM compartilhada), liberando 30–45+ FPS reais; Cache & Shaders também destaca 1024 MiB como recomendado oficial para 8 GB.',
+        '"40+ FPS" now sets 2 levels down textures + 2048 MB stream_budget + initial FG Off on <= 8.5 GB GPUs to stop 1.1 GB PCIe shared-RAM thrashing and unlock 30–45+ real base FPS, with 1024 MiB nv-profile highlighted for 8 GB cards.',
       ),
     },
     {
-      badge: '40+ FPS & Booster',
+      badge: 'v1.2.6-rc.2 & Doomsday',
       title: tr(
-        'Modo Ultra 40+ FPS + Nexus Turbo Booster & Escudo Anti-Crash 0x887A',
-        'Ultra 40+ FPS Mode + Nexus Turbo Booster & 0x887A Anti-Crash Shield',
+        'Novas flags LARP v1.2.6-rc.2 + Paralelismo Máximo no Doomsday NVIDIA',
+        'LARP v1.2.6-rc.2 Performance Flags + Full Doomsday NVIDIA Parallelism',
       ),
       desc: tr(
-        'Novo modo "Ultra 40+ FPS" com alívio completo de RT/sombras/água/Async Compute aliado ao Nexus Turbo Booster (LARP_CORES=fast, DOOMSDAY_FEED_MERGE=1, DOOMSDAY_WC_KEEP_MB, DOOMSDAY_STREAMLINE_DIR), Escudo de Filas Seguras (DOOMSDAY_ONE_QUEUE=1 + DOOMSDAY_COPIES_ON_GRAPHICS=1) contra 0x887A0005/0006 e fix de áudio DOOMSDAY_RECORD_SIDE=off.',
-        'New "Ultra 40+ FPS" preset combining full RT/shadow/water/Async Compute relief with Nexus Turbo Booster flags (LARP_CORES=fast, DOOMSDAY_FEED_MERGE=1, DOOMSDAY_WC_KEEP_MB, DOOMSDAY_STREAMLINE_DIR), Safe Queue Shield (DOOMSDAY_ONE_QUEUE=1 + DOOMSDAY_COPIES_ON_GRAPHICS=1) against 0x887A0005/0006 crashes, and DOOMSDAY_RECORD_SIDE=off.',
+        'Booster atualizado com LARP_DSP_REVERB=0 (menos CPU), LARP_NO_TEARING=1, LARP_PIPELINE_WAIT_MS=8 e LARP_WAIT_SPIN_US=50; no Doomsday NVIDIA, DOOMSDAY_ONE_QUEUE e DOOMSDAY_RECORD_SIDE=off agora são opt-in (automáticos apenas onde necessários) preservando 30–45 FPS nativos.',
+        'Booster now injects LARP_DSP_REVERB=0, LARP_NO_TEARING=1, LARP_PIPELINE_WAIT_MS=8, and LARP_WAIT_SPIN_US=50; on Doomsday NVIDIA, DOOMSDAY_ONE_QUEUE and DOOMSDAY_RECORD_SIDE=off are opt-in so multi-queue and recording priority stay fast.',
       ),
     },
     {
-      badge: 'Graphics',
+      badge: 'AMD & Bug Fixes',
       title: tr(
-        'Novos Controles Gráficos: Ray Tracing, Motion Blur, AMD Anti-Lag 2 e Intel XeSS',
-        'New Graphics Controls: Ray Tracing, Motion Blur, AMD Anti-Lag 2 & Intel XeSS',
+        'Fix FSR vs XeSS na AMD (`Az0uss`) + Escudo 0x887A0005 / 0x887A0006',
+        'AMD FSR vs XeSS Override Fix + 0x887A0005 / 0x887A0006 Shield',
       ),
       desc: tr(
-        'Adicionados controles diretos para ligar/desligar Ray Tracing, Motion Blur, AMD Anti-Lag 2 (LARP_ANTILAG2) e seletor de Frame Gen incluindo Intel XeSS.',
-        'Added direct toggles for Ray Tracing batch control, Motion Blur On/Off, AMD Anti-Lag 2, and Intel XeSS in Frame Generator.',
+        'Corrigido bug onde selecionar FSR como Frame Gen em larp-amd caía para XeSS (`libxess_fg.dll`); padrão AMD agora é FSR (mais rápido em 8 GB), `save_graphics_settings` grava no runtime ativo e Diagnóstico detecta `no list for the copy queue` / `amdxc64.dll`.',
+        'Fixed AMD bug where choosing FSR Frame Gen still loaded XeSS (`libxess_fg.dll`); AMD defaults to FSR, `save_graphics_settings` targets the active runtime, and Diagnostics detects `no list for the copy queue` & `amdxc64.dll`.',
       ),
     },
     {
-      badge: 'Updates & Build ID',
+      badge: '4-in-1 & EN UI',
       title: tr(
-        'Detecção de Builds AMD & Exibição Real de Releases',
-        'AMD Build Detection & Release Discovery Fix',
+        '4 Runtimes Unificados (LARP + Doomsday), Perfis S/X e Inglês Completo',
+        'Unified 4-Runtime Switcher, Series S/X Profiles & Full EN UI',
       ),
       desc: tr(
-        'Versões de larp-amd e doomsday agora são identificadas automaticamente (CHANGELOG / pasta / --version), e todas as 14+ releases AMD aparecem imediatamente na aba Atualizações.',
-        'larp-amd and doomsday versions are now auto-detected, and all 14+ AMD releases appear immediately in the Updates tab.',
-      ),
-    },
-    {
-      badge: 'Series S / X & i18n',
-      title: tr(
-        'Perfis Contextuais (Series S vs X), Botão de Controle e Inglês Completo',
-        'Console-Contextual Profiles (Series S vs X), Controller Recheck & Full EN UI',
-      ),
-      desc: tr(
-        'Perfis dedicados de Qualidade/Desempenho separados por console, botão "Verificar novamente" funcional ao vivo no aviso de controle e tradução EN completa em todas as abas.',
-        'Dedicated Series S and Series X Quality/Performance presets, working live "Check again" controller re-poll, and full English translation across all tabs.',
+        'Alternância rápida LARP/Doomsday x NVIDIA/AMD na Home compartilhando saves/cache, tradução 100% EN, Anti-Lag 2, XeSS, Motion Blur, Ray Tracing em lote, presets separados S/X e botão live de rechecagem de controle.',
+        'Quick LARP/Doomsday x NVIDIA/AMD switching on Home sharing saves/cache, 100% EN UI, Anti-Lag 2, XeSS, Motion Blur, Ray Tracing toggles, S/X presets, and live controller re-check.',
       ),
     },
   ];
@@ -77,7 +66,7 @@ export function WhatsNewModal({ open, onClose }: WhatsNewModalProps) {
     <Modal
       open={open}
       onClose={onClose}
-      title={tr('O que há de novo — Nexus LARP Launcher v1.0.3', "What's New — Nexus LARP Launcher v1.0.3")}
+      title={tr('O que há de novo — Nexus LARP Launcher v1.0.4', "What's New — Nexus LARP Launcher v1.0.4")}
       footer={
         <button
           type="button"
@@ -93,8 +82,8 @@ export function WhatsNewModal({ open, onClose }: WhatsNewModalProps) {
           <Sparkles className="w-4 h-4 text-[#A78BFA] shrink-0" />
           <span>
             {tr(
-              'Resumo rápido das novidades instaladas nesta atualização. Você pode reabrir esta janela clicando em v1.0.3 na barra superior ou em Configurações.',
-              'Quick summary of new improvements in this update. Reopen anytime by clicking v1.0.3 in the title bar or Settings.',
+              'Resumo rápido das novidades instaladas nesta atualização. Você pode reabrir esta janela clicando em v1.0.4 na barra superior ou em Configurações.',
+              'Quick summary of new improvements in this update. Reopen anytime by clicking v1.0.4 in the title bar or Settings.',
             )}
           </span>
         </div>
@@ -124,10 +113,17 @@ export function WhatsNewModal({ open, onClose }: WhatsNewModalProps) {
             className="text-xs text-[#A78BFA] hover:underline flex items-center gap-1"
           >
             {showPrevious ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-            {tr('Ver novidades anteriores (v1.0.2 e v1.0.1)', 'View earlier highlights (v1.0.2 & v1.0.1)')}
+            {tr('Ver novidades anteriores (v1.0.3, v1.0.2 e v1.0.1)', 'View earlier highlights (v1.0.3, v1.0.2 & v1.0.1)')}
           </button>
           {showPrevious && (
             <div className="mt-2 space-y-1.5 text-[11px] text-[#A1A1AA] bg-[#09090F] rounded-xl p-3 border border-white/10">
+              <div>
+                <strong className="text-white">v1.0.3:</strong>{' '}
+                {tr(
+                  '4 Runtimes unificados (LARP + Doomsday NVIDIA/AMD), Modo Ultra 40+ FPS, tradução EN completa, Anti-Lag 2, XeSS, Motion Blur, Ray Tracing em lote e perfis S/X.',
+                  'Unified 4 Runtimes (LARP + Doomsday NVIDIA/AMD), Ultra 40+ FPS Mode, full EN translation, Anti-Lag 2, XeSS, Motion Blur, RT toggle, and S/X profiles.',
+                )}
+              </div>
               <div>
                 <strong className="text-white">v1.0.2:</strong>{' '}
                 {tr(

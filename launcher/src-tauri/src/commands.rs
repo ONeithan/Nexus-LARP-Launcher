@@ -330,7 +330,9 @@ pub fn save_graphics_settings(
     ensure_not_running(&state.process)?;
     let mut cfg = state.config.lock().unwrap().clone();
     let (eff_data, _, title_id, uses_legacy) = effective_paths(&cfg);
-    let larp_dir = Path::new(cfg.larp_dir.trim());
+    let runtime_dir =
+        crate::config::active_runtime_dir(&cfg, &crate::hardware::detect_gpu_vendor_fast());
+    let larp_dir = Path::new(runtime_dir.trim());
     let title_data = Path::new(&eff_data).join(&title_id);
     fs::create_dir_all(&title_data)?;
 
@@ -338,7 +340,14 @@ pub fn save_graphics_settings(
     let set_path = title_data.join("settings.ini");
     let mut set_doc = load_ini(&set_path);
     for (k, v) in &req.settings_picture {
-        set_doc.set("picture", k, v.trim());
+        let val = v.trim();
+        set_doc.set("picture", k, val);
+        if k == "frame_generator" {
+            let low = val.to_ascii_lowercase();
+            if matches!(low.as_str(), "fsr" | "xess" | "off") {
+                cfg.amd_fg_backend = low;
+            }
+        }
     }
     for (k, v) in &req.settings_untested {
         set_doc.set_setting_compat("untested", k, v.trim(), uses_legacy);

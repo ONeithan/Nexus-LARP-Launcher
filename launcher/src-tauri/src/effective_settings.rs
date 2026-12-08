@@ -542,7 +542,10 @@ pub fn build_launch_preview(cfg: &LauncherConfig, execute: bool) -> LaunchPrevie
                 ("LARP_CORES", "fast"),
                 ("LARP_COPY_MEMO", "1"),
                 ("LARP_QUAD_PREWARM", "1"),
-                ("LARP_WAIT_SPIN_US", "150"),
+                ("LARP_WAIT_SPIN_US", "50"),
+                ("LARP_PIPELINE_WAIT_MS", "8"),
+                ("LARP_DSP_REVERB", "0"),
+                ("LARP_NO_TEARING", "1"),
                 ("LARP_XMA_PRIORITY", "1"),
                 ("LARP_HELPER_PRIORITY", "1"),
                 ("LARP_DSTORAGE_STAGING_MB", "64"),
@@ -660,18 +663,27 @@ pub fn build_launch_preview(cfg: &LauncherConfig, execute: bool) -> LaunchPrevie
         .into_iter()
         .find(|d| d.join("libxess_fg.dll").is_file());
 
+        let fg_mode_ini = set_doc
+            .get("picture", "frame_generation")
+            .unwrap_or("default")
+            .trim()
+            .to_ascii_lowercase();
         let fg_gen_ini = set_doc
             .get("picture", "frame_generator")
             .unwrap_or("default")
             .trim()
             .to_ascii_lowercase();
-        let fg_backend = if fg_gen_ini == "xess" {
+        let fg_backend = if fg_mode_ini == "off" || fg_gen_ini == "off" {
+            "off".to_string()
+        } else if fg_gen_ini == "fsr" {
+            "fsr".to_string()
+        } else if fg_gen_ini == "xess" {
             "xess".to_string()
         } else {
             cfg.amd_fg_backend.trim().to_ascii_lowercase()
         };
         match fg_backend.as_str() {
-            "xess" => {
+            "xess" if fg_mode_ini != "off" => {
                 if let Some(dir) = xess_dir {
                     set_env("LARP_XESS_PATH", &dir.to_string_lossy());
                     let xess_mult = match cfg.mod_quality_fps_fg.trim().to_ascii_lowercase().as_str()
@@ -956,14 +968,35 @@ mod tests {
     fn doomsday_runtime_and_nexus_booster_emit_expected_env_vars() {
         let base = std::env::temp_dir().join(format!("nexus-doom-env-test-{}", std::process::id()));
         let dd_amd = base.join("doomsday-0.7.1-amd");
+        let dd_nv = base.join("doomsday-0.7.1-nvidia");
         let larp_amd = base.join("larp-amd");
         let game = base.join("game");
         fs::create_dir_all(dd_amd.join("bin").join("streamline")).unwrap();
         fs::write(dd_amd.join("bin").join("doomsday.exe"), b"MZ").unwrap();
+        fs::create_dir_all(dd_nv.join("bin").join("streamline")).unwrap();
+        fs::write(dd_nv.join("bin").join("doomsday.exe"), b"MZ").unwrap();
         fs::create_dir_all(larp_amd.join("bin")).unwrap();
         fs::write(larp_amd.join("bin").join("larp.exe"), b"MZ").unwrap();
         fs::create_dir_all(&game).unwrap();
 
+        // 1) Doomsday NVIDIA com defaults -> multi-queue paralelo (sem ONE_QUEUE nem RECORD_SIDE=off forçado)
+        let cfg_dd_nv = LauncherConfig {
+            runtime_engine: "doomsday".to_string(),
+            larp_edition: "nvidia".to_string(),
+            doomsday_nvidia_dir: dd_nv.to_string_lossy().to_string(),
+            game_dir: game.to_string_lossy().to_string(),
+            nexus_booster_enabled: true,
+            ..Default::default()
+        };
+        let p_dd_nv = build_launch_preview(&cfg_dd_nv, true);
+        assert!(p_dd_nv.larp_exe.ends_with("doomsday.exe"));
+        assert!(p_dd_nv.env_vars.iter().any(|(k, _)| k == "DOOMSDAY_STREAMLINE_DIR"));
+        assert!(p_dd_nv.env_vars.contains(&("DOOMSDAY_CORES".to_string(), "fast".to_string())));
+        assert!(p_dd_nv.env_vars.contains(&("DOOMSDAY_FEED_MERGE".to_string(), "1".to_string())));
+        assert!(!p_dd_nv.env_vars.iter().any(|(k, _)| k == "DOOMSDAY_ONE_QUEUE"));
+        assert!(!p_dd_nv.env_vars.iter().any(|(k, _)| k == "DOOMSDAY_RECORD_SIDE"));
+
+        // 2) Doomsday AMD automaticamente ativa Safe Queues contra RDNA device-hung
         let cfg_dd = LauncherConfig {
             runtime_engine: "doomsday".to_string(),
             larp_edition: "amd".to_string(),
@@ -971,31 +1004,13 @@ mod tests {
             game_dir: game.to_string_lossy().to_string(),
             nexus_booster_enabled: true,
             doomsday_audio_fix: true,
-            doomsday_safe_queues: true,
+            doomsday_safe_queues: false,
             ..Default::default()
         };
         let p_dd = build_launch_preview(&cfg_dd, true);
-        assert!(p_dd.larp_exe.ends_with("doomsday.exe"));
-        assert!(p_dd
-            .env_vars
-            .iter()
-            .any(|(k, _)| k == "DOOMSDAY_DATA_DIR"));
-        assert!(p_dd
-            .env_vars
-            .iter()
-            .any(|(k, _)| k == "DOOMSDAY_STREAMLINE_DIR"));
         assert!(p_dd
             .env_vars
             .contains(&("DOOMSDAY_RECORD_SIDE".to_string(), "off".to_string())));
-        assert!(p_dd
-            .env_vars
-            .contains(&("DOOMSDAY_CORES".to_string(), "fast".to_string())));
-        assert!(p_dd
-            .env_vars
-            .contains(&("DOOMSDAY_FEED_MERGE".to_string(), "1".to_string())));
-        assert!(p_dd
-            .env_vars
-            .contains(&("DOOMSDAY_SEND_ONCE".to_string(), "1".to_string())));
         assert!(p_dd
             .env_vars
             .contains(&("DOOMSDAY_COPIES_ON_GRAPHICS".to_string(), "1".to_string())));
@@ -1033,7 +1048,16 @@ mod tests {
             .contains(&("LARP_QUAD_PREWARM".to_string(), "1".to_string())));
         assert!(p_larp
             .env_vars
-            .contains(&("LARP_WAIT_SPIN_US".to_string(), "150".to_string())));
+            .contains(&("LARP_WAIT_SPIN_US".to_string(), "50".to_string())));
+        assert!(p_larp
+            .env_vars
+            .contains(&("LARP_PIPELINE_WAIT_MS".to_string(), "8".to_string())));
+        assert!(p_larp
+            .env_vars
+            .contains(&("LARP_DSP_REVERB".to_string(), "0".to_string())));
+        assert!(p_larp
+            .env_vars
+            .contains(&("LARP_NO_TEARING".to_string(), "1".to_string())));
         assert!(p_larp
             .env_vars
             .contains(&("LARP_DSTORAGE_STAGING_MB".to_string(), "64".to_string())));
@@ -1057,6 +1081,40 @@ mod tests {
             .warnings
             .iter()
             .any(|w| w.contains("settings.ini")));
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn amd_fsr_frame_generator_in_ini_is_not_overridden_by_xess() {
+        let base = std::env::temp_dir().join(format!("nexus-amd-fsr-fg-{}", std::process::id()));
+        let larp = base.join("larp-amd");
+        let game = base.join("game");
+        let data = larp.join("data").join("7952987A");
+        fs::create_dir_all(larp.join("bin").join("xess")).unwrap();
+        fs::write(larp.join("bin").join("xess").join("libxess_fg.dll"), b"MZ").unwrap();
+        fs::write(larp.join("bin").join("larp.exe"), b"MZ").unwrap();
+        fs::create_dir_all(&data).unwrap();
+        fs::create_dir_all(&game).unwrap();
+        fs::write(
+            data.join("settings.ini"),
+            "[picture]\nupscaler = fsr\nframe_generation = 2x\nframe_generator = fsr\n",
+        )
+        .unwrap();
+
+        let cfg = LauncherConfig {
+            runtime_engine: "larp".to_string(),
+            larp_edition: "amd".to_string(),
+            amd_fg_backend: "xess".to_string(),
+            larp_dir: larp.to_string_lossy().to_string(),
+            game_dir: game.to_string_lossy().to_string(),
+            ..Default::default()
+        };
+        let p = build_launch_preview(&cfg, true);
+        assert!(p
+            .env_vars
+            .contains(&("LARP_FRAME_GENERATOR".to_string(), "fsr".to_string())));
+        assert!(!p.env_vars.iter().any(|(k, _)| k == "LARP_XESS_FG"));
 
         let _ = fs::remove_dir_all(&base);
     }

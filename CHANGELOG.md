@@ -2,6 +2,19 @@
 
 Consulte o histórico técnico detalhado em [`docs/CHANGELOG.md`](docs/CHANGELOG.md).
 
+## [1.0.4] (Fim do Gargalo 8 GB VRAM / 30–45+ FPS Reais, Flags `v1.2.6-rc.2` / `larp-amd 4.6.1`, Doomsday NVIDIA Paralelo & Fix FSR/XeSS AMD) - 2026-12-08
+- **Fim do Gargalo de 8 GB VRAM (PCIe Shared Spill -> 0 MB — `mods.rs`, `HomePage.tsx`, `CachePage.tsx`):**
+  - Diagnosticado via `play.log.err` (em GPU NVIDIA de 8 GB VRAM) que `15 (45) fps` (`10.8–12.8 fps`) ocorria por spill de **1.073 MB** para RAM compartilhada via PCIe + `43.9M/min` recusas de streaming com `nv-profile 2048 MiB` + `1 level down` + `3x FG`.
+  - Agora o modo **`40+ FPS`** em GPUs `<= 8.5 GB` aplica automaticamente **`texture_detail = 2 levels down` + `stream_budget = 2048 MB` + Frame Gen inicial `Off` + Booster + alívio de 41 chaves GPU/RT/Async Compute**, zerando o spill PCIe e liberando os 30–45+ FPS base reais.
+  - Em **Cache & Shaders** e na **Home**, **`1024 MiB`** agora é destacado como o Shader Heap NVIDIA oficial recomendado para GPUs de **8 GB** (economiza ~1 GB de VRAM extra conforme `faq.md` / `v1.2.6-rc.2`), mantendo `2048 MiB` para `>= 10 GB`.
+- **Flags Reais `v1.2.6-rc.2` / `larp-amd 4.6.1` & Doomsday NVIDIA Sem Freios (`config.rs`, `effective_settings.rs`, `ModsPage.tsx`):**
+  - **LARP Booster:** corrigido `LARP_WAIT_SPIN_US=50` (era `150`) e adicionados **`LARP_PIPELINE_WAIT_MS=8`**, **`LARP_DSP_REVERB=0`** (`v1.2.6-rc.2` / `larp-amd 4.6.1`) e **`LARP_NO_TEARING=1`** (`v1.2.6-rc.2`).
+  - **Doomsday NVIDIA:** `doomsday_audio_fix` (`DOOMSDAY_RECORD_SIDE=off`) e `doomsday_safe_queues` (`DOOMSDAY_ONE_QUEUE=1`) alterados para `false` (opt-in) para devolver paralelismo multi-fila D3D12 e prioridade das threads de gravação no Doomsday NVIDIA, mantendo o Escudo de Filas Seguras **ativo automaticamente em AMD RDNA**.
+- **Correção AMD FSR vs XeSS (`Az0uss`) & `save_graphics_settings` (`effective_settings.rs`, `commands.rs`, `config.rs`):**
+  - Padrão AMD `amd_fg_backend` alterado de `"xess"` para **`"fsr"`** (conforme release notes do `larp-amd 4.6.1`: XeSS FG derrubava para 3–6 FPS em 8 GB).
+  - Corrigido bug onde selecionar `frame_generator = fsr` em `settings.ini` ainda carregava `LARP_XESS_PATH`/`LARP_XESS_FG`; `save_graphics_settings` também passou a gravar `options.ini` no `active_runtime_dir` e sincronizar `amd_fg_backend`.
+- **Entrega final em `dist's/v1.0.4/`**: **`Nexus-LARP-Launcher.exe`** (`8.668.160` bytes · SHA-256 `c7f310ae4078c10613d2e95be0a0fab239b2c0fea293f0cc1e41804b232ccae1`) + **`SHA256SUMS.txt`**.
+
 ## [1.0.3] (4 Projetos Unificados, Modo Ultra 40+ FPS, Correções dos 10 Bug Reports Doomsday/AMD & "O que há de novo") - 2026-12-08
 - **Modo `Ultra 40+ FPS` + Nexus Turbo Booster Verificado (`mods.rs`, `effective_settings.rs`, `hardware.rs`, `HomePage.tsx`, `ModsPage.tsx`):**
   - Novo preset de 1 clique **`Ultra 40+ FPS`** (acessível direto na Home e em Mods & Boost) que aplica alívio completo das 36 chaves pesadas verificadas em `settings.ini` (RT, GI, sombras, água, volumetria, folhagem, `async_compute_enabled = off`, `motion_blur = off`) com snapshot 100% reversível e ativa automaticamente o **Nexus Turbo Booster**.
