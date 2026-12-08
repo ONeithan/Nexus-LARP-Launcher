@@ -196,7 +196,7 @@ export function SavesPage({
             className="px-3.5 py-2 rounded-xl text-xs font-medium bg-[#191927] border border-white/10 hover:border-white/25 text-[#F4F4F5] flex items-center gap-1.5"
           >
             <Archive className="w-3.5 h-3.5" />
-            Exportar ZIP
+            {tr('Exportar ZIP', 'Export ZIP')}
           </button>
           <button
             type="button"
@@ -204,7 +204,7 @@ export function SavesPage({
             className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#8B5CF6]/15 border border-[#8B5CF6]/40 text-[#A78BFA] hover:bg-[#8B5CF6]/25 flex items-center gap-1.5"
           >
             <FolderCog className="w-3.5 h-3.5" />
-            Migrar para Pasta Persistente
+            {tr('Migrar para Pasta Persistente', 'Migrate to Persistent Folder')}
           </button>
         </div>
       </div>
@@ -264,9 +264,9 @@ export function SavesPage({
       {/* Resumo de Quota / Integridade XUID / Storage */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div className="nexus-surface rounded-2xl p-4 space-y-2">
-          <div className="text-xs text-[#A1A1AA]">Cota XGameSave em uso</div>
+          <div className="text-xs text-[#A1A1AA]">{tr('Cota XGameSave em uso', 'XGameSave Quota Used')}</div>
           <div className="text-base font-bold text-[#F4F4F5]">
-            {formatBytes(scan?.total_quota_used_bytes ?? 0)} de {formatBytes(scan?.quota_limit_bytes ?? 0)}
+            {formatBytes(scan?.total_quota_used_bytes ?? 0)} / {formatBytes(scan?.quota_limit_bytes ?? 0)}
           </div>
           <div className="h-2 rounded-full bg-white/10 overflow-hidden">
             <div className="h-full bg-gradient-to-r from-[#8B5CF6] to-[#6366F1]" style={{ width: `${Math.max(1, quotaPct)}%` }} />
@@ -274,22 +274,26 @@ export function SavesPage({
         </div>
         <div className="nexus-surface rounded-2xl p-4 flex items-center justify-between">
           <div>
-            <div className="text-xs text-[#A1A1AA]">Conta / XUID ativo</div>
+            <div className="text-xs text-[#A1A1AA]">{tr('Conta / XUID ativo', 'Active Account / XUID')}</div>
             <div className="text-base font-bold font-mono text-[#F4F4F5] mt-1">{scan?.xuid ?? '—'}</div>
           </div>
           <StatusBadge tone={scan?.xuid_compatible ? 'success' : 'error'}>
-            {scan?.xuid_compatible ? 'XUID LARP' : 'XUID divergente'}
+            {scan?.xuid_compatible ? 'XUID LARP' : tr('XUID divergente', 'XUID mismatch')}
           </StatusBadge>
         </div>
         <div className="nexus-surface rounded-2xl p-4 flex items-center justify-between">
           <div>
-            <div className="text-xs text-[#A1A1AA]">Pasta `storage/`</div>
+            <div className="text-xs text-[#A1A1AA]">{tr('Pasta storage/', 'storage/ Folder')}</div>
             <div className="text-sm font-semibold text-[#F4F4F5] mt-1">
-              {scan?.storage_has_settings ? 'settings.xml presente' : scan?.storage_exists ? 'Existente' : 'Ausente'}
+              {scan?.storage_has_settings
+                ? tr('settings.xml presente', 'settings.xml present')
+                : scan?.storage_exists
+                ? tr('Existente', 'Present')
+                : tr('Ausente', 'Missing')}
             </div>
           </div>
           <StatusBadge tone={scan?.storage_exists ? 'success' : 'error'}>
-            {scan?.storage_exists ? 'Íntegro' : 'Crítico'}
+            {scan?.storage_exists ? tr('Íntegro', 'Healthy') : tr('Crítico', 'Missing')}
           </StatusBadge>
         </div>
       </div>
@@ -298,7 +302,7 @@ export function SavesPage({
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-bold uppercase tracking-wider text-[#A1A1AA]">
-            Slots Detectados ({scan?.containers.length ?? 0})
+            {tr(`Slots Detectados (${scan?.containers.length ?? 0})`, `Detected Slots (${scan?.containers.length ?? 0})`)}
           </h3>
           {scan && (
             <button
@@ -306,14 +310,14 @@ export function SavesPage({
               onClick={() => api.openFolder(scan.effective_data_dir)}
               className="text-xs text-[#A78BFA] hover:underline flex items-center gap-1"
             >
-              <FolderOpen className="w-3.5 h-3.5" /> Abrir pasta de dados
+              <FolderOpen className="w-3.5 h-3.5" /> {tr('Abrir pasta de dados', 'Open data folder')}
             </button>
           )}
         </div>
 
         {!scan || scan.containers.length === 0 ? (
           <div className="nexus-surface rounded-2xl p-8 text-center text-sm text-[#A1A1AA]">
-            Nenhum container de save encontrado em <code>{scan?.effective_data_dir}</code>.
+            {tr('Nenhum container de save encontrado em', 'No save containers found in')} <code>{scan?.effective_data_dir}</code>.
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -332,18 +336,22 @@ export function SavesPage({
                           {c.mission_title ?? c.container_name}
                         </span>
                         <StatusBadge tone={c.is_autosave ? 'warning' : 'purple'}>
-                          {c.is_autosave ? 'Autosave' : c.is_manual_slot ? `Slot Manual ${c.slot_index ?? ''}` : 'Sistema'}
+                          {c.is_autosave
+                            ? 'Autosave'
+                            : c.is_manual_slot
+                            ? `${tr('Slot Manual', 'Manual Slot')} ${c.slot_index ?? ''}`
+                            : tr('Sistema', 'System')}
                         </StatusBadge>
                       </div>
                       <div className="text-xs text-[#A1A1AA]">
-                        Progresso:{' '}
+                        {tr('Progresso:', 'Progress:')}{' '}
                         <strong className="text-[#F4F4F5]">
                           {c.progress_percent !== null && c.progress_percent !== undefined
                             ? `${c.progress_percent.toFixed(2)}%`
-                            : 'Indisponível'}
+                            : tr('Indisponível', 'Unavailable')}
                         </strong>{' '}
-                        · Personagem: <strong className="text-[#D4D4D8]">Indisponível</strong> · Tempo de jogo:{' '}
-                        <strong className="text-[#D4D4D8]">Indisponível</strong>
+                        · {tr('Personagem:', 'Character:')} <strong className="text-[#D4D4D8]">{tr('Indisponível', 'Unavailable')}</strong> · {tr('Tempo de jogo:', 'Playtime:')}{' '}
+                        <strong className="text-[#D4D4D8]">{tr('Indisponível', 'Unavailable')}</strong>
                       </div>
                       <div className="text-xs text-[#A1A1AA] flex items-center gap-2">
                         <Clock className="w-3.5 h-3.5" />
@@ -425,23 +433,23 @@ export function SavesPage({
         <div className="xl:col-span-5 nexus-panel rounded-2xl p-5 space-y-3">
           <div className="text-sm font-bold text-[#F4F4F5] flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-[#34D399]" />
-            Política Automática de Backups
+            {tr('Política Automática de Backups', 'Automatic Backup Policy')}
           </div>
 
           <ToggleSwitch
             checked={config.auto_backup_on_launch}
             onChange={(v) => updateBackupConfig({ auto_backup_on_launch: v })}
-            label="Backup automático antes de iniciar o jogo"
+            label={tr('Backup automático antes de iniciar o jogo', 'Auto-backup before game launch')}
           />
           <ToggleSwitch
             checked={config.backup_after_exit}
             onChange={(v) => updateBackupConfig({ backup_after_exit: v })}
-            label="Backup automático após encerrar o jogo"
+            label={tr('Backup automático após encerrar o jogo', 'Auto-backup after game exit')}
           />
           <ToggleSwitch
             checked={config.backup_before_update}
             onChange={(v) => updateBackupConfig({ backup_before_update: v })}
-            label="Backup automático antes de atualizar o LARP"
+            label={tr('Backup automático antes de atualizar o LARP', 'Auto-backup before updating LARP')}
           />
           <ToggleSwitch
             checked={config.backup_on_change}

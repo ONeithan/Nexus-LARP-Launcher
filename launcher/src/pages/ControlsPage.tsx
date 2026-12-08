@@ -316,14 +316,14 @@ export function ControlsPage({
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2 min-w-0">
                 <span className="text-xs font-semibold uppercase tracking-wider text-[#A1A1AA]">
-                  Modelo visual:
+                  {tr('Modelo visual:', 'Visual model:')}
                 </span>
                 <ChoiceButtons
                   compact
                   value={visualModel}
                   onChange={setVisualModel}
                   options={[
-                    { value: '8bitdo-ultimate-24g-purple', label: '8BitDo Roxo' },
+                    { value: '8bitdo-ultimate-24g-purple', label: tr('8BitDo Roxo', '8BitDo Purple') },
                     { value: 'xbox', label: 'Xbox Series' },
                     { value: 'dualsense', label: 'DualSense' },
                     { value: 'ds4', label: 'DualShock 4' },
@@ -340,7 +340,7 @@ export function ControlsPage({
                 }`}
               >
                 <Activity className="w-3.5 h-3.5" />
-                {testMode ? 'Modo de Teste: ATIVO' : 'Testar em Tempo Real'}
+                {testMode ? tr('Modo de Teste: ATIVO', 'Live Test: ACTIVE') : tr('Testar em Tempo Real', 'Live Input Test')}
               </button>
             </div>
 
@@ -417,19 +417,19 @@ export function ControlsPage({
                     Leitura ao vivo via XInput (Slot {selectedSlot + 1})
                   </span>
                   <StatusBadge tone={liveState?.connected ? 'success' : 'warning'}>
-                    {liveState?.connected ? 'Sinal XInput ativo' : 'Aguardando entrada...'}
+                    {liveState?.connected ? tr('Sinal XInput ativo', 'XInput signal active') : tr('Aguardando entrada...', 'Waiting for input...')}
                   </StatusBadge>
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 items-center">
                   <StickPad
-                    label="Analógico Esq."
+                    label={tr('Analógico Esq.', 'Left Stick')}
                     x={liveState?.lx ?? 0}
                     y={liveState?.ly ?? 0}
                     pressed={Boolean(liveState?.ls)}
                   />
                   <StickPad
-                    label="Analógico Dir."
+                    label={tr('Analógico Dir.', 'Right Stick')}
                     x={liveState?.rx ?? 0}
                     y={liveState?.ry ?? 0}
                     pressed={Boolean(liveState?.rs)}
@@ -457,7 +457,7 @@ export function ControlsPage({
                     </div>
                   </div>
                   <div className="bg-[#11111B] border border-white/10 rounded-xl p-3 text-xs space-y-1">
-                    <div className="text-[#A1A1AA] font-semibold">Botões ativos</div>
+                    <div className="text-[#A1A1AA] font-semibold">{tr('Botões ativos', 'Active buttons')}</div>
                     <div className="font-mono text-[#34D399] min-h-[42px] break-words">
                       {liveState
                         ? [
@@ -475,7 +475,7 @@ export function ControlsPage({
                             liveState.dpad_right && '→',
                           ]
                             .filter(Boolean)
-                            .join(' ') || 'Nenhum'
+                            .join(' ') || tr('Nenhum', 'None')
                         : '—'}
                     </div>
                   </div>
@@ -490,13 +490,13 @@ export function ControlsPage({
               <div className="flex items-center justify-between gap-2">
                 <div className="text-sm font-bold text-[#F4F4F5] flex items-center gap-2 min-w-0">
                   <Gamepad2 className="w-4 h-4 text-[#A78BFA] shrink-0" />
-                  <span className="truncate">Dispositivos Detectados no Windows</span>
+                  <span className="truncate">{tr('Dispositivos Detectados no Windows', 'Detected Windows Devices')}</span>
                 </div>
                 <button
                   type="button"
                   onClick={onRefresh}
                   className="p-1.5 rounded-lg bg-[#09090F] border border-white/10 text-[#A1A1AA] hover:text-white shrink-0"
-                  title="Reescanear XInput"
+                  title={tr('Reescanear XInput', 'Rescan XInput')}
                 >
                   <RefreshCw className="w-4 h-4" />
                 </button>
@@ -508,13 +508,13 @@ export function ControlsPage({
                     <span className="text-sm font-bold text-white break-words">
                       {activeCtrl.display_name}
                     </span>
-                    <StatusBadge tone="success">XInput Ativo</StatusBadge>
+                    <StatusBadge tone="success">{tr('XInput Ativo', 'XInput Active')}</StatusBadge>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-[#A1A1AA]">
-                    <div>Conexão: <strong className="text-[#F4F4F5]">{activeCtrl.connection_type}</strong></div>
+                    <div>{tr('Conexão:', 'Connection:')} <strong className="text-[#F4F4F5]">{activeCtrl.connection_type}</strong></div>
                     <div className="flex items-center gap-1">
                       <BatteryCharging className="w-3.5 h-3.5 text-[#34D399]" />
-                      Bateria: <strong className="text-[#F4F4F5]">{activeCtrl.battery_level}</strong>
+                      {tr('Bateria:', 'Battery:')} <strong className="text-[#F4F4F5]">{activeCtrl.battery_level}</strong>
                     </div>
                   </div>
                 </div>

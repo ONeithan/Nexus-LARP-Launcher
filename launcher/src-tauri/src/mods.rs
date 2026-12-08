@@ -140,6 +140,7 @@ const QUALITY_FPS_TIER_HIGH_FPS_UNTESTED: &[(&str, &str)] = &[
 ];
 
 const QUALITY_FPS_ALL_UNTESTED_KEYS: &[&str] = &[
+    "async_compute_enabled",
     "rt_local_shadows",
     "rt_directional_shadows",
     "rt_lod_light_shadows",
@@ -147,6 +148,10 @@ const QUALITY_FPS_ALL_UNTESTED_KEYS: &[&str] = &[
     "shadow_grass_shadows",
     "shadow_particle_shadows",
     "shadow_long_shadows",
+    "shadow_alpha_shadow_quality",
+    "shadow_alpha_tinted_shadows",
+    "shadow_soft_shadows",
+    "world_height_shadow_quality",
     "global_illumination_quality",
     "directional_shadow_quality",
     "local_shadow_quality",
@@ -156,14 +161,70 @@ const QUALITY_FPS_ALL_UNTESTED_KEYS: &[&str] = &[
     "volumetrics_quality",
     "particle_quality",
     "volumetrics_lighting_quality",
+    "mirror_quality",
+    "subsurface_scatter_quality",
+    "alpha_transmission",
+    "decal_quality",
+    "deepsurface_quality",
+    "fur_display_quality",
+    "grass_quality",
+    "tree_quality",
     "tree_tessellation_enabled",
+    "imposter_quality",
     "water_tessellation_quality",
     "water_reflection_ssr",
+    "water_lighting_quality",
+    "water_simulation_quality",
+    "water_surface_wave_sim_quality",
     "pom_quality",
     "ssro_sample_count",
     "small_cull_threshold",
     "vrs_enabled",
     "object_detail_distance",
+];
+
+const QUALITY_FPS_TIER_ULTRA_40FPS_UNTESTED: &[(&str, &str)] = &[
+    ("async_compute_enabled", "off"),
+    ("rt_local_shadows", "low"),
+    ("rt_directional_shadows", "low"),
+    ("rt_lod_light_shadows", "off"),
+    ("rt_dynamic_shadows", "off"),
+    ("global_illumination_quality", "low"),
+    ("directional_shadow_quality", "low"),
+    ("local_shadow_quality", "low"),
+    ("reflection_quality", "low"),
+    ("lighting_quality", "low"),
+    ("bvh_quality", "low"),
+    ("volumetrics_quality", "low"),
+    ("volumetrics_lighting_quality", "low"),
+    ("particle_quality", "low"),
+    ("mirror_quality", "low"),
+    ("subsurface_scatter_quality", "low"),
+    ("alpha_transmission", "low"),
+    ("decal_quality", "low"),
+    ("deepsurface_quality", "low"),
+    ("fur_display_quality", "low"),
+    ("shadow_grass_shadows", "low"),
+    ("shadow_particle_shadows", "off"),
+    ("shadow_long_shadows", "off"),
+    ("shadow_alpha_shadow_quality", "low"),
+    ("shadow_alpha_tinted_shadows", "off"),
+    ("shadow_soft_shadows", "low"),
+    ("world_height_shadow_quality", "0"),
+    ("grass_quality", "low"),
+    ("tree_quality", "low"),
+    ("tree_tessellation_enabled", "off"),
+    ("imposter_quality", "low"),
+    ("water_reflection_ssr", "off"),
+    ("water_tessellation_quality", "low"),
+    ("water_lighting_quality", "low"),
+    ("water_simulation_quality", "low"),
+    ("water_surface_wave_sim_quality", "low"),
+    ("pom_quality", "low"),
+    ("ssro_sample_count", "1"),
+    ("small_cull_threshold", "2"),
+    ("vrs_enabled", "on"),
+    ("object_detail_distance", "0.75"),
 ];
 
 /// Aplica ou desativa o **Mod Turbo Cache de Shaders & Pipelines** em `settings.ini [layer]` e `config.json`.
@@ -189,8 +250,10 @@ pub fn apply_shader_turbo_mod(
         cfg.mod_shader_isolate_cache_by_version = iso;
     }
 
+    let runtime_dir =
+        crate::config::active_runtime_dir(cfg, &crate::hardware::detect_gpu_vendor_fast());
     let val = validate_larp_dir(
-        &cfg.larp_dir,
+        &runtime_dir,
         cfg.persistent_data_dir.as_deref(),
         cfg.persistent_cache_dir.as_deref(),
     );
@@ -203,7 +266,7 @@ pub fn apply_shader_turbo_mod(
     } else {
         "default"
     };
-    if title_data.is_dir() || !cfg.larp_dir.trim().is_empty() {
+    if title_data.is_dir() || !runtime_dir.trim().is_empty() {
         fs::create_dir_all(&title_data)?;
         let set_path = title_data.join("settings.ini");
         let mut set_doc = load_ini(&set_path);
@@ -248,15 +311,17 @@ pub fn toggle_fps_boost_mod(
     lock_30: Option<bool>,
 ) -> AppResult<()> {
     let snap_path = fps_boost_snapshot_path();
+    let runtime_dir =
+        crate::config::active_runtime_dir(cfg, &crate::hardware::detect_gpu_vendor_fast());
     let val = validate_larp_dir(
-        &cfg.larp_dir,
+        &runtime_dir,
         cfg.persistent_data_dir.as_deref(),
         cfg.persistent_cache_dir.as_deref(),
     );
     let title_id = read_title_id_from_game_dir(Path::new(cfg.game_dir.trim()));
     let gpu_vram_mb = crate::hardware::detect_gpu_vram_mb();
 
-    let larp_dir_buf = std::path::PathBuf::from(cfg.larp_dir.trim());
+    let larp_dir_buf = std::path::PathBuf::from(runtime_dir.trim());
     // Se Mod 3 estiver ativo, restaura o snapshot do Mod 3 antes de aplicar o Mod 2
     if enabled && cfg.mod_quality_fps_boost {
         let q_snap = quality_fps_boost_snapshot_path();
@@ -469,14 +534,16 @@ pub fn toggle_quality_fps_boost_mod(
     mfg_unlocker: Option<bool>,
 ) -> AppResult<()> {
     let snap_path = quality_fps_boost_snapshot_path();
+    let runtime_dir =
+        crate::config::active_runtime_dir(cfg, &crate::hardware::detect_gpu_vendor_fast());
     let val = validate_larp_dir(
-        &cfg.larp_dir,
+        &runtime_dir,
         cfg.persistent_data_dir.as_deref(),
         cfg.persistent_cache_dir.as_deref(),
     );
     let title_id = read_title_id_from_game_dir(Path::new(cfg.game_dir.trim()));
     let gpu_vram_mb = crate::hardware::detect_gpu_vram_mb();
-    let larp_dir_buf = std::path::PathBuf::from(cfg.larp_dir.trim());
+    let larp_dir_buf = std::path::PathBuf::from(runtime_dir.trim());
 
     if enabled && cfg.mod_fps_boost {
         let f_snap = fps_boost_snapshot_path();
@@ -554,6 +621,7 @@ pub fn toggle_quality_fps_boost_mod_at(
 ) -> AppResult<()> {
     if let Some(t) = tier {
         cfg.mod_quality_fps_tier = match t.trim().to_ascii_lowercase().as_str() {
+            "ultra_40fps" | "ultra" | "40fps" => "ultra_40fps".to_string(),
             "high_fps" | "max" | "fps" => "high_fps".to_string(),
             _ => "quality".to_string(),
         };
@@ -623,6 +691,7 @@ pub fn toggle_quality_fps_boost_mod_at(
                 "frame_rate",
                 "frame_generator",
                 "frame_generation",
+                "motion_blur",
             ] {
                 snap.settings_picture
                     .insert(k.to_string(), set_doc.get("picture", k).map(str::to_string));
@@ -680,9 +749,12 @@ pub fn toggle_quality_fps_boost_mod_at(
             .trim()
             .to_ascii_lowercase();
         let is_720p = cur_res == "1280x720";
+        let is_ultra40 = cfg.mod_quality_fps_tier == "ultra_40fps";
         let upscaler_mode = match (is_720p, cfg.mod_quality_fps_tier.as_str()) {
+            (true, "ultra_40fps") => "balanced",
             (true, "high_fps") => "quality",
             (true, _) => "ultra quality",
+            (false, "ultra_40fps") => "performance",
             (false, "high_fps") => "balanced",
             (false, _) => "quality",
         };
@@ -692,10 +764,27 @@ pub fn toggle_quality_fps_boost_mod_at(
         } else {
             "dlss"
         };
-        let safe_tex = safe_texture_detail_for_quality_mod(gpu_vram_mb, &cfg.mod_quality_fps_fg);
+        let safe_tex = if is_ultra40 {
+            if gpu_vram_mb > 0 && gpu_vram_mb <= 6_500 {
+                "2 levels down"
+            } else if gpu_vram_mb > 12_500 {
+                "full"
+            } else {
+                "1 level down"
+            }
+        } else {
+            safe_texture_detail_for_quality_mod(gpu_vram_mb, &cfg.mod_quality_fps_fg)
+        };
 
         for (k, v) in QUALITY_FPS_PICTURE_STATIC_KEYS {
             set_doc.set("picture", k, v);
+        }
+        if is_amd {
+            set_doc.set("picture", "reflex", "off");
+        }
+        if is_ultra40 {
+            set_doc.set("picture", "motion_blur", "off");
+            cfg.nexus_booster_enabled = true;
         }
         set_doc.set("picture", "texture_detail", safe_tex);
         set_doc.set("picture", "upscaler", effective_upscaler);
@@ -708,7 +797,9 @@ pub fn toggle_quality_fps_boost_mod_at(
         for k in QUALITY_FPS_ALL_UNTESTED_KEYS {
             set_doc.set_setting_compat("untested", k, "default", uses_legacy_keys);
         }
-        let tier_pairs = if cfg.mod_quality_fps_tier == "high_fps" {
+        let tier_pairs = if is_ultra40 {
+            QUALITY_FPS_TIER_ULTRA_40FPS_UNTESTED
+        } else if cfg.mod_quality_fps_tier == "high_fps" {
             QUALITY_FPS_TIER_HIGH_FPS_UNTESTED
         } else {
             QUALITY_FPS_TIER_QUALITY_UNTESTED
@@ -1093,6 +1184,71 @@ mod tests {
         save_ini(&set_path, &doc).unwrap();
         let reloaded = load_ini(&set_path);
         assert_eq!(reloaded.get("layer", "keep_graphics_pipelines"), Some("default"));
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn ultra_40fps_tier_applies_full_relief_booster_and_restores_snapshot() {
+        let base = std::env::temp_dir().join(format!("nexus-u40-test-{}", std::process::id()));
+        let larp = base.join("larp");
+        let data = base.join("data");
+        let title_data = data.join("7952987A");
+        fs::create_dir_all(&larp).unwrap();
+        fs::create_dir_all(&title_data).unwrap();
+        fs::write(larp.join("options.ini"), "frame_rate = 60\nstream_budget = default\n").unwrap();
+        fs::write(title_data.join("menu_style.ini"), "console = series-x\n").unwrap();
+        fs::write(
+            title_data.join("settings.ini"),
+            "[picture]\nresolution = 1920x1080\nupscaler = dlss\nupscaler_mode = quality\nmotion_blur = on\n",
+        )
+        .unwrap();
+
+        let snap_path = base.join("u40-snapshot.json");
+        let mut cfg = LauncherConfig::default();
+        toggle_quality_fps_boost_mod_at(
+            &mut cfg,
+            &larp,
+            &data,
+            "7952987A",
+            false,
+            8192,
+            &snap_path,
+            true,
+            Some("ultra_40fps".to_string()),
+            Some("3x".to_string()),
+            Some(false),
+        )
+        .unwrap();
+
+        assert!(cfg.mod_quality_fps_boost);
+        assert_eq!(cfg.mod_quality_fps_tier, "ultra_40fps");
+        assert!(cfg.nexus_booster_enabled);
+        let st = load_ini(&title_data.join("settings.ini"));
+        assert_eq!(st.get("picture", "upscaler_mode"), Some("performance"));
+        assert_eq!(st.get("picture", "motion_blur"), Some("off"));
+        assert_eq!(st.get("untested", "async_compute_enabled"), Some("off"));
+        assert_eq!(st.get("untested", "mirror_quality"), Some("low"));
+        assert_eq!(st.get("untested", "water_simulation_quality"), Some("low"));
+
+        toggle_quality_fps_boost_mod_at(
+            &mut cfg,
+            &larp,
+            &data,
+            "7952987A",
+            false,
+            8192,
+            &snap_path,
+            false,
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        let st2 = load_ini(&title_data.join("settings.ini"));
+        assert_eq!(st2.get("picture", "motion_blur"), Some("on"));
+        assert_eq!(st2.get("untested", "async_compute_enabled"), Some("default"));
+        assert_eq!(st2.get("untested", "mirror_quality"), Some("default"));
 
         let _ = fs::remove_dir_all(&base);
     }

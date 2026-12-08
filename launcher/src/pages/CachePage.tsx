@@ -230,16 +230,19 @@ export function CachePage({
                 NVIDIA Shader Heap (`larp.exe nv-profile`)
               </div>
               <p className="text-xs text-[#A1A1AA] mt-1">
-                O padrão de 512 MiB do driver NVIDIA pode esgotar durante compilação pesada de shaders (0x887A0005). 2048 MiB é a mitigação recomendada.
+                {tr(
+                  'O padrão de 512 MiB do driver NVIDIA pode esgotar durante compilação pesada de shaders (0x887A0005). 2048 MiB é a mitigação recomendada.',
+                  'NVIDIA driver default 512 MiB shader heap can exhaust during heavy shader compilation (0x887A0005). 2048 MiB is the recommended mitigation.',
+                )}
               </p>
             </div>
             <StatusBadge tone={heap?.heap_mb === 2048 ? 'success' : 'warning'}>
-              {heap?.heap_mb ? `${heap.heap_mb} MiB ativo` : 'Padrão 512 MiB'}
+              {heap?.heap_mb ? `${heap.heap_mb} MiB ${tr('ativo', 'active')}` : tr('Padrão 512 MiB', 'Default 512 MiB')}
             </StatusBadge>
           </div>
 
           <div className="bg-[#09090F] border border-white/10 rounded-xl p-3 font-mono text-xs text-[#D4D4D8]">
-            {heap?.raw_output || 'Saída nv-profile indisponível'}
+            {heap?.raw_output || tr('Saída nv-profile indisponível', 'nv-profile output unavailable')}
           </div>
 
           <div className="flex flex-wrap gap-2">
@@ -249,7 +252,7 @@ export function CachePage({
               onClick={() => handleNvHeap(2048)}
               className="nexus-play-glow px-4 py-2 rounded-xl text-xs font-semibold text-white disabled:opacity-40"
             >
-              Aplicar 2048 MiB (UAC)
+              {tr('Aplicar 2048 MiB (UAC)', 'Apply 2048 MiB (UAC)')}
             </button>
             <button
               type="button"
@@ -257,7 +260,7 @@ export function CachePage({
               onClick={() => handleNvHeap(1024)}
               className="px-3.5 py-2 rounded-xl text-xs font-medium bg-[#191927] border border-white/10 hover:border-white/25 text-white disabled:opacity-40"
             >
-              Aplicar 1024 MiB (UAC)
+              {tr('Aplicar 1024 MiB (UAC)', 'Apply 1024 MiB (UAC)')}
             </button>
             <button
               type="button"
@@ -265,7 +268,7 @@ export function CachePage({
               onClick={() => handleNvHeap(null)}
               className="px-3.5 py-2 rounded-xl text-xs font-medium bg-[#191927] border border-white/10 hover:text-rose-300 text-[#A1A1AA] disabled:opacity-40"
             >
-              Remover perfil (UAC)
+              {tr('Remover perfil (UAC)', 'Remove profile (UAC)')}
             </button>
           </div>
         </div>
@@ -274,14 +277,16 @@ export function CachePage({
         <div className="xl:col-span-6 nexus-panel rounded-2xl p-5 space-y-3">
           <div className="text-sm font-bold text-white flex items-center gap-2">
             <HardDrive className="w-4 h-4 text-[#A78BFA]" />
-            Blobs de Pipeline por Driver / Adaptador
+            {tr('Blobs de Pipeline por Driver / Adaptador', 'Pipeline Blobs by Driver / Adapter')}
           </div>
           <div className="text-xs text-[#A1A1AA] font-mono truncate">
             {overview?.effective_pipeline_dir}
           </div>
 
           {!overview || overview.pipeline_blob_groups.length === 0 ? (
-            <div className="text-xs text-[#A1A1AA] py-6">Nenhum subdiretório `blobs*` detectado ainda.</div>
+            <div className="text-xs text-[#A1A1AA] py-6">
+              {tr('Nenhum subdiretório blobs* detectado ainda.', 'No blobs* subdirectories detected yet.')}
+            </div>
           ) : (
             <div className="space-y-2 max-h-[190px] overflow-y-auto pr-1">
               {overview.pipeline_blob_groups.map((bg) => (
@@ -292,7 +297,8 @@ export function CachePage({
                   <div>
                     <div className="font-mono font-semibold text-white">{bg.folder_name}</div>
                     <div className="text-[#A1A1AA]">
-                      {bg.file_count} arquivo(s) · {bg.is_legacy ? 'Legado v1.1.0' : 'Escopo adaptador+driver'}
+                      {bg.file_count} {tr('arquivo(s)', 'file(s)')} ·{' '}
+                      {bg.is_legacy ? tr('Legado v1.1.0', 'Legacy v1.1.0') : tr('Escopo adaptador+driver', 'Adapter+driver scoped')}
                     </div>
                   </div>
                   <strong className="text-[#A78BFA]">{formatBytes(bg.size_bytes)}</strong>
@@ -321,7 +327,7 @@ export function CachePage({
               </div>
 
               <div className="flex items-center justify-between text-xs border-t border-white/10 pt-3">
-                <span className="text-[#A1A1AA]">{cat.file_count} arquivo(s)</span>
+                <span className="text-[#A1A1AA]">{cat.file_count} {tr('arquivo(s)', 'file(s)')}</span>
                 <button
                   type="button"
                   disabled={busy || running || !cat.exists || cat.size_bytes === 0}
@@ -329,7 +335,7 @@ export function CachePage({
                   className="px-3 py-1.5 rounded-lg bg-rose-500/15 border border-rose-500/30 text-rose-300 hover:bg-rose-500/25 disabled:opacity-40 flex items-center gap-1.5"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
-                  Limpar categoria
+                  {tr('Limpar categoria', 'Clear category')}
                 </button>
               </div>
             </div>
@@ -341,7 +347,7 @@ export function CachePage({
       {history.length > 0 && (
         <div className="nexus-surface rounded-2xl p-4 space-y-2">
           <div className="text-xs font-bold uppercase tracking-wider text-[#A1A1AA] flex items-center gap-1.5">
-            <History className="w-3.5 h-3.5 text-[#A78BFA]" /> Operações Recentes
+            <History className="w-3.5 h-3.5 text-[#A78BFA]" /> {tr('Operações Recentes', 'Recent Operations')}
           </div>
           <div className="space-y-1 text-xs">
             {history.map((h) => (

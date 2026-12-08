@@ -71,7 +71,7 @@ pub fn run() {
         std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", wv_dir);
     }
 
-    config::append_launcher_log("INFO", "Nexus LARP Launcher v1.0.2 iniciado.");
+    config::append_launcher_log("INFO", "Nexus LARP Launcher v1.0.3 iniciado.");
     let app_state = commands::init_app_state();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -167,6 +167,11 @@ pub fn run() {
             commands::save_discord_rpc_config_cmd,
             commands::check_launcher_update_cmd,
             commands::apply_launcher_update_cmd,
+            commands::switch_runtime_engine_cmd,
+            commands::set_nexus_booster_cmd,
+            commands::import_doomsday_package_cmd,
+            commands::compile_doomsday_pipelines_cmd,
+            commands::mark_whats_new_seen_cmd,
         ])
         .run(tauri::generate_context!())
         .expect("Erro ao executar Nexus LARP Launcher");

@@ -44,8 +44,9 @@ use crate::mods::{
     toggle_fps_boost_mod, toggle_quality_fps_boost_mod,
 };
 use crate::process::{
-    dry_run_larp, ensure_not_running, get_running_status, launch_game, terminate_running_game,
-    DryRunResult, ProcessManager, RunningGameStatus,
+    dry_run_larp, ensure_not_running, get_running_status, launch_game,
+    run_doomsday_compile_pipelines, terminate_running_game, DryRunResult, ProcessManager,
+    RunningGameStatus,
 };
 use crate::profiles::{
     apply_profile_to_larp_files, builtin_profiles, export_profile_json, import_profile_json,
@@ -63,8 +64,8 @@ use crate::storage_migration::{
 };
 use crate::updater::{
     apply_prepared_update_with_progress, download_and_prepare_update, fetch_releases,
-    list_rollbacks, restore_rollback, PreparedUpdate, ReleaseAssetInfo, ReleaseInfo,
-    RollbackSnapshot,
+    import_doomsday_package, list_rollbacks, restore_rollback, ImportDoomsdayResult,
+    PreparedUpdate, ReleaseAssetInfo, ReleaseInfo, RollbackSnapshot,
 };
 
 pub struct AppState {
@@ -104,8 +105,10 @@ pub struct GraphicsSaveRequest {
 }
 
 fn effective_paths(cfg: &LauncherConfig) -> (String, String, String, bool) {
+    let host_vendor = crate::hardware::detect_gpu_vendor_fast();
+    let runtime_dir = crate::config::active_runtime_dir(cfg, &host_vendor);
     let val = validate_larp_dir(
-        &cfg.larp_dir,
+        &runtime_dir,
         cfg.persistent_data_dir.as_deref(),
         cfg.persistent_cache_dir.as_deref(),
     );
@@ -125,9 +128,11 @@ pub fn get_app_state(state: State<'_, AppState>) -> AppResult<AppSnapshot> {
         let _ = save_config(&cfg);
         *state.config.lock().unwrap() = cfg.clone();
     }
-    let hardware = detect_hardware(&cfg.larp_dir, &cfg.game_dir);
+    let host_vendor = crate::hardware::detect_gpu_vendor_fast();
+    let runtime_dir = crate::config::active_runtime_dir(&cfg, &host_vendor);
+    let hardware = detect_hardware(&runtime_dir, &cfg.game_dir);
     let larp_validation = validate_larp_dir(
-        &cfg.larp_dir,
+        &runtime_dir,
         cfg.persistent_data_dir.as_deref(),
         cfg.persistent_cache_dir.as_deref(),
     );
@@ -1136,8 +1141,10 @@ pub async fn restore_rollback_cmd(
 pub async fn analyze_logs_cmd(state: State<'_, AppState>) -> AppResult<DiagnosticsReport> {
     let cfg = state.config.lock().unwrap().clone();
     tokio::task::spawn_blocking(move || {
+        let host_vendor = crate::hardware::detect_gpu_vendor_fast();
+        let runtime_dir = crate::config::active_runtime_dir(&cfg, &host_vendor);
         let (eff_data, eff_cache, title_id, _) = effective_paths(&cfg);
-        analyze_logs(&cfg.larp_dir, &eff_data, &eff_cache, &title_id)
+        analyze_logs(&runtime_dir, &eff_data, &eff_cache, &title_id)
     })
     .await
     .map_err(|e| AppError::Process(e.to_string()))
@@ -1150,8 +1157,10 @@ pub fn export_technical_report_cmd(
     format: String,
 ) -> AppResult<()> {
     let cfg = state.config.lock().unwrap().clone();
+    let host_vendor = crate::hardware::detect_gpu_vendor_fast();
+    let runtime_dir = crate::config::active_runtime_dir(&cfg, &host_vendor);
     let (eff_data, eff_cache, title_id, _) = effective_paths(&cfg);
-    let report = analyze_logs(&cfg.larp_dir, &eff_data, &eff_cache, &title_id);
+    let report = analyze_logs(&runtime_dir, &eff_data, &eff_cache, &title_id);
     export_technical_report(&report, &dest_path, &format)
 }
 
@@ -1440,6 +1449,167 @@ pub fn save_discord_rpc_config_cmd(
     let rpc_status = sync_discord_rpc_snapshot(&cfg, &state.process, &state.discord_rpc);
     let snap = get_app_state(state)?;
     Ok((snap, rpc_status))
+}
+
+#[tauri::command]
+pub fn switch_runtime_engine_cmd(
+    state: State<'_, AppState>,
+    engine: String,
+    edition: Option<String>,
+) -> AppResult<AppSnapshot> {
+    ensure_not_running(&state.process)?;
+    let norm_engine = if engine.trim().eq_ignore_ascii_case("doomsday") {
+        "doomsday".to_string()
+    } else {
+        "larp".to_string()
+    };
+
+    let mut cfg = state.config.lock().unwrap().clone();
+    cfg.runtime_engine = norm_engine.clone();
+    if let Some(ed) = edition {
+        let ed_trim = ed.trim();
+        if !ed_trim.is_empty() {
+            cfg.larp_edition = if ed_trim.eq_ignore_ascii_case("amd") {
+                "amd".to_string()
+            } else {
+                "nvidia".to_string()
+            };
+        }
+    }
+    save_config(&cfg)?;
+    *state.config.lock().unwrap() = cfg.clone();
+
+    append_launcher_log(
+        "INFO",
+        &format!(
+            "Runtime alternado para {} (edição {}).",
+            norm_engine.to_uppercase(),
+            cfg.larp_edition
+        ),
+    );
+    append_operation_history(
+        "config",
+        &format!("Runtime alterado para {}", norm_engine.to_uppercase()),
+        "Alternado com segurança mantendo data/, cache/ e saves compartilhados.",
+        true,
+    );
+    get_app_state(state)
+}
+
+#[tauri::command]
+pub fn set_nexus_booster_cmd(
+    state: State<'_, AppState>,
+    enabled: bool,
+    audio_fix: Option<bool>,
+    doomsday_safe_queues: Option<bool>,
+) -> AppResult<AppSnapshot> {
+    let mut cfg = state.config.lock().unwrap().clone();
+    cfg.nexus_booster_enabled = enabled;
+    if let Some(af) = audio_fix {
+        cfg.doomsday_audio_fix = af;
+    }
+    if let Some(sq) = doomsday_safe_queues {
+        cfg.doomsday_safe_queues = sq;
+    }
+    if enabled && !cfg.mod_shader_turbo_cache && !cfg.runtime_engine.eq_ignore_ascii_case("doomsday") {
+        // Mantém Dualidade de Shaders + Turbo Preload alinhados
+        cfg.mod_shader_isolate_cache_by_version = false;
+    }
+    save_config(&cfg)?;
+    *state.config.lock().unwrap() = cfg.clone();
+
+    append_launcher_log(
+        "INFO",
+        &format!(
+            "Nexus Turbo Booster {} (runtime={}, audio_fix={}, safe_queues={}).",
+            if enabled { "ATIVADO" } else { "DESATIVADO" },
+            cfg.runtime_engine,
+            cfg.doomsday_audio_fix,
+            cfg.doomsday_safe_queues
+        ),
+    );
+    get_app_state(state)
+}
+
+#[tauri::command]
+pub async fn import_doomsday_package_cmd(
+    state: State<'_, AppState>,
+    source_path: String,
+    edition: String,
+) -> AppResult<(AppSnapshot, ImportDoomsdayResult)> {
+    ensure_not_running(&state.process)?;
+    let mut cfg = state.config.lock().unwrap().clone();
+    let norm_ed = if edition.trim().eq_ignore_ascii_case("amd") {
+        "amd"
+    } else {
+        "nvidia"
+    };
+
+    let dest_dir = {
+        let configured = if norm_ed == "amd" {
+            cfg.doomsday_amd_dir.trim()
+        } else {
+            cfg.doomsday_nvidia_dir.trim()
+        };
+        if !configured.is_empty() {
+            std::path::PathBuf::from(configured)
+        } else if let Some(parent) = Path::new(cfg.larp_dir.trim()).parent() {
+            parent.join(format!("doomsday-{norm_ed}"))
+        } else {
+            crate::config::app_data_dir()
+                .parent()
+                .map(|p| p.join(format!("doomsday-{norm_ed}")))
+                .unwrap_or_else(|| Path::new("C:\\Nexus-LARP").join(format!("doomsday-{norm_ed}")))
+        }
+    };
+
+    let src_buf = std::path::PathBuf::from(source_path.trim());
+    let dst_buf = dest_dir.clone();
+    let ed_str = norm_ed.to_string();
+    let res = tokio::task::spawn_blocking(move || import_doomsday_package(&src_buf, &dst_buf, &ed_str))
+        .await
+        .map_err(|e| AppError::Process(e.to_string()))??;
+
+    if norm_ed == "amd" {
+        cfg.doomsday_amd_dir = res.dest_dir.clone();
+    } else {
+        cfg.doomsday_nvidia_dir = res.dest_dir.clone();
+    }
+    cfg.larp_edition = norm_ed.to_string();
+    cfg.runtime_engine = "doomsday".to_string();
+    if !cfg.game_dir.trim().is_empty() && Path::new(cfg.game_dir.trim()).is_dir() {
+        let _ = write_game_dir_txt(Path::new(&res.dest_dir), Path::new(cfg.game_dir.trim()));
+    }
+    save_config(&cfg)?;
+    *state.config.lock().unwrap() = cfg.clone();
+
+    let snap = get_app_state(state)?;
+    Ok((snap, res))
+}
+
+#[tauri::command]
+pub async fn compile_doomsday_pipelines_cmd(
+    state: State<'_, AppState>,
+    full: Option<bool>,
+) -> AppResult<String> {
+    ensure_not_running(&state.process)?;
+    let cfg = state.config.lock().unwrap().clone();
+    let run_full = full.unwrap_or(false);
+    tokio::task::spawn_blocking(move || run_doomsday_compile_pipelines(&cfg, run_full))
+        .await
+        .map_err(|e| AppError::Process(e.to_string()))?
+}
+
+#[tauri::command]
+pub fn mark_whats_new_seen_cmd(
+    state: State<'_, AppState>,
+    version: String,
+) -> AppResult<AppSnapshot> {
+    let mut cfg = state.config.lock().unwrap().clone();
+    cfg.last_seen_launcher_version = version.trim().to_string();
+    save_config(&cfg)?;
+    *state.config.lock().unwrap() = cfg;
+    get_app_state(state)
 }
 
 #[tauri::command]

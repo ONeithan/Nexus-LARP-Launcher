@@ -19,6 +19,8 @@ launcher/standalone-exe/payload.zip
 docs/REGRAS.md
 docs/planejamentos/
 docs/SAVE-RECOVERY.md
+docs/Doomsday/
+docs/bug-reports/
 *.log
 *.zip
 Thumbs.db

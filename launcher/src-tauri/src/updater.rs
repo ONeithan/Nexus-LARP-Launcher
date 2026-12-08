@@ -72,6 +72,15 @@ pub struct RollbackSnapshot {
     pub path: String,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct ImportDoomsdayResult {
+    pub edition: String,
+    pub dest_dir: String,
+    pub version: String,
+    pub sha256: Option<String>,
+    pub official_hash_match: Option<bool>,
+}
+
 #[derive(Debug, Deserialize)]
 struct GhAsset {
     name: String,
@@ -657,6 +666,152 @@ pub fn restore_rollback(larp_dir: &Path, snapshot_id: &str) -> AppResult<()> {
         }
     }
     Ok(())
+}
+
+pub const DOOMSDAY_071_AMD_SHA256: &str =
+    "df3fe2ab3e031f28bb84a75d8cd2f543f02177a039c8750bbddeacb3bc79e75c";
+pub const DOOMSDAY_071_NVIDIA_SHA256: &str =
+    "d813ffb764430cde3d38372a2a0e5a12b9508e2c69b54d4489733be2732364a8";
+
+fn find_doomsday_source_root(dir: &Path) -> Option<PathBuf> {
+    if dir.join("bin").join("doomsday.exe").is_file() {
+        return Some(dir.to_path_buf());
+    }
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_dir() && p.join("bin").join("doomsday.exe").is_file() {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
+
+pub fn import_doomsday_package(
+    source_path: &Path,
+    dest_dir: &Path,
+    edition: &str,
+) -> AppResult<ImportDoomsdayResult> {
+    let norm_ed = if edition.trim().eq_ignore_ascii_case("amd") {
+        "amd"
+    } else {
+        "nvidia"
+    };
+
+    let mut stage_temp: Option<PathBuf> = None;
+    let mut sha256_hex: Option<String> = None;
+    let mut official_hash_match: Option<bool> = None;
+
+    let source_root = if source_path.is_file() {
+        let ext_ok = source_path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("zip"));
+        if !ext_ok {
+            return Err(AppError::Validation(
+                "Selecione um arquivo .zip do Doomsday ou a pasta extraída contendo bin\\doomsday.exe."
+                    .into(),
+            ));
+        }
+        let h = crate::atomic::sha256_file(source_path)?;
+        let expected = if norm_ed == "amd" {
+            DOOMSDAY_071_AMD_SHA256
+        } else {
+            DOOMSDAY_071_NVIDIA_SHA256
+        };
+        official_hash_match = Some(
+            h.eq_ignore_ascii_case(DOOMSDAY_071_AMD_SHA256)
+                || h.eq_ignore_ascii_case(DOOMSDAY_071_NVIDIA_SHA256)
+                || h.eq_ignore_ascii_case(expected),
+        );
+        sha256_hex = Some(h);
+
+        let stage = std::env::temp_dir().join(format!(
+            "nexus-doomsday-import-{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis()
+        ));
+        fs::create_dir_all(&stage)?;
+        safe_extract_zip(source_path, &stage)?;
+        let found = find_doomsday_source_root(&stage).ok_or_else(|| {
+            let _ = fs::remove_dir_all(&stage);
+            AppError::Validation(
+                "O arquivo .zip selecionado não contém bin\\doomsday.exe.".into(),
+            )
+        })?;
+        stage_temp = Some(stage);
+        found
+    } else if source_path.is_dir() {
+        find_doomsday_source_root(source_path).ok_or_else(|| {
+            AppError::Validation(
+                "A pasta selecionada não contém bin\\doomsday.exe.".into(),
+            )
+        })?
+    } else {
+        return Err(AppError::InvalidPath(format!(
+            "Origem Doomsday inválida: {}",
+            source_path.display()
+        )));
+    };
+
+    fs::create_dir_all(dest_dir)?;
+    for sub in ["bin", "scripts", "licenses"] {
+        let src_sub = source_root.join(sub);
+        if src_sub.is_dir() {
+            let dst_sub = dest_dir.join(sub);
+            if sub == "bin" && dst_sub.exists() {
+                let _ = fs::remove_dir_all(&dst_sub);
+            }
+            copy_dir_recursive(&src_sub, &dst_sub)?;
+        }
+    }
+    for meta_file in ["README.md", "README.txt", "CHANGELOG.md"] {
+        let s = source_root.join(meta_file);
+        if s.is_file() {
+            let _ = fs::copy(&s, dest_dir.join(meta_file));
+        }
+    }
+
+    let version = crate::larp_install::detect_fallback_build_info(
+        &source_root,
+        &dest_dir.join("bin").join("doomsday.exe"),
+        "doomsday",
+    )
+    .map(|b| b.version)
+    .unwrap_or_else(|| "doomsday-0.7.1".to_string());
+    let channel = if norm_ed == "amd" {
+        "Doomsday AMD"
+    } else {
+        "Doomsday NVIDIA"
+    };
+    let marker = serde_json::json!({
+        "version": version,
+        "channel": channel,
+        "runtime": "doomsday"
+    });
+    let _ = fs::write(dest_dir.join(".nexus-larp-release.json"), marker.to_string());
+
+    if let Some(st) = stage_temp {
+        let _ = fs::remove_dir_all(st);
+    }
+
+    append_operation_history(
+        "update",
+        &format!("Pacote Doomsday ({}) importado", norm_ed.to_uppercase()),
+        &format!("Versão {} instalada em {}", version, dest_dir.display()),
+        true,
+    );
+
+    Ok(ImportDoomsdayResult {
+        edition: norm_ed.to_string(),
+        dest_dir: dest_dir.to_string_lossy().to_string(),
+        version,
+        sha256: sha256_hex,
+        official_hash_match,
+    })
 }
 
 #[cfg(test)]

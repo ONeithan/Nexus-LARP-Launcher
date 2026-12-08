@@ -64,6 +64,14 @@ export interface LauncherConfig {
   amd_antilag2: boolean;
   amd_pipeline_hold_drawn: boolean;
   amd_fg_backend: 'xess' | 'fsr' | 'off' | string;
+  runtime_engine: 'larp' | 'doomsday' | string;
+  doomsday_nvidia_dir: string;
+  doomsday_amd_dir: string;
+  nexus_booster_enabled: boolean;
+  doomsday_audio_fix: boolean;
+  doomsday_safe_queues: boolean;
+  doomsday_owned_addons: 'all' | 'none' | string;
+  last_seen_launcher_version: string;
 }
 
 export interface BackgroundJobProgress {
@@ -135,6 +143,7 @@ export interface BuildInfo {
 export interface LarpValidation {
   valid: boolean;
   larp_dir: string;
+  runtime_kind?: 'larp' | 'doomsday' | string;
   larp_exe_exists: boolean;
   shader_replace_exists: boolean;
   dlss_exists: boolean;
@@ -419,6 +428,14 @@ export interface PreparedUpdate {
   expected_sha256: string | null;
   sha256_verified: boolean | null;
   package_kind: string;
+}
+
+export interface ImportDoomsdayResult {
+  edition: 'nvidia' | 'amd' | string;
+  dest_dir: string;
+  version: string;
+  sha256: string | null;
+  official_hash_match: boolean | null;
 }
 
 export interface RollbackSnapshot {

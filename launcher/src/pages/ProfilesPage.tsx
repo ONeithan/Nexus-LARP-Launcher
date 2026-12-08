@@ -42,16 +42,24 @@ function getProfileVisual(id: string) {
         tag: 'Series S',
         accent: 'from-[#8B5CF6]/25 to-[#6366F1]/10 border-[#8B5CF6]/45',
       };
+    case 'series-x-padrao':
+      return {
+        icon: MonitorPlay,
+        tag: 'Series X',
+        accent: 'from-[#8B5CF6]/25 to-[#6366F1]/10 border-[#8B5CF6]/45',
+      };
     case 'estabilidade':
+    case 'series-x-estabilidade':
       return {
         icon: ShieldCheck,
-        tag: 'Máxima Estabilidade',
+        tag: id === 'series-x-estabilidade' ? 'Estabilidade · Series X' : 'Estabilidade · Series S',
         accent: 'from-emerald-500/20 to-teal-500/5 border-emerald-500/35',
       };
     case 'desempenho-maximo':
+    case 'series-x-desempenho':
       return {
         icon: Flame,
-        tag: 'FPS Máximo',
+        tag: id === 'series-x-desempenho' ? 'FPS Máximo · Series X' : 'FPS Máximo · Series S',
         accent: 'from-amber-500/20 to-orange-500/5 border-amber-500/35',
       };
     case 'equilibrado':
@@ -63,7 +71,13 @@ function getProfileVisual(id: string) {
     case 'qualidade-grafica':
       return {
         icon: Sparkles,
-        tag: '12 GB+ VRAM',
+        tag: 'Series X · 12 GB+ VRAM',
+        accent: 'from-fuchsia-500/20 to-violet-500/5 border-fuchsia-500/35',
+      };
+    case 'qualidade-series-s':
+      return {
+        icon: Sparkles,
+        tag: 'Qualidade · Series S',
         accent: 'from-fuchsia-500/20 to-violet-500/5 border-fuchsia-500/35',
       };
     default:
@@ -91,14 +105,44 @@ export function ProfilesPage({
   const [cmpB, setCmpB] = useState<string>(
     profiles.find((p) => p.id !== activeProfileId)?.id ?? profiles[0]?.id ?? '',
   );
+  const [consoleFilter, setConsoleFilter] = useState<'all' | 'series-s' | 'series-x'>('all');
   const [busy, setBusy] = useState(false);
+
+  const PROFILE_NAME_EN: Record<string, string> = {
+    'series-s-padrao': 'Series S Default',
+    'desempenho-maximo': 'Max Performance (Series S)',
+    equilibrado: 'Balanced (Series S)',
+    'qualidade-series-s': 'Graphics Quality (Series S)',
+    estabilidade: 'Stability (Series S)',
+    'series-x-padrao': 'Series X Default',
+    'qualidade-grafica': 'Graphics Quality (Series X)',
+    'series-x-desempenho': 'Max Performance (Series X)',
+    'series-x-estabilidade': 'Stability (Series X)',
+    personalizado: 'Custom',
+  };
+  const PROFILE_DESC_EN: Record<string, string> = {
+    'series-s-padrao': 'Recommended default: Xbox Series S, borderless fullscreen, balanced upscaling & low-latency pacing.',
+    'desempenho-maximo': 'Maximum FPS and lowest VRAM usage (Series S, 720p, Performance upscaling, 1 level down textures).',
+    equilibrado: 'Sharpness & safety balance for 8 GB GPUs (Series S, 1080p, Balanced upscaling).',
+    'qualidade-series-s': 'High visual clarity for Series S (1080p, Quality upscaling, Full textures).',
+    estabilidade: 'Conservative preset for maximum frame-pacing stability (Series S, 720p, 30 FPS, FG Off).',
+    'series-x-padrao': 'Default Xbox Series X preset in borderless fullscreen at 1080p/1440p with Quality visuals.',
+    'qualidade-grafica': 'Xbox Series X at 1440p with Quality upscaling & 2x Frame Generation (recommended for 12 GB+ VRAM).',
+    'series-x-desempenho': 'Xbox Series X fidelity at 1080p with Balanced upscaling + 2x Frame Generation.',
+    'series-x-estabilidade': 'Conservative Xbox Series X preset prioritizing steady frametime.',
+    personalizado: 'Free editable profile without overwriting built-in defaults.',
+  };
+  const localizedName = (p: LaunchProfile) =>
+    lang === 'en-US' ? PROFILE_NAME_EN[p.id] ?? p.name : p.name;
+  const localizedDesc = (p: LaunchProfile) =>
+    lang === 'en-US' ? PROFILE_DESC_EN[p.id] ?? p.description : p.description;
 
   async function handleActivate(id: string) {
     try {
       setBusy(true);
       await api.activateProfile(id);
       await onRefresh();
-      onToast('success', 'Perfil aplicado aos arquivos do LARP.');
+      onToast('success', tr('Perfil aplicado aos arquivos do LARP.', 'Profile applied to LARP files.'));
     } catch (e) {
       onToast('error', formatError(e));
     } finally {
@@ -186,24 +230,26 @@ export function ProfilesPage({
             }`}
           >
             <Columns2 className="w-3.5 h-3.5" />
-            {compareOpen ? 'Ocultar comparador' : 'Comparar perfis'}
+            {compareOpen
+              ? tr('Ocultar comparador', 'Hide comparison')
+              : tr('Comparar perfis', 'Compare profiles')}
           </button>
           <button
             type="button"
             onClick={handleImport}
             className="px-3.5 py-2 rounded-xl text-xs font-medium bg-[#191927] border border-white/10 hover:border-white/25 text-[#F4F4F5] flex items-center gap-1.5"
           >
-            <Upload className="w-3.5 h-3.5" /> Importar JSON
+            <Upload className="w-3.5 h-3.5" /> {tr('Importar JSON', 'Import JSON')}
           </button>
           <button
             type="button"
             onClick={() =>
               setEditing({
                 id: `custom-${Date.now()}`,
-                name: 'Novo Perfil',
-                description: 'Configuração personalizada criada pelo usuário.',
+                name: tr('Novo Perfil', 'New Profile'),
+                description: tr('Configuração personalizada criada pelo usuário.', 'User-created custom configuration.'),
                 builtin: false,
-                console: 'series-s',
+                console: consoleFilter === 'series-x' ? 'series-x' : 'series-s',
                 resolution: '1280x720',
                 frame_rate: '60',
                 upscaler: 'dlss',
@@ -223,27 +269,51 @@ export function ProfilesPage({
             }
             className="nexus-play-glow px-4 py-2 rounded-xl text-xs font-semibold text-white flex items-center gap-1.5"
           >
-            <Plus className="w-4 h-4" /> Novo perfil
+            <Plus className="w-4 h-4" /> {tr('Novo perfil', 'New profile')}
           </button>
         </div>
+      </div>
+
+      {/* Filtro de Console: Todos | Series S | Series X */}
+      <div className="flex flex-wrap items-center gap-2">
+        {(
+          [
+            { id: 'all', label: tr('Todos os Perfis', 'All Profiles') },
+            { id: 'series-s', label: 'Xbox Series S' },
+            { id: 'series-x', label: 'Xbox Series X' },
+          ] as const
+        ).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setConsoleFilter(tab.id)}
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
+              consoleFilter === tab.id
+                ? 'bg-[#8B5CF6]/25 border-[#8B5CF6] text-white'
+                : 'bg-[#11111B] border-white/10 text-[#A1A1AA] hover:text-white'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
       </div>
 
       {/* Comparador Lado a Lado */}
       {compareOpen && profA && profB && (
         <div className="nexus-panel rounded-2xl p-5 space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
-            <div className="text-sm font-bold text-[#F4F4F5]">Comparação Lado a Lado</div>
+            <div className="text-sm font-bold text-[#F4F4F5]">{tr('Comparação Lado a Lado', 'Side-by-Side Comparison')}</div>
             <ChoiceButtons
               compact
               value={profA.id}
               onChange={setCmpA}
-              options={profiles.map((p) => ({ value: p.id, label: p.name }))}
+              options={profiles.map((p) => ({ value: p.id, label: localizedName(p) }))}
             />
             <ChoiceButtons
               compact
               value={profB.id}
               onChange={setCmpB}
-              options={profiles.map((p) => ({ value: p.id, label: p.name }))}
+              options={profiles.map((p) => ({ value: p.id, label: localizedName(p) }))}
             />
           </div>
 
@@ -251,23 +321,23 @@ export function ProfilesPage({
             <table className="w-full text-xs">
               <thead>
                 <tr className="border-b border-white/10 text-[#A1A1AA]">
-                  <th className="py-2 text-left">Parâmetro</th>
-                  <th className="py-2 text-left text-[#A78BFA]">{profA.name}</th>
-                  <th className="py-2 text-left text-indigo-300">{profB.name}</th>
+                  <th className="py-2 text-left">{tr('Parâmetro', 'Parameter')}</th>
+                  <th className="py-2 text-left text-[#A78BFA]">{localizedName(profA)}</th>
+                  <th className="py-2 text-left text-indigo-300">{localizedName(profB)}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/[0.06]">
                 {(
                   [
                     ['Console', 'console', profA.console, profB.console],
-                    ['Resolução', 'resolution', profA.resolution, profB.resolution],
-                    ['Limite FPS', 'frame_rate', profA.frame_rate, profB.frame_rate],
+                    [tr('Resolução', 'Resolution'), 'resolution', profA.resolution, profB.resolution],
+                    [tr('Limite FPS', 'FPS Cap'), 'frame_rate', profA.frame_rate, profB.frame_rate],
                     ['Upscaler', 'upscaler', profA.upscaler, profB.upscaler],
-                    ['Modo Upscaler', 'upscaler_mode', profA.upscaler_mode, profB.upscaler_mode],
+                    [tr('Modo Upscaler', 'Upscaler Mode'), 'upscaler_mode', profA.upscaler_mode, profB.upscaler_mode],
                     ['Frame Gen', 'frame_generation', profA.frame_generation, profB.frame_generation],
-                    ['Texturas', 'texture_detail', profA.texture_detail, profB.texture_detail],
+                    [tr('Texturas', 'Textures'), 'texture_detail', profA.texture_detail, profB.texture_detail],
                     ['Streaming', 'stream_budget', profA.stream_budget, profB.stream_budget],
-                    ['Tela', 'display_mode', profA.display_mode, profB.display_mode],
+                    [tr('Tela', 'Display'), 'display_mode', profA.display_mode, profB.display_mode],
                   ] as const
                 ).map(([label, key, va, vb]) => {
                   const diff = va !== vb;
@@ -287,7 +357,9 @@ export function ProfilesPage({
 
       {/* Grid de Perfis com identidade individual */}
       <div className="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-4">
-        {profiles.map((p) => {
+        {profiles
+          .filter((p) => consoleFilter === 'all' || p.console === consoleFilter || p.id === 'personalizado')
+          .map((p) => {
           const isSelected = p.id === activeProfileId;
           const isSynced = isSelected && effective.profile_in_sync;
           const vis = getProfileVisual(p.id);
@@ -307,7 +379,7 @@ export function ProfilesPage({
                       <Icon className="w-5 h-5 text-[#A78BFA]" />
                     </div>
                     <div>
-                      <h3 className="text-base font-bold text-white">{p.name}</h3>
+                      <h3 className="text-base font-bold text-white">{localizedName(p)}</h3>
                       <div className="text-xs text-[#A1A1AA]">{vis.tag}</div>
                     </div>
                   </div>
@@ -318,7 +390,7 @@ export function ProfilesPage({
                   )}
                 </div>
 
-                <p className="text-xs text-[#D4D4D8] leading-relaxed">{p.description}</p>
+                <p className="text-xs text-[#D4D4D8] leading-relaxed">{localizedDesc(p)}</p>
 
                 <div className="grid grid-cols-2 gap-2 text-xs bg-[#09090F]/80 border border-white/10 rounded-xl p-3">
                   <div>
@@ -362,14 +434,18 @@ export function ProfilesPage({
                   }`}
                 >
                   <Check className="w-3.5 h-3.5" />
-                  {isSynced ? 'Sincronizado' : isSelected ? 'Reaplicar nos INIs' : 'Ativar perfil'}
+                  {isSynced
+                    ? tr('Sincronizado', 'Synced')
+                    : isSelected
+                    ? tr('Reaplicar nos INIs', 'Reapply to INIs')
+                    : tr('Ativar perfil', 'Activate profile')}
                 </button>
 
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
                     onClick={() => setEditing({ ...p })}
-                    title="Editar"
+                    title={tr('Editar', 'Edit')}
                     className="p-2 rounded-lg text-[#A1A1AA] hover:text-white hover:bg-white/10"
                   >
                     <Edit3 className="w-4 h-4" />
@@ -377,7 +453,7 @@ export function ProfilesPage({
                   <button
                     type="button"
                     onClick={() => handleDuplicate(p)}
-                    title="Duplicar"
+                    title={tr('Duplicar', 'Duplicate')}
                     className="p-2 rounded-lg text-[#A1A1AA] hover:text-white hover:bg-white/10"
                   >
                     <Copy className="w-4 h-4" />
@@ -385,7 +461,7 @@ export function ProfilesPage({
                   <button
                     type="button"
                     onClick={() => handleExport(p)}
-                    title="Exportar JSON"
+                    title={tr('Exportar JSON', 'Export JSON')}
                     className="p-2 rounded-lg text-[#A1A1AA] hover:text-white hover:bg-white/10"
                   >
                     <Download className="w-4 h-4" />
@@ -395,12 +471,12 @@ export function ProfilesPage({
                       type="button"
                       onClick={() =>
                         onAskModal({
-                          title: `Restaurar "${p.name}"?`,
-                          body: 'Restaura os valores recomendados originais deste perfil.',
+                          title: tr(`Restaurar "${localizedName(p)}"?`, `Reset "${localizedName(p)}"?`),
+                          body: tr('Restaura os valores recomendados originais deste perfil.', 'Restores original recommended values for this preset.'),
                           onConfirm: async () => {
                             await api.resetBuiltinProfile(p.id);
                             await onRefresh();
-                            onToast('info', 'Predefinição restaurada.');
+                            onToast('info', tr('Predefinição restaurada.', 'Preset restored.'));
                           },
                         })
                       }

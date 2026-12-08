@@ -2,6 +2,14 @@
 
 Todas as alterações relevantes deste projeto estão documentadas em ordem cronológica reversa.
 
+## [1.0.3] (4 Runtimes, Modo Ultra 40+ FPS, Escudo Anti-Crash Bug Reports, Tradução EN 100% & "O que há de novo") - 2026-12-08
+
+### Adicionado / Corrigido
+- **4 Runtimes Unificados (`config.rs`, `larp_install.rs`, `process.rs`, `updater.rs`, `commands.rs`, `lib.rs`)**: suporte completo a **`LARP (NVIDIA + AMD)`** e **`Doomsday (NVIDIA + AMD)`** com `resolve_runtime_exe` (`doomsday.exe`/`larp.exe`), fallback multi-nível de versão, importação segura `import_doomsday_package` e `run_doomsday_compile_pipelines`.
+- **Modo `Ultra 40+ FPS` & Nexus Turbo Booster Verificado (`mods.rs`, `effective_settings.rs`, `hardware.rs`, `ModsPage.tsx`, `HomePage.tsx`)**: tier `ultra_40fps` aliviando 36+ chaves pesadas (`async_compute_enabled=off`, `motion_blur=off`, RT, sombras, água, volumetria) com snapshot reversível e `active_runtime_dir`; Booster verificado nos binários (`LARP_CORES=fast`, `LARP_COPY_MEMO=1`, `LARP_QUAD_PREWARM=1`, `LARP_WAIT_SPIN_US=150`, `LARP_AUDIO_LOCK=1`, `DOOMSDAY_CORES=fast`, `DOOMSDAY_FEED_MERGE=1`, `DOOMSDAY_SEND_ONCE=1`, `DOOMSDAY_WC_KEEP_MB`, `DOOMSDAY_DSTORAGE_CACHE_GB=8`, `DOOMSDAY_STREAMLINE_DIR`), além do **Escudo de Filas Seguras (`doomsday_safe_queues`: `DOOMSDAY_COPIES_ON_GRAPHICS=1` + `DOOMSDAY_ONE_QUEUE=1`)**, redirecionamento `dlss -> fsr` em GPU AMD e fix de áudio (`DOOMSDAY_RECORD_SIDE=off`).
+- **Diagnóstico & Correções UI/EN (`diagnostics.rs`, `graphicsI18n.ts`, `GraphicsPage.tsx`, `DiagnosticsPage.tsx`, `ControlsPage.tsx`, `ProfilesPage.tsx`, `SavesPage.tsx`, `CachePage.tsx`, `UpdatesPage.tsx`, `TitleBar.tsx`, `WhatsNewModal.tsx`, `profiles.rs`)**: detecção de `no list for the copy queue` (`doomsday-copy-queue-hang`) e `amdxc64.dll` `0xc0000005` case-insensitive (`amdxc64-access-violation`), tradução 100% EN, Anti-Lag 2 / XeSS Frame Gen / Motion Blur / Ray Tracing em lote, listagem imediata de releases `larp-amd`, botão live `"Verificar novamente"`, perfis separados por console (`Series S` vs `Series X`) e modal **"O que há de novo"**.
+- **Empacotamento `dist's/v1.0.3/`**: `Nexus-LARP-Launcher.exe` (`8.666.624` bytes · SHA-256 `f8fda92d6e265a2f659c1a40a45dcbc6f3383943523b7b6744a22ac61e74634a`) + `SHA256SUMS.txt`.
+
 ## [1.0.2] (`iceboerg00/larp-amd`, Switcher `NVIDIA | AMD` & Otimizações Radeon) - 2026-12-08
 
 ### Adicionado / Corrigido

@@ -7,7 +7,19 @@ export interface ParsedSemver {
 
 export function parseSemver(raw: string | null | undefined): ParsedSemver | null {
   if (!raw) return null;
-  const cleaned = raw.trim().replace(/^v/i, '');
+  const trimmed = raw.trim();
+  if (!trimmed || /^(desconhecida|unknown|—|-)$/i.test(trimmed)) return null;
+  // Trata tags como "larp-amd-4.6.1", "amd-4.6.1", "2026.12.06-amd-4.3-test1", "doomsday-0.7.1", "v1.2.4"
+  const calAmd = /^20\d{2}\.\d+\.\d+-amd-(\d+)\.(\d+)(?:\.(\d+))?(?:-(.+))?$/i.exec(trimmed);
+  if (calAmd) {
+    return {
+      major: Number(calAmd[1]),
+      minor: Number(calAmd[2]),
+      patch: Number(calAmd[3] ?? 0),
+      pre: (calAmd[4] ?? '').trim().toLowerCase(),
+    };
+  }
+  const cleaned = trimmed.replace(/^(?:larp-amd-|amd-|doomsday-|larp-|v)/i, '');
   const m = /^(\d+)\.(\d+)(?:\.(\d+))?(?:-(.+))?$/.exec(cleaned);
   if (!m) return null;
   return {

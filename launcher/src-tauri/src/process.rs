@@ -369,11 +369,11 @@ pub fn is_larp_game_process(proc_name: &str, cmd_args: &[String]) -> bool {
     if lower == "game_scarlett_master.exe" {
         return true;
     }
-    if lower != "larp.exe" && lower != "larp-amd.exe" {
+    if lower != "larp.exe" && lower != "larp-amd.exe" && lower != "doomsday.exe" {
         return false;
     }
 
-    // Ignore short-lived CLI helper invocations such as `larp.exe config` or `larp.exe nv-profile`.
+    // Ignore short-lived CLI helper invocations such as `larp.exe config`, `larp.exe nv-profile`, or `doomsday.exe pipelines`.
     let args: Vec<String> = cmd_args
         .iter()
         .skip(1)
@@ -387,6 +387,7 @@ pub fn is_larp_game_process(proc_name: &str, cmd_args: &[String]) -> bool {
         "zip-logs",
         "inspect",
         "census",
+        "pipelines",
         "version",
         "--version",
         "-v",
@@ -467,17 +468,19 @@ fn prepare_larp_command(
     cfg: &LauncherConfig,
     execute: bool,
 ) -> AppResult<(Command, LaunchPreview)> {
-    let larp_dir = Path::new(cfg.larp_dir.trim());
+    let host_vendor = crate::hardware::detect_gpu_vendor_fast();
+    let runtime_dir_str = crate::config::active_runtime_dir(cfg, &host_vendor);
+    let larp_dir = Path::new(runtime_dir_str.trim());
     let game_dir = Path::new(cfg.game_dir.trim());
-    let larp_exe = larp_dir.join("bin").join("larp.exe");
+    let (_larp_exe, runtime_kind) = crate::larp_install::resolve_runtime_exe(larp_dir)
+        .ok_or_else(|| {
+            AppError::InvalidPath(format!(
+                "bin\\larp.exe ou bin\\doomsday.exe não encontrado em {}",
+                larp_dir.display()
+            ))
+        })?;
     let game_exe = game_dir.join("game_scarlett_master.exe");
 
-    if !larp_exe.is_file() {
-        return Err(AppError::InvalidPath(format!(
-            "bin\\larp.exe não encontrado em {}",
-            larp_dir.display()
-        )));
-    }
     if !game_exe.is_file() {
         return Err(AppError::InvalidPath(format!(
             "game_scarlett_master.exe não encontrado em {}",
@@ -486,6 +489,16 @@ fn prepare_larp_command(
     }
 
     write_game_dir_txt(larp_dir, game_dir)?;
+    if runtime_kind == "doomsday" {
+        let g_clean = game_dir
+            .to_string_lossy()
+            .replace('\\', "\\\\")
+            .replace('"', "\\\"");
+        let _ = crate::atomic::atomic_write_str(
+            &larp_dir.join("doomsday.toml"),
+            &format!("game_dir = \"{g_clean}\"\n"),
+        );
+    }
 
     let preview = build_launch_preview(cfg, execute);
     let mut cmd = Command::new(&preview.larp_exe);
@@ -494,7 +507,7 @@ fn prepare_larp_command(
     cmd.current_dir(larp_dir);
 
     for (k, _) in std::env::vars() {
-        if k.starts_with("LARP_") {
+        if k.starts_with("LARP_") || k.starts_with("DOOMSDAY_") {
             cmd.env_remove(&k);
         }
     }
@@ -506,6 +519,55 @@ fn prepare_larp_command(
     }
 
     Ok((cmd, preview))
+}
+
+pub fn run_doomsday_compile_pipelines(cfg: &LauncherConfig, full: bool) -> AppResult<String> {
+    let host_vendor = crate::hardware::detect_gpu_vendor_fast();
+    let runtime_dir_str = if !cfg.doomsday_amd_dir.trim().is_empty()
+        && crate::config::effective_larp_edition(cfg, &host_vendor) == "amd"
+    {
+        cfg.doomsday_amd_dir.clone()
+    } else if !cfg.doomsday_nvidia_dir.trim().is_empty() {
+        cfg.doomsday_nvidia_dir.clone()
+    } else {
+        crate::config::active_runtime_dir(cfg, &host_vendor)
+    };
+    let root = Path::new(runtime_dir_str.trim());
+    let exe = root.join("bin").join("doomsday.exe");
+    if !exe.is_file() {
+        return Err(AppError::InvalidPath(format!(
+            "bin\\doomsday.exe não encontrado em {}",
+            root.display()
+        )));
+    }
+    let val = validate_larp_dir(
+        &runtime_dir_str,
+        cfg.persistent_data_dir.as_deref(),
+        cfg.persistent_cache_dir.as_deref(),
+    );
+    let mut cmd = Command::new(&exe);
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    cmd.current_dir(root)
+        .env("DOOMSDAY_DATA_DIR", &val.effective_data_dir)
+        .env("DOOMSDAY_CACHE_DIR", &val.effective_cache_dir)
+        .args(["pipelines", "compile"]);
+    if full {
+        cmd.arg("--full");
+    }
+    let out = cmd.output()?;
+    let txt = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    )
+    .trim()
+    .to_string();
+    Ok(if txt.is_empty() {
+        format!("exit code {:?}", out.status.code())
+    } else {
+        txt
+    })
 }
 
 pub fn dry_run_larp(cfg: &LauncherConfig) -> AppResult<DryRunResult> {
@@ -532,9 +594,11 @@ pub fn launch_game(
 ) -> AppResult<RunningGameStatus> {
     ensure_not_running(mgr)?;
 
-    let larp_dir = Path::new(cfg.larp_dir.trim());
+    let host_vendor = crate::hardware::detect_gpu_vendor_fast();
+    let runtime_dir_str = crate::config::active_runtime_dir(cfg, &host_vendor);
+    let larp_dir = Path::new(runtime_dir_str.trim());
     let val = validate_larp_dir(
-        &cfg.larp_dir,
+        &runtime_dir_str,
         cfg.persistent_data_dir.as_deref(),
         cfg.persistent_cache_dir.as_deref(),
     );
@@ -780,6 +844,14 @@ mod tests {
         assert!(!is_larp_game_process(
             "larp-amd.exe",
             &["larp-amd.exe".into(), "--version".into()]
+        ));
+        assert!(!is_larp_game_process(
+            "doomsday.exe",
+            &["doomsday.exe".into(), "pipelines".into(), "compile".into()]
+        ));
+        assert!(is_larp_game_process(
+            "doomsday.exe",
+            &["E:\\Nexus-LARP\\doomsday-amd\\bin\\doomsday.exe".into(), "run".into()]
         ));
         assert!(is_larp_game_process(
             "larp.exe",

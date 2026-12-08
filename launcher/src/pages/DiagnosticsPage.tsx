@@ -25,13 +25,15 @@ interface DiagnosticsPageProps {
   onToast: (kind: 'success' | 'error' | 'info', text: string) => void;
 }
 
-function fmtOpt(val: number | null | undefined, suffix = ''): string {
-  if (val === null || val === undefined) return 'Indisponível no log';
-  return `${val.toLocaleString('pt-BR')}${suffix}`;
+function fmtOpt(val: number | null | undefined, unavailableLabel = 'Indisponível no log', suffix = ''): string {
+  if (val === null || val === undefined) return unavailableLabel;
+  return `${val.toLocaleString()}${suffix}`;
 }
 
 export function DiagnosticsPage({ snapshot, onRefresh, onToast }: DiagnosticsPageProps) {
-  const { tr } = useI18n();
+  const { lang, tr } = useI18n();
+  const unavail = tr('Indisponível', 'Unavailable');
+  const unavailLog = tr('Indisponível no log', 'Unavailable in log');
   const [report, setReport] = useState<DiagnosticsReport | null>(null);
   const [loading, setLoading] = useState(false);
   const [rawKind, setRawKind] = useState<'play_err' | 'play' | 'crashes' | 'launcher' | null>(null);
@@ -164,21 +166,21 @@ export function DiagnosticsPage({ snapshot, onRefresh, onToast }: DiagnosticsPag
             className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#191927] border border-white/15 hover:border-[#8B5CF6] text-white flex items-center gap-1.5"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            Reanalisar
+            {tr('Reanalisar', 'Re-analyze')}
           </button>
           <button
             type="button"
             onClick={() => handleExport('md')}
             className="px-3.5 py-2 rounded-xl text-xs font-medium bg-[#191927] border border-white/10 hover:border-white/25 text-[#F4F4F5] flex items-center gap-1.5"
           >
-            <FileText className="w-3.5 h-3.5" /> Exportar .MD
+            <FileText className="w-3.5 h-3.5" /> {tr('Exportar .MD', 'Export .MD')}
           </button>
           <button
             type="button"
             onClick={() => handleExport('json')}
             className="px-3.5 py-2 rounded-xl text-xs font-medium bg-[#191927] border border-white/10 hover:border-white/25 text-[#F4F4F5] flex items-center gap-1.5"
           >
-            <FileText className="w-3.5 h-3.5" /> Exportar .JSON
+            <FileText className="w-3.5 h-3.5" /> {tr('Exportar .JSON', 'Export .JSON')}
           </button>
           <button
             type="button"
@@ -193,31 +195,31 @@ export function DiagnosticsPage({ snapshot, onRefresh, onToast }: DiagnosticsPag
       {/* KPI Cards Reais */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3.5">
         <div className="nexus-surface rounded-2xl p-4">
-          <div className="text-xs text-[#A1A1AA]">FPS Médio / Min–Máx</div>
+          <div className="text-xs text-[#A1A1AA]">{tr('FPS Médio / Min–Máx', 'Avg / Min–Max FPS')}</div>
           <div className="text-xl font-bold text-white mt-1">
-            {agg?.avg_fps !== null && agg?.avg_fps !== undefined ? `${agg.avg_fps.toFixed(1)} fps` : 'Indisponível'}
+            {agg?.avg_fps !== null && agg?.avg_fps !== undefined ? `${agg.avg_fps.toFixed(1)} fps` : unavail}
           </div>
           <div className="text-xs text-[#A1A1AA] mt-0.5">
             {agg?.min_fps !== null && agg?.max_fps !== null && agg?.min_fps !== undefined && agg?.max_fps !== undefined
-              ? `Mín ${agg.min_fps.toFixed(1)} · Máx ${agg.max_fps.toFixed(1)}`
-              : 'Sem amostras'}
+              ? `${tr('Mín', 'Min')} ${agg.min_fps.toFixed(1)} · ${tr('Máx', 'Max')} ${agg.max_fps.toFixed(1)}`
+              : tr('Sem amostras', 'No samples')}
           </div>
         </div>
 
         <div className="nexus-surface rounded-2xl p-4">
-          <div className="text-xs text-[#A1A1AA]">VRAM Pico / Orçamento</div>
+          <div className="text-xs text-[#A1A1AA]">{tr('VRAM Pico / Orçamento', 'Peak VRAM / Budget')}</div>
           <div className="text-xl font-bold text-white mt-1">
-            {agg?.peak_vram_mb ? `${agg.peak_vram_mb} MB` : 'Indisponível'}
+            {agg?.peak_vram_mb ? `${agg.peak_vram_mb} MB` : unavail}
           </div>
           <div className="text-xs text-[#A1A1AA] mt-0.5">
-            Orçamento: {tel?.vram_budget_mb ? `${tel.vram_budget_mb} MB` : '—'}
+            {tr('Orçamento:', 'Budget:')} {tel?.vram_budget_mb ? `${tel.vram_budget_mb} MB` : '—'}
           </div>
         </div>
 
         <div className="nexus-surface rounded-2xl p-4">
-          <div className="text-xs text-[#A1A1AA]">RAM Compartilhada Pico</div>
+          <div className="text-xs text-[#A1A1AA]">{tr('RAM Compartilhada Pico', 'Peak Shared RAM')}</div>
           <div className="text-xl font-bold text-white mt-1">
-            {agg?.peak_shared_ram_mb ? `${agg.peak_shared_ram_mb} MB` : 'Indisponível'}
+            {agg?.peak_shared_ram_mb ? `${agg.peak_shared_ram_mb} MB` : unavail}
           </div>
           <div className="text-xs text-[#A1A1AA] mt-0.5">
             Frametime P95: {agg?.p95_frametime_ms ? `${agg.p95_frametime_ms.toFixed(1)} ms` : '—'}
@@ -227,18 +229,18 @@ export function DiagnosticsPage({ snapshot, onRefresh, onToast }: DiagnosticsPag
         <div className="nexus-surface rounded-2xl p-4">
           <div className="text-xs text-[#A1A1AA]">NVIDIA Shader Heap</div>
           <div className="text-xl font-bold text-[#34D399] mt-1">
-            {report?.nv_heap_mb ? `${report.nv_heap_mb} MiB` : 'Padrão'}
+            {report?.nv_heap_mb ? `${report.nv_heap_mb} MiB` : tr('Padrão', 'Default')}
           </div>
-          <div className="text-xs text-[#A1A1AA] mt-0.5">Consultado ao vivo via nv-profile</div>
+          <div className="text-xs text-[#A1A1AA] mt-0.5">{tr('Consultado ao vivo via nv-profile', 'Queried live via nv-profile')}</div>
         </div>
 
         <div className="nexus-surface rounded-2xl p-4">
-          <div className="text-xs text-[#A1A1AA]">Áudio Ativo (Windows)</div>
+          <div className="text-xs text-[#A1A1AA]">{tr('Áudio Ativo (Windows)', 'Active Audio (Windows)')}</div>
           <div className="text-xl font-bold text-white mt-1">
-            {report?.audio_devices.length ?? 0} disp.
+            {report?.audio_devices.length ?? 0} {tr('disp.', 'dev.')}
           </div>
           <div className="text-xs text-[#A1A1AA] mt-0.5 truncate">
-            {report?.audio_devices[0]?.name ?? 'Nenhum detectado'}
+            {report?.audio_devices[0]?.name ?? tr('Nenhum detectado', 'None detected')}
           </div>
         </div>
       </div>
@@ -246,31 +248,31 @@ export function DiagnosticsPage({ snapshot, onRefresh, onToast }: DiagnosticsPag
       {/* Gráficos Históricos Reais */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <TelemetryChart
-          title="Histórico de FPS (play.log)"
+          title={tr('Histórico de FPS (play.log)', 'FPS History (play.log)')}
           unit="fps"
           points={fpsPoints}
           accentColor="#8B5CF6"
         />
         <TelemetryChart
-          title="Frametime por amostra (ms)"
+          title={tr('Frametime por amostra (ms)', 'Sample Frametime (ms)')}
           unit="ms"
           points={ftPoints}
           accentColor="#6366F1"
-          referenceLine={{ value: 16.7, label: 'Alvo 60 FPS (16,7 ms)', color: '#34D399' }}
+          referenceLine={{ value: 16.7, label: tr('Alvo 60 FPS (16,7 ms)', '60 FPS Target (16.7 ms)'), color: '#34D399' }}
         />
         <TelemetryChart
-          title="Consumo de VRAM vs Orçamento"
+          title={tr('Consumo de VRAM vs Orçamento', 'VRAM Usage vs Budget')}
           unit="MB"
           points={vramPoints}
           accentColor="#34D399"
           referenceLine={
             tel?.vram_budget_mb
-              ? { value: tel.vram_budget_mb, label: `Orçamento ${tel.vram_budget_mb} MB`, color: '#FBBF24' }
+              ? { value: tel.vram_budget_mb, label: `${tr('Orçamento', 'Budget')} ${tel.vram_budget_mb} MB`, color: '#FBBF24' }
               : undefined
           }
         />
         <TelemetryChart
-          title="Carga da GPU (%)"
+          title={tr('Carga da GPU (%)', 'GPU Load (%)')}
           unit="%"
           points={gpuPoints}
           accentColor="#A78BFA"
@@ -284,19 +286,19 @@ export function DiagnosticsPage({ snapshot, onRefresh, onToast }: DiagnosticsPag
         <div className="xl:col-span-6 nexus-panel rounded-2xl p-5 space-y-3">
           <div className="text-sm font-bold text-white flex items-center gap-2">
             <Cpu className="w-4 h-4 text-[#A78BFA]" />
-            Métricas Reais de Pipeline Cache (`larp_gpu::pipeline::make`)
+            {tr('Métricas Reais de Pipeline Cache', 'Real Pipeline Cache Metrics')}
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
             {[
-              ['Blobs em disco', fmtOpt(pm?.on_disk_blob_files)],
-              ['Listados (boot)', fmtOpt(pm?.listed)],
-              ['Enfileirados (boot)', fmtOpt(pm?.queued)],
-              ['Carregados de blob', fmtOpt(pm?.loaded_with_blob)],
-              ['Pulados (blob válido)', fmtOpt(pm?.skipped_with_blob)],
-              ['Residentes ativos', fmtOpt(pm?.resident_graphics)],
-              ['Criados sem blob', fmtOpt(pm?.created_without_blob)],
-              ['Variantes quad-mask', fmtOpt(pm?.quad_mask_variants)],
-              ['Em fila (últ. amostra)', fmtOpt(pm?.being_made_last_frame)],
+              [tr('Blobs em disco', 'On-disk blobs'), fmtOpt(pm?.on_disk_blob_files, unavailLog)],
+              [tr('Listados (boot)', 'Listed (boot)'), fmtOpt(pm?.listed, unavailLog)],
+              [tr('Enfileirados (boot)', 'Queued (boot)'), fmtOpt(pm?.queued, unavailLog)],
+              [tr('Carregados de blob', 'Loaded from blob'), fmtOpt(pm?.loaded_with_blob, unavailLog)],
+              [tr('Pulados (blob válido)', 'Skipped (valid blob)'), fmtOpt(pm?.skipped_with_blob, unavailLog)],
+              [tr('Residentes ativos', 'Active resident'), fmtOpt(pm?.resident_graphics, unavailLog)],
+              [tr('Criados sem blob', 'Created w/o blob'), fmtOpt(pm?.created_without_blob, unavailLog)],
+              [tr('Variantes quad-mask', 'Quad-mask variants'), fmtOpt(pm?.quad_mask_variants, unavailLog)],
+              [tr('Em fila (últ. amostra)', 'Queued (last sample)'), fmtOpt(pm?.being_made_last_frame, unavailLog)],
             ].map(([label, val]) => (
               <div key={label} className="bg-[#09090F] border border-white/10 rounded-xl p-3">
                 <div className="text-[#A1A1AA]">{label}</div>
@@ -310,28 +312,28 @@ export function DiagnosticsPage({ snapshot, onRefresh, onToast }: DiagnosticsPag
           <div className="nexus-panel rounded-2xl p-5 space-y-3">
             <div className="text-sm font-bold text-white flex items-center gap-2">
               <Activity className="w-4 h-4 text-[#34D399]" />
-              Streamed Memory Pool & Áudio do Sistema
+              {tr('Streamed Memory Pool & Áudio do Sistema', 'Streamed Memory Pool & System Audio')}
             </div>
             <div className="grid grid-cols-2 gap-2.5 text-xs">
               <div className="bg-[#09090F] border border-white/10 rounded-xl p-3">
-                <div className="text-[#A1A1AA]">Recusas de orçamento</div>
+                <div className="text-[#A1A1AA]">{tr('Recusas de orçamento', 'Budget refusals')}</div>
                 <div className="text-sm font-bold text-white mt-0.5">
-                  {fmtOpt(sm?.refusals_count)}{' '}
+                  {fmtOpt(sm?.refusals_count, unavailLog)}{' '}
                   {sm?.refusals_per_minute ? `(~${sm.refusals_per_minute.toFixed(0)}/min)` : ''}
                 </div>
               </div>
               <div className="bg-[#09090F] border border-white/10 rounded-xl p-3">
-                <div className="text-[#A1A1AA]">Orçamento streaming ativo</div>
+                <div className="text-[#A1A1AA]">{tr('Orçamento streaming ativo', 'Active stream budget')}</div>
                 <div className="text-sm font-bold text-white mt-0.5">
-                  {sm?.active_budget_mb ? `${sm.active_budget_mb.toFixed(0)} MB` : 'Indisponível'}
-                  {sm?.original_budget_mb ? ` (de ${sm.original_budget_mb} MB)` : ''}
+                  {sm?.active_budget_mb ? `${sm.active_budget_mb.toFixed(0)} MB` : unavail}
+                  {sm?.original_budget_mb ? ` (${tr('de', 'from')} ${sm.original_budget_mb} MB)` : ''}
                 </div>
               </div>
             </div>
 
             <div className="bg-[#09090F] border border-white/10 rounded-xl p-3 space-y-1.5 text-xs">
               <div className="font-semibold text-[#D4D4D8] flex items-center gap-1.5">
-                <Volume2 className="w-3.5 h-3.5 text-[#A78BFA]" /> Dispositivos de Som Ativos Agora no Windows
+                <Volume2 className="w-3.5 h-3.5 text-[#A78BFA]" /> {tr('Dispositivos de Som Ativos Agora no Windows', 'Active Windows Audio Devices')}
               </div>
               {report?.audio_devices.length ? (
                 report.audio_devices.map((d) => (
@@ -340,7 +342,7 @@ export function DiagnosticsPage({ snapshot, onRefresh, onToast }: DiagnosticsPag
                   </div>
                 ))
               ) : (
-                <div className="text-amber-300">Nenhum dispositivo ativo retornado.</div>
+                <div className="text-amber-300">{tr('Nenhum dispositivo ativo retornado.', 'No active device returned.')}</div>
               )}
             </div>
           </div>
@@ -348,23 +350,23 @@ export function DiagnosticsPage({ snapshot, onRefresh, onToast }: DiagnosticsPag
           {/* Flags opcionais de diagnóstico na próxima sessão */}
           <div className="nexus-surface rounded-2xl p-4 space-y-1">
             <div className="text-xs font-bold uppercase tracking-wider text-[#A1A1AA] px-2 pb-1">
-              Instrumentação Opcional na Próxima Sessão
+              {tr('Instrumentação Opcional na Próxima Sessão', 'Optional Next-Session Instrumentation')}
             </div>
             <ToggleSwitch
               checked={snapshot.config.diag_dred}
               onChange={(v) => toggleDiagFlag('diag_dred', v)}
-              label="Ativar breadcrumbs DRED (`LARP_D3D12_DRED=1`)"
-              description="Registra o endereço e lista de comandos caso ocorra 0x887A0005/0006."
+              label={tr('Ativar breadcrumbs DRED (`LARP_D3D12_DRED=1`)', 'Enable DRED breadcrumbs (`LARP_D3D12_DRED=1`)')}
+              description={tr('Registra o endereço e lista de comandos caso ocorra 0x887A0005/0006.', 'Logs GPU fault VA and command breadcrumbs on 0x887A0005/0006.')}
             />
             <ToggleSwitch
               checked={snapshot.config.diag_byte_views_off}
               onChange={(v) => toggleDiagFlag('diag_byte_views_off', v)}
-              label="Desativar Byte Views (`LARP_BYTE_VIEWS=0`)"
+              label={tr('Desativar Byte Views (`LARP_BYTE_VIEWS=0`)', 'Disable Byte Views (`LARP_BYTE_VIEWS=0`)')}
             />
             <ToggleSwitch
               checked={snapshot.config.diag_shader_replace_off}
               onChange={(v) => toggleDiagFlag('diag_shader_replace_off', v)}
-              label="Desativar shader-replace (`LARP_SHADER_REPLACE=0`)"
+              label={tr('Desativar shader-replace (`LARP_SHADER_REPLACE=0`)', 'Disable shader-replace (`LARP_SHADER_REPLACE=0`)')}
             />
           </div>
         </div>
@@ -375,7 +377,7 @@ export function DiagnosticsPage({ snapshot, onRefresh, onToast }: DiagnosticsPag
         <div className="xl:col-span-4 nexus-surface rounded-2xl p-5 space-y-3">
           <div className="text-sm font-bold text-white flex items-center gap-2">
             <Clock className="w-4 h-4 text-[#A78BFA]" />
-            Linha do Tempo Cronológica
+            {tr('Linha do Tempo Cronológica', 'Chronological Timeline')}
           </div>
           <div className="space-y-3">
             {report?.timeline.map((ev, i) => (
@@ -399,24 +401,24 @@ export function DiagnosticsPage({ snapshot, onRefresh, onToast }: DiagnosticsPag
                     {f.title}
                   </div>
                   <span className={`text-xs font-semibold px-2.5 py-0.5 rounded-full border ${st.badgeClass}`}>
-                    {f.status_label || st.label}
+                    {lang === 'en-US' ? st.labelEn : f.status_label || st.label}
                   </span>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
                   <div className="bg-[#09090F] rounded-xl p-3 border border-white/10 space-y-1">
-                    <div className="font-semibold text-[#F4F4F5]">Fatos observados</div>
+                    <div className="font-semibold text-[#F4F4F5]">{tr('Fatos observados', 'Observed facts')}</div>
                     {f.observed_facts.map((x) => (
                       <div key={x} className="text-[#A1A1AA]">• {x}</div>
                     ))}
                   </div>
                   <div className="bg-[#09090F] rounded-xl p-3 border border-white/10 space-y-1">
-                    <div className="font-semibold text-[#F4F4F5]">Interpretação técnica</div>
+                    <div className="font-semibold text-[#F4F4F5]">{tr('Interpretação técnica', 'Technical analysis')}</div>
                     {f.hypotheses.map((x) => (
                       <div key={x} className="text-[#A1A1AA]">• {x}</div>
                     ))}
                   </div>
                   <div className="bg-[#09090F] rounded-xl p-3 border border-white/10 space-y-1">
-                    <div className="font-semibold text-[#F4F4F5]">Recomendações</div>
+                    <div className="font-semibold text-[#F4F4F5]">{tr('Recomendações', 'Recommendations')}</div>
                     {f.recommendations.map((x) => (
                       <div key={x} className="text-[#D4D4D8]">• {x}</div>
                     ))}
@@ -432,7 +434,7 @@ export function DiagnosticsPage({ snapshot, onRefresh, onToast }: DiagnosticsPag
       <div className="nexus-surface rounded-2xl p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <span className="text-xs font-bold uppercase tracking-wider text-[#A1A1AA]">
-            Inspeção Direta de Logs Brutos (ANSI removido + usuário ocultado)
+            {tr('Inspeção Direta de Logs Brutos (ANSI removido + usuário ocultado)', 'Raw Log Inspection (ANSI stripped + username redacted)')}
           </span>
           <div className="flex flex-wrap gap-2">
             {(

@@ -10,6 +10,7 @@ import type {
   DiscordRpcStatus,
   DryRunResult,
   EffectiveSettings,
+  ImportDoomsdayResult,
   LaunchPreview,
   LaunchProfile,
   LauncherConfig,
@@ -207,6 +208,27 @@ export const api = {
 
   checkLauncherUpdate: () => invoke<LauncherReleaseCheck>('check_launcher_update_cmd'),
   applyLauncherUpdate: () => invoke<LauncherUpdateApplyResult>('apply_launcher_update_cmd'),
+
+  switchRuntimeEngine: (engine: 'larp' | 'doomsday', edition?: 'nvidia' | 'amd') =>
+    invoke<AppSnapshot>('switch_runtime_engine_cmd', {
+      engine,
+      edition: edition ?? null,
+    }),
+  setNexusBooster: (enabled: boolean, audioFix?: boolean, doomsdaySafeQueues?: boolean) =>
+    invoke<AppSnapshot>('set_nexus_booster_cmd', {
+      enabled,
+      audioFix: audioFix ?? null,
+      doomsdaySafeQueues: doomsdaySafeQueues ?? null,
+    }),
+  importDoomsdayPackage: (sourcePath: string, edition: 'nvidia' | 'amd') =>
+    invoke<[AppSnapshot, ImportDoomsdayResult]>('import_doomsday_package_cmd', {
+      sourcePath,
+      edition,
+    }),
+  compileDoomsdayPipelines: (full = false) =>
+    invoke<string>('compile_doomsday_pipelines_cmd', { full }),
+  markWhatsNewSeen: (version: string) =>
+    invoke<AppSnapshot>('mark_whats_new_seen_cmd', { version }),
 
   launchGame: () => invoke<RunningGameStatus>('launch_game_cmd'),
   dryRunLarp: () => invoke<DryRunResult>('dry_run_larp_cmd'),

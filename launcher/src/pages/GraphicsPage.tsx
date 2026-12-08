@@ -16,6 +16,7 @@ import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { StatusBadge } from '../components/ui/StatusBadge';
 import { ToggleSwitch } from '../components/ui/ToggleSwitch';
 import { useI18n } from '../i18n';
+import { GRAPHICS_CATEGORY_LABELS_EN, translateGraphicsItem } from '../lib/graphicsI18n';
 import { formatSource, translateValue } from '../lib/labels';
 import { api, formatError } from '../lib/tauri';
 import type {
@@ -226,7 +227,7 @@ export function GraphicsPage({
     if (item.runtime_only) {
       return (
         <span className="text-xs px-2.5 py-1 rounded-lg bg-white/5 text-[#A1A1AA] border border-white/10">
-          Ajuste apenas dentro do jogo (F9 / F12)
+          {tr('Ajuste apenas dentro do jogo (F9 / F12)', 'Adjust inside the game only (F9 / F12)')}
         </span>
       );
     }
@@ -247,7 +248,7 @@ export function GraphicsPage({
             onClick={() => setVal('default')}
             className="text-xs text-[#A78BFA] hover:underline"
           >
-            Voltar para Padrão do jogo
+            {tr('Voltar para Padrão do jogo', 'Reset to Game Default')}
           </button>
         </div>
       );
@@ -287,11 +288,11 @@ export function GraphicsPage({
       const isOn = val === '1' || val === 'on' || val === 'true';
       return (
         <div className="w-56">
-          <ToggleSwitch
+            <ToggleSwitch
             checked={isOn}
             disabled={running}
             onChange={(next) => setVal(next ? 'on' : 'off')}
-            label={isOn ? 'Ativado' : 'Desativado'}
+            label={isOn ? tr('Ativado', 'On') : tr('Desativado', 'Off')}
           />
         </div>
       );
@@ -305,7 +306,7 @@ export function GraphicsPage({
           disabled={running}
           onFocus={() => setInspectedKey(item.key)}
           onChange={(e) => setVal(e.target.value)}
-          placeholder={item.default_value || 'Padrão'}
+          placeholder={item.default_value || tr('Padrão', 'Default')}
           className="w-52 bg-[#09090F] border border-white/15 focus:border-[#8B5CF6] rounded-xl px-3 py-2 text-sm text-[#F4F4F5] outline-none"
         />
         {val !== item.default_value && (
@@ -314,7 +315,7 @@ export function GraphicsPage({
             onClick={() => setVal(item.default_value)}
             className="text-xs text-[#A1A1AA] hover:text-white"
           >
-            Padrão
+            {tr('Padrão', 'Default')}
           </button>
         )}
       </div>
@@ -353,11 +354,14 @@ export function GraphicsPage({
               onClick={async () => {
                 await api.activateProfile(activeProfile.id);
                 await onRefresh();
-                onToast('success', `Perfil "${activeProfile.name}" aplicado aos INIs.`);
+                onToast(
+                  'success',
+                  tr(`Perfil "${activeProfile.name}" aplicado aos INIs.`, `Profile "${activeProfile.name}" applied to INIs.`),
+                );
               }}
               className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#FBBF24]/15 border border-[#FBBF24]/35 text-[#FBBF24] hover:bg-[#FBBF24]/25"
             >
-              Reaplicar "{activeProfile.name}"
+              {tr(`Reaplicar "${activeProfile.name}"`, `Reapply "${activeProfile.name}"`)}
             </button>
           )}
           <button
@@ -365,19 +369,22 @@ export function GraphicsPage({
             disabled={running || saving}
             onClick={() =>
               onAskModal({
-                title: 'Restaurar todas as opções gráficas para o padrão?',
-                body: 'Redefine settings.ini e options.ini para os padrões do LARP preservando comentários e chaves extras.',
+                title: tr('Restaurar todas as opções gráficas para o padrão?', 'Restore all graphics options to default?'),
+                body: tr(
+                  'Redefine settings.ini e options.ini para os padrões do LARP preservando comentários e chaves extras.',
+                  'Resets settings.ini and options.ini back to LARP defaults while preserving comments and extra keys.',
+                ),
                 onConfirm: async () => {
                   await api.resetAllGraphicsDefaults();
                   await onRefresh();
-                  onToast('info', 'Configurações gráficas restauradas para o padrão.');
+                  onToast('info', tr('Configurações gráficas restauradas para o padrão.', 'Graphics settings restored to defaults.'));
                 },
               })
             }
             className="px-3.5 py-2 rounded-xl text-xs font-medium bg-[#191927] border border-white/10 hover:border-white/25 text-[#D4D4D8] flex items-center gap-1.5"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            Restaurar padrão
+            {tr('Restaurar padrão', 'Restore default')}
           </button>
           <button
             type="button"
@@ -386,17 +393,128 @@ export function GraphicsPage({
             className="nexus-play-glow px-5 py-2 rounded-xl text-sm font-semibold text-white flex items-center gap-2 disabled:opacity-40"
           >
             <Save className="w-4 h-4" />
-            {saving ? 'Salvando...' : 'Aplicar alterações'}
+            {saving ? tr('Salvando...', 'Saving...') : tr('Aplicar alterações', 'Apply changes')}
           </button>
         </div>
       </div>
+
+      {/* Painel Rápido de Recursos Essenciais: Ray Tracing Master, Motion Blur, AMD Anti-Lag 2 e XeSS */}
+      {(() => {
+        const rtOff =
+          draft.rt_directional_shadows === 'low' &&
+          draft.rt_local_shadows === 'low' &&
+          draft.rt_lod_light_shadows === 'off' &&
+          draft.rt_dynamic_shadows === 'off';
+        const rtHigh =
+          draft.rt_lod_light_shadows === 'on' &&
+          draft.rt_dynamic_shadows === 'on';
+        const rtMode = rtOff ? 'low' : rtHigh ? 'on' : 'default';
+        return (
+          <div className="nexus-surface rounded-2xl p-3.5 grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+            <div className="bg-[#09090F] border border-white/10 rounded-xl p-2.5 flex items-center justify-between gap-2">
+              <div>
+                <div className="font-semibold text-white">Ray Tracing (RT Shadows / BVH)</div>
+                <div className="text-[11px] text-[#A1A1AA]">
+                  {tr('Controla sombras RT + BVH em lote', 'Batch controls RT shadows + BVH')}
+                </div>
+              </div>
+              <SegmentedControl
+                size="sm"
+                value={rtMode}
+                disabled={running}
+                onChange={(v) => {
+                  if (v === 'low') {
+                    setDraft((d) => ({
+                      ...d,
+                      rt_directional_shadows: 'low',
+                      rt_local_shadows: 'low',
+                      rt_lod_light_shadows: 'off',
+                      rt_dynamic_shadows: 'off',
+                      bvh_quality: 'low',
+                    }));
+                  } else if (v === 'on') {
+                    setDraft((d) => ({
+                      ...d,
+                      rt_directional_shadows: 'high',
+                      rt_local_shadows: 'high',
+                      rt_lod_light_shadows: 'on',
+                      rt_dynamic_shadows: 'on',
+                      bvh_quality: 'high',
+                    }));
+                  } else {
+                    setDraft((d) => ({
+                      ...d,
+                      rt_directional_shadows: 'default',
+                      rt_local_shadows: 'default',
+                      rt_lod_light_shadows: 'default',
+                      rt_dynamic_shadows: 'default',
+                      bvh_quality: 'default',
+                    }));
+                  }
+                }}
+                options={[
+                  { value: 'low', label: tr('Mínimo/Off', 'Low/Off') },
+                  { value: 'default', label: tr('Padrão', 'Default') },
+                  { value: 'on', label: tr('Ativo', 'On') },
+                ]}
+              />
+            </div>
+
+            <div className="bg-[#09090F] border border-white/10 rounded-xl p-2.5 flex items-center justify-between gap-2">
+              <div>
+                <div className="font-semibold text-white">Motion Blur</div>
+                <div className="text-[11px] text-[#A1A1AA]">
+                  {tr('Desfoque de movimento da câmera', 'Camera & object motion blur')}
+                </div>
+              </div>
+              <SegmentedControl
+                size="sm"
+                value={draft.motion_blur ?? 'default'}
+                disabled={running}
+                onChange={(v) => setDraft((d) => ({ ...d, motion_blur: v }))}
+                options={[
+                  { value: 'off', label: tr('Desligado', 'Off') },
+                  { value: 'default', label: tr('Padrão', 'Default') },
+                  { value: 'on', label: tr('Ligado', 'On') },
+                ]}
+              />
+            </div>
+
+            <div className="bg-[#09090F] border border-white/10 rounded-xl p-2.5 flex items-center justify-between gap-2">
+              <ToggleSwitch
+                checked={config.amd_antilag2}
+                disabled={running}
+                onChange={async (v) => {
+                  try {
+                    await api.saveLauncherConfig({ ...config, amd_antilag2: v });
+                    await onRefresh();
+                    onToast(
+                      'success',
+                      v
+                        ? tr('AMD Anti-Lag 2 ativado (`LARP_ANTILAG2=1` quando FG Off).', 'AMD Anti-Lag 2 enabled (`LARP_ANTILAG2=1`).')
+                        : tr('AMD Anti-Lag 2 desativado.', 'AMD Anti-Lag 2 disabled.'),
+                    );
+                  } catch (e) {
+                    onToast('error', formatError(e));
+                  }
+                }}
+                label="AMD Anti-Lag 2 (`LARP_ANTILAG2`)"
+                description={tr('Baixa latência Radeon (quando FG está em Off)', 'Radeon low-latency driver pacing (when FG Off)')}
+              />
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Explicação clara de FPS Base vs Frame Generation vs Contador F9 */}
       {activeCategory === 'desempenho' || activeCategory === 'geracao_quadros' ? (
         <div className="rounded-2xl bg-indigo-500/10 border border-indigo-400/25 px-4 py-3 text-xs text-indigo-200 flex items-start gap-2.5">
           <Info className="w-4 h-4 shrink-0 mt-0.5 text-indigo-300" />
           <div>
-            <strong>Diferença importante:</strong> <em>Limite de FPS</em> define o teto da simulação; <em>Monitor de desempenho (F9)</em> alterna entre desativado, contador compacto ou gráfico completo de tempos/VRAM; já a <em>Geração de quadros</em> multiplica quadros apresentados (ex.: 30 FPS base → 60 FPS exibidos), mas aumenta uso de VRAM e latência se Reflex não estiver ativo.
+            {tr(
+              'Diferença importante: Limite de FPS define o teto da simulação; Monitor de desempenho (F9) alterna contador/telemetria; Geração de quadros (DLSS, FSR ou Intel XeSS na edição AMD) multiplica quadros apresentados, mas aumenta latência se Reflex / Anti-Lag 2 não estiver ativo.',
+              'Key distinction: Frame Rate Cap sets the simulation cap; F9 Overlay toggles telemetry; Frame Generation (DLSS, FSR, or Intel XeSS on AMD edition) inserts generated frames, increasing latency unless NVIDIA Reflex / AMD Anti-Lag 2 is active.',
+            )}
           </div>
         </div>
       ) : null}
@@ -414,7 +532,10 @@ export function GraphicsPage({
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Buscar configuração gráfica (ex.: resolução, DLSS, sombras, streaming)..."
+                  placeholder={tr(
+                    'Buscar configuração gráfica (ex.: resolução, DLSS, XeSS, motion blur, ray tracing)...',
+                    'Search graphics option (e.g. resolution, DLSS, XeSS, motion blur, ray tracing)...',
+                  )}
                   className="w-full bg-[#09090F] border border-white/10 focus:border-[#8B5CF6] rounded-xl pl-9 pr-3 py-2 text-sm text-[#F4F4F5] outline-none"
                 />
               </div>
@@ -425,7 +546,7 @@ export function GraphicsPage({
                   onChange={(e) => setOnlyModified(e.target.checked)}
                   className="accent-[#8B5CF6]"
                 />
-                Apenas modificadas
+                {tr('Apenas modificadas', 'Modified only')}
               </label>
             </div>
 
@@ -444,7 +565,7 @@ export function GraphicsPage({
                           : 'bg-[#09090F] text-[#A1A1AA] hover:text-white border border-white/10'
                       }`}
                     >
-                      {c.label}
+                      {lang === 'en-US' ? GRAPHICS_CATEGORY_LABELS_EN[c.id] ?? c.label : c.label}
                     </button>
                   );
                 })}
@@ -456,12 +577,13 @@ export function GraphicsPage({
           <div className="nexus-surface rounded-2xl divide-y divide-white/[0.06] overflow-hidden">
             {visibleItems.length === 0 ? (
               <div className="p-8 text-center text-sm text-[#A1A1AA]">
-                Nenhuma configuração encontrada nesta categoria/filtro.
+                {tr('Nenhuma configuração encontrada nesta categoria/filtro.', 'No settings found in this category/filter.')}
               </div>
             ) : (
               visibleItems.map((item) => {
                 const isSelected = inspectedItem?.key === item.key;
                 const isDirty = draft[item.key] !== initialValues[item.key];
+                const trItem = translateGraphicsItem(item, lang);
                 return (
                   <div
                     key={item.key}
@@ -474,15 +596,15 @@ export function GraphicsPage({
                   >
                     <div className="space-y-1 min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-semibold text-[#F4F4F5]">{item.label_pt}</span>
+                        <span className="text-sm font-semibold text-[#F4F4F5]">{trItem.label}</span>
                         {isDirty && (
                           <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-[#8B5CF6]/25 text-[#A78BFA]">
-                            Alterado
+                            {tr('Alterado', 'Modified')}
                           </span>
                         )}
                         {item.requires_restart && (
                           <span className="text-[11px] px-2 py-0.5 rounded bg-amber-500/15 text-amber-300">
-                            Reinício
+                            {tr('Reinício', 'Restart')}
                           </span>
                         )}
                         {item.is_experimental && (
@@ -491,7 +613,7 @@ export function GraphicsPage({
                           </span>
                         )}
                       </div>
-                      <div className="text-xs text-[#A1A1AA] line-clamp-2">{item.description_pt}</div>
+                      <div className="text-xs text-[#A1A1AA] line-clamp-2">{trItem.description}</div>
                     </div>
 
                     <div className="shrink-0">{renderControl(item)}</div>
@@ -504,116 +626,119 @@ export function GraphicsPage({
 
         {/* Coluna Direita Sticky (4/12): Inspetor Contextual + Telemetria Real da Última Sessão */}
         <aside className="lg:col-span-4 lg:sticky lg:top-4 space-y-4">
-          {inspectedItem && (
-            <div className="nexus-panel rounded-2xl p-5 space-y-4">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <div className="text-xs font-semibold uppercase tracking-wider text-[#A78BFA] flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5" /> Inspetor de Opção
-                  </div>
-                  <h3 className="text-lg font-bold text-white mt-1">{inspectedItem.label_pt}</h3>
-                </div>
-                <StatusBadge tone="neutral">{inspectedItem.min_version}+</StatusBadge>
-              </div>
-
-              <p className="text-sm text-[#D4D4D8] leading-relaxed">
-                {inspectedItem.description_pt}
-              </p>
-
-              {inspectedItem.risk_note_pt && (
-                <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 p-3 text-xs text-rose-200 flex items-start gap-2">
-                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{inspectedItem.risk_note_pt}</span>
-                </div>
-              )}
-
-              {/* Barras qualitativas de impacto (GPU / CPU / VRAM / Latência) */}
-              <div className="space-y-2.5 pt-1">
-                <div className="text-xs font-semibold uppercase tracking-wider text-[#A1A1AA]">
-                  Impacto relativo esperado
-                </div>
-                {(() => {
-                  const s = estimateImpactScores(inspectedItem);
-                  return (
-                    <div className="grid grid-cols-2 gap-2.5 text-xs">
-                      {[
-                        { label: 'GPU', score: s.gpu, color: 'bg-[#8B5CF6]' },
-                        { label: 'VRAM', score: s.vram, color: 'bg-[#6366F1]' },
-                        { label: 'CPU', score: s.cpu, color: 'bg-[#34D399]' },
-                        { label: 'Latência', score: s.latency, color: 'bg-[#FBBF24]' },
-                      ].map((bar) => (
-                        <div key={bar.label} className="bg-[#09090F] rounded-xl p-2.5 border border-white/10">
-                          <div className="flex justify-between text-[#D4D4D8] mb-1.5">
-                            <span>{bar.label}</span>
-                            <span className="text-[#A1A1AA]">{bar.score}/5</span>
-                          </div>
-                          <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
-                            <div className={`h-full ${bar.color}`} style={{ width: `${bar.score * 20}%` }} />
-                          </div>
-                        </div>
-                      ))}
+          {inspectedItem && (() => {
+            const trInspected = translateGraphicsItem(inspectedItem, lang);
+            return (
+              <div className="nexus-panel rounded-2xl p-5 space-y-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-semibold uppercase tracking-wider text-[#A78BFA] flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5" /> {tr('Inspetor de Opção', 'Option Inspector')}
                     </div>
-                  );
-                })()}
-              </div>
+                    <h3 className="text-lg font-bold text-white mt-1">{trInspected.label}</h3>
+                  </div>
+                  <StatusBadge tone="neutral">{inspectedItem.min_version}+</StatusBadge>
+                </div>
 
-              <div className="rounded-xl bg-[#09090F] border border-white/10 p-3 space-y-1.5 text-xs">
-                <div className="flex justify-between">
-                  <span className="text-[#A1A1AA]">Valor selecionado:</span>
-                  <span className="font-semibold text-white">
-                    {translateValue(inspectedItem.key, draft[inspectedItem.key] ?? inspectedItem.default_value, lang)}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-[#A1A1AA]">{tr('Chave técnica / INI:', 'Technical key / INI:')}</span>
-                  <code className="text-[#A78BFA]">
-                    {inspectedItem.file} → {inspectedItem.key}
-                  </code>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-[#A1A1AA]">{tr('Aplicação:', 'Apply mode:')}</span>
-                  <span className="text-[#D4D4D8]">{inspectedItem.apply_mode_pt}</span>
-                </div>
-                {inspectedItem.key === 'console' && (
-                  <div className="flex justify-between">
-                    <span className="text-[#A1A1AA]">{tr('Origem efetiva:', 'Effective source:')}</span>
-                    <span className="text-[#D4D4D8]">{formatSource(eff.console.source, lang)}</span>
+                <p className="text-sm text-[#D4D4D8] leading-relaxed">
+                  {trInspected.description}
+                </p>
+
+                {trInspected.riskNote && (
+                  <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 p-3 text-xs text-rose-200 flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{trInspected.riskNote}</span>
                   </div>
                 )}
+
+                {/* Barras qualitativas de impacto (GPU / CPU / VRAM / Latência) */}
+                <div className="space-y-2.5 pt-1">
+                  <div className="text-xs font-semibold uppercase tracking-wider text-[#A1A1AA]">
+                    {tr('Impacto relativo esperado', 'Expected relative impact')}
+                  </div>
+                  {(() => {
+                    const s = estimateImpactScores(inspectedItem);
+                    return (
+                      <div className="grid grid-cols-2 gap-2.5 text-xs">
+                        {[
+                          { label: 'GPU', score: s.gpu, color: 'bg-[#8B5CF6]' },
+                          { label: 'VRAM', score: s.vram, color: 'bg-[#6366F1]' },
+                          { label: 'CPU', score: s.cpu, color: 'bg-[#34D399]' },
+                          { label: tr('Latência', 'Latency'), score: s.latency, color: 'bg-[#FBBF24]' },
+                        ].map((bar) => (
+                          <div key={bar.label} className="bg-[#09090F] rounded-xl p-2.5 border border-white/10">
+                            <div className="flex justify-between text-[#D4D4D8] mb-1.5">
+                              <span>{bar.label}</span>
+                              <span className="text-[#A1A1AA]">{bar.score}/5</span>
+                            </div>
+                            <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+                              <div className={`h-full ${bar.color}`} style={{ width: `${bar.score * 20}%` }} />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })()}
+                </div>
+
+                <div className="rounded-xl bg-[#09090F] border border-white/10 p-3 space-y-1.5 text-xs">
+                  <div className="flex justify-between">
+                    <span className="text-[#A1A1AA]">{tr('Valor selecionado:', 'Selected value:')}</span>
+                    <span className="font-semibold text-white">
+                      {translateValue(inspectedItem.key, draft[inspectedItem.key] ?? inspectedItem.default_value, lang)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-[#A1A1AA]">{tr('Chave técnica / INI:', 'Technical key / INI:')}</span>
+                    <code className="text-[#A78BFA]">
+                      {inspectedItem.file} → {inspectedItem.key}
+                    </code>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-[#A1A1AA]">{tr('Aplicação:', 'Apply mode:')}</span>
+                    <span className="text-[#D4D4D8]">{trInspected.applyMode}</span>
+                  </div>
+                  {inspectedItem.key === 'console' && (
+                    <div className="flex justify-between">
+                      <span className="text-[#A1A1AA]">{tr('Origem efetiva:', 'Effective source:')}</span>
+                      <span className="text-[#D4D4D8]">{formatSource(eff.console.source, lang)}</span>
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* Medições reais observadas na última sessão (nunca estimativas fictícias!) */}
           <div className="nexus-surface rounded-2xl p-4 space-y-3">
             <div className="text-xs font-semibold uppercase tracking-wider text-[#A1A1AA] flex items-center gap-1.5">
-              <Gauge className="w-4 h-4 text-[#A78BFA]" /> Medido nos logs da última sessão
+              <Gauge className="w-4 h-4 text-[#A78BFA]" /> {tr('Medido nos logs da última sessão', 'Measured in last session logs')}
             </div>
             {diagnostics?.telemetry.aggregates.sample_count ? (
               <div className="grid grid-cols-2 gap-2.5 text-xs">
                 <div className="p-2.5 rounded-xl bg-[#09090F] border border-white/10">
-                  <div className="text-[#A1A1AA]">FPS médio / último</div>
+                  <div className="text-[#A1A1AA]">{tr('FPS médio / último', 'Avg / Last FPS')}</div>
                   <div className="text-sm font-bold text-[#F4F4F5] mt-0.5">
                     {diagnostics.telemetry.aggregates.avg_fps?.toFixed(1) ?? '—'} /{' '}
                     {diagnostics.telemetry.last_fps?.toFixed(1) ?? '—'} fps
                   </div>
                 </div>
                 <div className="p-2.5 rounded-xl bg-[#09090F] border border-white/10">
-                  <div className="text-[#A1A1AA]">Pico VRAM / Orçamento</div>
+                  <div className="text-[#A1A1AA]">{tr('Pico VRAM / Orçamento', 'Peak VRAM / Budget')}</div>
                   <div className="text-sm font-bold text-[#F4F4F5] mt-0.5">
                     {diagnostics.telemetry.aggregates.peak_vram_mb ?? '—'} /{' '}
                     {diagnostics.telemetry.vram_budget_mb ?? '—'} MB
                   </div>
                 </div>
                 <div className="p-2.5 rounded-xl bg-[#09090F] border border-white/10">
-                  <div className="text-[#A1A1AA]">Uso GPU médio</div>
+                  <div className="text-[#A1A1AA]">{tr('Uso GPU médio', 'Avg GPU Load')}</div>
                   <div className="text-sm font-bold text-[#F4F4F5] mt-0.5 flex items-center gap-1">
                     <Cpu className="w-3.5 h-3.5 text-[#34D399]" />
                     {diagnostics.telemetry.aggregates.avg_gpu_busy_pct ?? '—'}%
                   </div>
                 </div>
                 <div className="p-2.5 rounded-xl bg-[#09090F] border border-white/10">
-                  <div className="text-[#A1A1AA]">RAM compartilhada pico</div>
+                  <div className="text-[#A1A1AA]">{tr('RAM compartilhada pico', 'Peak Shared RAM')}</div>
                   <div className="text-sm font-bold text-[#F4F4F5] mt-0.5 flex items-center gap-1">
                     <HardDrive className="w-3.5 h-3.5 text-[#6366F1]" />
                     {diagnostics.telemetry.aggregates.peak_shared_ram_mb ?? '—'} MB
@@ -622,7 +747,7 @@ export function GraphicsPage({
               </div>
             ) : (
               <div className="text-xs text-[#A1A1AA]">
-                Indisponível — nenhuma sessão com telemetria foi executada ainda.
+                {tr('Indisponível — nenhuma sessão com telemetria foi executada ainda.', 'Unavailable — no session with telemetry logs has been run yet.')}
               </div>
             )}
           </div>

@@ -139,11 +139,11 @@ export function Sidebar({
       {!collapsed ? (
         <div className="pt-3 border-t border-white/10 px-2 text-xs text-[#A1A1AA]">
           <div className="font-semibold text-[#F4F4F5]">Nexus LARP</div>
-          <div>Launcher v1.0.2 · Tauri 2</div>
+          <div>Launcher v1.0.3 · Tauri 2</div>
         </div>
       ) : (
         <div className="pt-3 border-t border-white/10 text-center text-[11px] font-semibold text-[#A78BFA]">
-          v1.0.2
+          v1.0.3
         </div>
       )}
     </aside>

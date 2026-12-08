@@ -59,6 +59,8 @@ export function UpdatesPage({
   const [busyAction, setBusyAction] = useState(false);
 
   const installedVer = snapshot.larp_validation.build_info?.version ?? '';
+  const isUnknownInstalled =
+    !installedVer.trim() || /^(desconhecida|unknown|—|-)$/i.test(installedVer.trim());
   const { releases, latestStable, checking } = updateState;
   const activeEdition: 'nvidia' | 'amd' =
     snapshot.config.larp_edition === 'amd'
@@ -68,6 +70,7 @@ export function UpdatesPage({
       : snapshot.hardware.gpu.vendor === 'AMD'
       ? 'amd'
       : 'nvidia';
+  const activeRepo = activeEdition === 'amd' ? 'iceboerg00/larp-amd' : 'gamingwithhomie/larp';
 
   async function refreshRollbacks() {
     try {
@@ -111,7 +114,7 @@ export function UpdatesPage({
   }, [releases, showPrereleases, showIncompatible, snapshot.hardware.gpu.vendor, activeEdition]);
 
   const newerOrInstalledReleases = useMemo(() => {
-    if (!installedVer) return visibleReleases;
+    if (isUnknownInstalled) return visibleReleases;
     return visibleReleases.filter((r) => {
       if (isNewerVersion(r.tag_name, installedVer) || compareSemver(r.tag_name, installedVer) === 0) {
         return true;
@@ -121,10 +124,10 @@ export function UpdatesPage({
       }
       return false;
     });
-  }, [visibleReleases, installedVer, showIncompatible]);
+  }, [visibleReleases, installedVer, isUnknownInstalled, showIncompatible]);
 
   const olderReleases = useMemo(() => {
-    if (!installedVer) return [];
+    if (isUnknownInstalled) return [];
     return visibleReleases.filter((r) => {
       const isInTop =
         isNewerVersion(r.tag_name, installedVer) ||
@@ -132,10 +135,10 @@ export function UpdatesPage({
         (showIncompatible && compareBaseSemver(r.tag_name, installedVer) >= 0);
       return !isInTop;
     });
-  }, [visibleReleases, installedVer, showIncompatible]);
+  }, [visibleReleases, installedVer, isUnknownInstalled, showIncompatible]);
 
   const hasNewerStable = Boolean(
-    latestStable && installedVer && isNewerVersion(latestStable.tag_name, installedVer),
+    latestStable && !isUnknownInstalled && isNewerVersion(latestStable.tag_name, installedVer),
   );
 
   async function handleCheckAll() {
@@ -306,7 +309,7 @@ export function UpdatesPage({
         <div className="space-y-0.5 text-xs">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-bold text-sm text-white">Nexus LARP Launcher</span>
-            <StatusBadge tone="purple">v{launcherUpdate?.current_version ?? '1.0.2'}</StatusBadge>
+            <StatusBadge tone="purple">v{launcherUpdate?.current_version ?? '1.0.3'}</StatusBadge>
             <StatusBadge tone={launcherUpdate?.update_available ? 'warning' : 'success'}>
               {launcherUpdate?.update_available
                 ? tr(`Nova versão ${launcherUpdate.latest_version}`, `New version ${launcherUpdate.latest_version}`)
@@ -354,9 +357,10 @@ export function UpdatesPage({
               {tr('Central de Atualizações do LARP', 'LARP Updates Center')}
             </h2>
             <StatusBadge tone="purple">
-              {tr('Instalado', 'Installed')}: {installedVer || '—'}
+              {tr('Instalado', 'Installed')}:{' '}
+              {isUnknownInstalled ? tr('Não identificado', 'Not detected') : installedVer}
             </StatusBadge>
-            {latestStable && (
+            {latestStable && !isUnknownInstalled && (
               <StatusBadge tone={hasNewerStable ? 'warning' : 'success'}>
                 {hasNewerStable
                   ? `${tr('Nova versão disponível', 'New version available')}: ${latestStable.tag_name}`
@@ -365,10 +369,10 @@ export function UpdatesPage({
             )}
           </div>
           <p className="text-xs text-[#A1A1AA]">
-            {tr('Repositório oficial', 'Official repository')}: <code>gamingwithhomie/larp</code> ·{' '}
+            {tr('Repositório ativo', 'Active repository')}: <code>{activeRepo}</code> ·{' '}
             {tr(
-              `Verificação automática: ${snapshot.config.auto_check_updates ? 'ativa' : 'pausada'} · Filtro padrão para sua GPU (${snapshot.hardware.gpu.vendor}).`,
-              `Auto-check: ${snapshot.config.auto_check_updates ? 'enabled' : 'paused'} · Filtered for your GPU (${snapshot.hardware.gpu.vendor}).`,
+              `Verificação automática: ${snapshot.config.auto_check_updates ? 'ativa' : 'pausada'} · Canal: ${activeEdition.toUpperCase()} (GPU: ${snapshot.hardware.gpu.vendor}).`,
+              `Auto-check: ${snapshot.config.auto_check_updates ? 'enabled' : 'paused'} · Channel: ${activeEdition.toUpperCase()} (GPU: ${snapshot.hardware.gpu.vendor}).`,
             )}
             {snapshot.larp_validation.build_info?.shader_cache_impact && (
               <div className="text-[11px] text-[#A78BFA] mt-1">
@@ -518,6 +522,113 @@ export function UpdatesPage({
           {showOlder && <div className="space-y-4">{olderReleases.map(renderReleaseCard)}</div>}
         </div>
       )}
+
+      {/* Card Integração Doomsday (NVIDIA & AMD) */}
+      <div className="nexus-panel rounded-2xl p-5 space-y-3 border border-cyan-500/25">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-bold text-white flex items-center gap-2">
+              {tr('Runtime Doomsday (NVIDIA & AMD) — Importação Local', 'Doomsday Runtime (NVIDIA & AMD) — Local Import')}
+              <StatusBadge tone={snapshot.config.runtime_engine === 'doomsday' ? 'info' : 'neutral'}>
+                {snapshot.config.runtime_engine === 'doomsday'
+                  ? tr('Motor Ativo: Doomsday', 'Active Engine: Doomsday')
+                  : tr('Motor Ativo: LARP', 'Active Engine: LARP')}
+              </StatusBadge>
+            </h3>
+            <p className="text-xs text-[#A1A1AA] mt-0.5">
+              {tr(
+                'Importe pacotes ZIP ou pastas do Doomsday 0.7.1+ (ex.: doomsday-0.7.1-nvidia.zip ou doomsday-0.7.1-amd.zip) com verificação SHA-256 mantendo saves e caches integrados.',
+                'Import Doomsday 0.7.1+ ZIPs or extracted folders (e.g. doomsday-0.7.1-nvidia.zip / amd.zip) with SHA-256 check while sharing saves and settings.',
+              )}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {(['nvidia', 'amd'] as const).map((ed) => (
+              <button
+                key={ed}
+                type="button"
+                disabled={busyAction || snapshot.running_status.running}
+                onClick={async () => {
+                  const picked = await api.pickFile(
+                    tr(`Selecionar .zip do Doomsday (${ed.toUpperCase()})`, `Select Doomsday ${ed.toUpperCase()} .zip`),
+                    [{ name: 'ZIP', extensions: ['zip'] }],
+                  );
+                  if (!picked) return;
+                  try {
+                    setBusyAction(true);
+                    const [, res] = await api.importDoomsdayPackage(picked, ed);
+                    await onRefresh();
+                    onToast(
+                      'success',
+                      res.official_hash_match === true
+                        ? tr(`Doomsday ${res.version} (${ed.toUpperCase()}) importado com SHA-256 oficial verificado!`, `Doomsday ${res.version} (${ed.toUpperCase()}) imported with verified official SHA-256!`)
+                        : tr(`Doomsday ${res.version} (${ed.toUpperCase()}) importado em ${res.dest_dir}.`, `Doomsday ${res.version} (${ed.toUpperCase()}) imported into ${res.dest_dir}.`),
+                    );
+                  } catch (e) {
+                    onToast('error', formatError(e));
+                  } finally {
+                    setBusyAction(false);
+                  }
+                }}
+                className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-[#191927] border border-cyan-500/35 hover:border-cyan-400 text-cyan-200 disabled:opacity-40"
+              >
+                {tr(`Importar .zip ${ed.toUpperCase()}`, `Import ${ed.toUpperCase()} .zip`)}
+              </button>
+            ))}
+            <button
+              type="button"
+              disabled={busyAction || snapshot.running_status.running}
+              onClick={async () => {
+                const picked = await api.pickDirectory(
+                  tr(`Selecionar pasta extraída do Doomsday (${activeEdition.toUpperCase()})`, `Select extracted Doomsday folder (${activeEdition.toUpperCase()})`),
+                );
+                if (!picked) return;
+                try {
+                  setBusyAction(true);
+                  const [, res] = await api.importDoomsdayPackage(picked, activeEdition);
+                  await onRefresh();
+                  onToast('success', tr(`Pasta Doomsday ${res.version} vinculada e ativada!`, `Doomsday ${res.version} folder linked and activated!`));
+                } catch (e) {
+                  onToast('error', formatError(e));
+                } finally {
+                  setBusyAction(false);
+                }
+              }}
+              className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-[#191927] border border-white/15 hover:border-cyan-400 text-white disabled:opacity-40"
+            >
+              {tr('Importar Pasta Extraída', 'Import Extracted Folder')}
+            </button>
+            {snapshot.larp_validation.runtime_kind === 'doomsday' && (
+              <button
+                type="button"
+                disabled={busyAction || snapshot.running_status.running}
+                onClick={async () => {
+                  try {
+                    setBusyAction(true);
+                    const out = await api.compileDoomsdayPipelines(false);
+                    onToast('success', `${tr('Pipelines Doomsday:', 'Doomsday Pipelines:')} ${out}`);
+                  } catch (e) {
+                    onToast('error', formatError(e));
+                  } finally {
+                    setBusyAction(false);
+                  }
+                }}
+                className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-cyan-500/20 border border-cyan-500/45 text-cyan-100 hover:bg-cyan-500/30 disabled:opacity-40"
+              >
+                {tr('Pré-compilar Pipelines', 'Pre-compile Pipelines')}
+              </button>
+            )}
+          </div>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-[11px] text-[#A1A1AA] font-mono">
+          <div className="bg-[#09090F] rounded-lg px-3 py-1.5 border border-white/10 truncate">
+            Doomsday NVIDIA: {snapshot.config.doomsday_nvidia_dir || tr('(não importado)', '(not imported)')}
+          </div>
+          <div className="bg-[#09090F] rounded-lg px-3 py-1.5 border border-white/10 truncate">
+            Doomsday AMD: {snapshot.config.doomsday_amd_dir || tr('(não importado)', '(not imported)')}
+          </div>
+        </div>
+      </div>
 
       {/* Rollbacks */}
       <div className="nexus-surface rounded-2xl p-5 space-y-3">

@@ -195,6 +195,113 @@ export function ModsPage({ snapshot, diagnostics, onRefresh, onToast }: ModsPage
         )}
       </div>
 
+      {/* Super Card Unificado: Nexus Turbo Booster (NVIDIA & AMD — LARP & Doomsday) */}
+      <div className="nexus-panel rounded-2xl p-5 space-y-4 border border-[#8B5CF6]/45 bg-gradient-to-br from-[#8B5CF6]/15 via-[#11111B] to-cyan-500/10">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="space-y-1 max-w-3xl">
+            <div className="flex flex-wrap items-center gap-2">
+              <Zap className="w-5 h-5 text-[#FBBF24]" />
+              <h3 className="text-base font-extrabold text-white">
+                {tr(
+                  'Nexus Turbo Booster (NVIDIA & AMD · LARP + Doomsday)',
+                  'Nexus Turbo Booster (NVIDIA & AMD · LARP + Doomsday)',
+                )}
+              </h3>
+              <StatusBadge tone={config.nexus_booster_enabled ? 'success' : 'neutral'}>
+                {config.nexus_booster_enabled ? tr('ATIVO', 'ACTIVE') : tr('DESATIVADO', 'OFF')}
+              </StatusBadge>
+            </div>
+            <p className="text-xs text-[#D4D4D8] leading-relaxed">
+              {tr(
+                'Combina os melhores ajustes verificados para NVIDIA e AMD em LARP e Doomsday: prioridade/núcleos rápidos (`LARP_CORES=fast` / `DOOMSDAY_CORES=fast`), cache de cópias e memória write-combined, áudio travado sem cortes (`LARP_AUDIO_LOCK=1` + `DOOMSDAY_RECORD_SIDE=off`) e Escudo Anti-Crash `0x887A0005` / `0x887A0006` (`DOOMSDAY_ONE_QUEUE=1` + `DOOMSDAY_COPIES_ON_GRAPHICS=1`).',
+                'Combines verified high-FPS engine flags for NVIDIA & AMD across both LARP and Doomsday: fast core affinity (`LARP_CORES=fast` / `DOOMSDAY_CORES=fast`), copy memoization & write-combined cache, stutter-free audio (`LARP_AUDIO_LOCK=1` + `DOOMSDAY_RECORD_SIDE=off`), and the `0x887A0005`/`0x887A0006` Safe Queue Shield.',
+              )}
+            </p>
+          </div>
+          <ToggleSwitch
+            checked={config.nexus_booster_enabled}
+            disabled={busy || running_status.running}
+            onChange={async (v) => {
+              try {
+                setBusy(true);
+                await api.setNexusBooster(v, config.doomsday_audio_fix, config.doomsday_safe_queues);
+                await onRefresh();
+                onToast(
+                  'success',
+                  v
+                    ? tr('Nexus Turbo Booster ATIVADO para NVIDIA e AMD!', 'Nexus Turbo Booster ENABLED for NVIDIA & AMD!')
+                    : tr('Nexus Turbo Booster desativado.', 'Nexus Turbo Booster disabled.'),
+                );
+              } catch (e) {
+                onToast('error', formatError(e));
+              } finally {
+                setBusy(false);
+              }
+            }}
+            label={config.nexus_booster_enabled ? tr('Booster Ligado', 'Booster On') : tr('Ligar Booster', 'Enable Booster')}
+          />
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 text-xs">
+          <div className="rounded-xl bg-[#09090F] border border-white/10 p-3">
+            <ToggleSwitch
+              checked={config.doomsday_audio_fix}
+              disabled={busy || running_status.running}
+              onChange={async (v) => {
+                try {
+                  setBusy(true);
+                  await api.setNexusBooster(config.nexus_booster_enabled, v, config.doomsday_safe_queues);
+                  await onRefresh();
+                } catch (e) {
+                  onToast('error', formatError(e));
+                } finally {
+                  setBusy(false);
+                }
+              }}
+              label={tr(
+                'Correção de áudio cortando (`DOOMSDAY_RECORD_SIDE=off`)',
+                'Fix Doomsday audio stuttering (`DOOMSDAY_RECORD_SIDE=off`)',
+              )}
+              description={tr(
+                'Aplicada automaticamente no Doomsday segundo o fix da comunidade.',
+                'Automatically applied on Doomsday launch per community audio fix.',
+              )}
+            />
+          </div>
+          <div className="rounded-xl bg-[#09090F] border border-white/10 p-3">
+            <ToggleSwitch
+              checked={config.doomsday_safe_queues}
+              disabled={busy || running_status.running}
+              onChange={async (v) => {
+                try {
+                  setBusy(true);
+                  await api.setNexusBooster(config.nexus_booster_enabled, config.doomsday_audio_fix, v);
+                  await onRefresh();
+                } catch (e) {
+                  onToast('error', formatError(e));
+                } finally {
+                  setBusy(false);
+                }
+              }}
+              label={tr(
+                'Escudo Anti-Crash 0x887A0005 / 0x887A0006',
+                'Anti-Crash 0x887A0005 / 0x887A0006 Shield',
+              )}
+              description={tr(
+                'Injeta DOOMSDAY_COPIES_ON_GRAPHICS=1 + DOOMSDAY_ONE_QUEUE=1 para evitar "no list for the copy queue" e travamentos TDR multi-fila.',
+                'Injects DOOMSDAY_COPIES_ON_GRAPHICS=1 + DOOMSDAY_ONE_QUEUE=1 to prevent copy-queue and multi-queue TDR crashes.',
+              )}
+            />
+          </div>
+          <div className="rounded-xl bg-[#09090F] border border-white/10 p-3 text-[#A1A1AA] space-y-1">
+            <div className="font-semibold text-white">
+              {tr('Flags verificados injetados automaticamente:', 'Verified Booster flags injected:')}
+            </div>
+            <div>• LARP: <code>LARP_CORES=fast</code>, <code>LARP_COPY_MEMO=1</code>, <code>LARP_QUAD_PREWARM=1</code>, <code>LARP_WAIT_SPIN_US=150</code>, <code>LARP_AUDIO_LOCK=1</code></div>
+            <div>• Doomsday: <code>DOOMSDAY_CORES=fast</code>, <code>DOOMSDAY_FEED_MERGE=1</code>, <code>DOOMSDAY_SEND_ONCE=1</code>, <code>DOOMSDAY_WC_KEEP_MB</code>, <code>DOOMSDAY_DSTORAGE_CACHE_GB=8</code>, <code>DOOMSDAY_COPIES_ON_GRAPHICS=1</code>, <code>DOOMSDAY_ONE_QUEUE=1</code>, <code>DOOMSDAY_STREAMLINE_DIR</code></div>
+          </div>
+        </div>
+      </div>
+
       {/* MOD 3 EM DESTAQUE: QUALIDADE + ALTO FPS (TODAS AS RESOLUÇÕES) */}
       <div
         className={`rounded-2xl border p-5 flex flex-col justify-between gap-4 ${
@@ -217,8 +324,8 @@ export function ModsPage({ snapshot, diagnostics, onRefresh, onToast }: ModsPage
             </div>
             <p className="text-xs text-[#D4D4D8]">
               {tr(
-                'Preset exclusivo com foco visual preservando qualquer resolução (720p, 1080p, 1440p, 4K ou ultrawide): aplica DLSS Quality/Balanced + Frame Generation 2×/3×/4× e proteção automática de VRAM (em GPUs de 8 GB usa `stream_budget = default` + `1 level down` com FG para evitar queda para 3 FPS por estouro de memória).',
-                'Exclusive visual-priority preset keeping your chosen resolution (720p, 1080p, 1440p, 4K, or ultrawide): applies DLSS Quality/Balanced + 2×/3×/4× Frame Generation with automatic VRAM spill protection (on 8 GB GPUs uses `stream_budget = default` + `1 level down` with FG to prevent 3 FPS PCIe stalls).',
+                'Preset exclusivo com snapshot reversível preservando sua resolução: escolha entre **Qualidade + Fluidez**, **Alto FPS Real** ou **Ultra 40+ FPS** (alivia todas as 36 chaves pesadas de RT/sombras/água/volumetria + desliga Async Compute instável + ativa o Nexus Turbo Booster junto com Frame Generation 2×–4×).',
+                'Exclusive preset with reversible snapshot keeping your chosen resolution: pick **Quality + Smooth**, **Max Real FPS**, or **Ultra 40+ FPS** (relieves all 36 heavy RT/shadow/water/volumetric settings + disables unstable Async Compute + activates Nexus Turbo Booster + Frame Gen).',
               )}
             </p>
             {is8GbOrLessVram && (
@@ -266,6 +373,7 @@ export function ModsPage({ snapshot, diagnostics, onRefresh, onToast }: ModsPage
                   options={[
                     { value: 'quality', label: tr('Qualidade + Fluidez', 'Quality + Smooth') },
                     { value: 'high_fps', label: tr('Alto FPS Real', 'Max Real FPS') },
+                    { value: 'ultra_40fps', label: 'Ultra 40+ FPS' },
                   ]}
                 />
               </div>
@@ -315,8 +423,8 @@ export function ModsPage({ snapshot, diagnostics, onRefresh, onToast }: ModsPage
             </div>
             <p className="text-[#D4D4D8] leading-relaxed">
               {tr(
-                'No overlay do LARP (`18 FPS  FG 37`), o primeiro número (`18`) é o FPS base simulado pelo motor/GPU e **`FG 37`** é o FPS final exibido na tela com Frame Generation (com `3×`, `18–20` base vira **`~55–60 FG`** fluidos; para subir o FPS base real, use **`Alto FPS Real`** que alivia GI, BVH, sombras e volumetria pesada).',
-                'In LARP’s overlay (`18 FPS  FG 37`), the first number (`18`) is base engine FPS and **`FG 37`** is final displayed FPS (`3×` turns `18–20` base into `~55–60 FG`; switch to **`Max Real FPS`** to trim heavy RT GI, BVH, shadows & volumetrics and lift base FPS).',
+                'No overlay (`18 FPS  FG 37`), o primeiro número (`18`) é o FPS base real do motor e **`FG 37`** é o FPS final exibido com Frame Generation. Para buscar **35–45+ FPS reais (e 60–100+ com FG)**, selecione **`Ultra 40+ FPS`** — ele combina o alívio completo de RT/sombras/água/async_compute com o **Nexus Turbo Booster** no LARP e no Doomsday.',
+                'In the overlay (`18 FPS  FG 37`), the first number (`18`) is real base engine FPS and **`FG 37`** is final displayed FPS. To reach **35–45+ real FPS (and 60–100+ with FG)**, choose **`Ultra 40+ FPS`** — it pairs full RT/shadow/water/async_compute relief with the **Nexus Turbo Booster** on both LARP and Doomsday.',
               )}
             </p>
             <p className="text-[#A1A1AA] leading-relaxed">

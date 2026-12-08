@@ -1,5 +1,17 @@
 # PROGRESS — Nexus LARP Launcher
 
+## 2026-12-08 — v1.0.3 (4 Runtimes, Modo Ultra 40+ FPS, Correções dos 10 Bug Reports Doomsday/AMD, Tradução EN 100%, Perfis S/X & "O que há de novo" em `dist's/v1.0.3/` — Concluída)
+
+### Entregas e Verificações Reais
+- **Auditoria de Segurança & 10 Bug Reports:** Windows Defender em `docs\Doomsday` (`DEFENDER_EXIT=0`, 0 ameaças), validação `Bonjour\mdnsNSP.dll` (`Valid`, `CN=Apple Inc.`), análise de `crashes*.log` + 10 `report*.zip` (`0x887A0006` copy queue, `0x887A0005` async compute/multi-queue, `amdxc64.dll` `0xc0000005`, `dlss` em AMD) e extração real de variáveis de ambiente em `doomsday.exe` / `larp-main`.
+- **4 Projetos Unificados + Escudo Anti-Crash (`config.rs`, `effective_settings.rs`, `hardware.rs`, `diagnostics.rs`):** seletor na Home (`LARP | Doomsday` + `NVIDIA | AMD`), `doomsday_safe_queues` (`DOOMSDAY_COPIES_ON_GRAPHICS=1` + `DOOMSDAY_ONE_QUEUE=1`), `DOOMSDAY_STREAMLINE_DIR`, redirecionamento `dlss -> fsr` em GPU AMD, e detecção em `diagnostics.rs` de `doomsday-copy-queue-hang` e `amdxc64-access-violation`.
+- **Modo `Ultra 40+ FPS` & Nexus Turbo Booster (`mods.rs`, `HomePage.tsx`, `ModsPage.tsx`):** tier `ultra_40fps` aliviando 36+ chaves pesadas (`async_compute_enabled=off`, `motion_blur=off`, RT, sombras, água, volumetria) + ativação automática do **Nexus Turbo Booster** (`LARP_CORES=fast`, `LARP_COPY_MEMO=1`, `LARP_QUAD_PREWARM=1`, `LARP_WAIT_SPIN_US=150`, `DOOMSDAY_CORES=fast`, `DOOMSDAY_FEED_MERGE=1`, `DOOMSDAY_SEND_ONCE=1`, `DOOMSDAY_WC_KEEP_MB`, `DOOMSDAY_DSTORAGE_CACHE_GB=8`, `DOOMSDAY_RECORD_SIDE=off`) e `active_runtime_dir` corrigido para mods funcionarem também no Doomsday.
+- **Correções Feedback (`Az0uss`):** tradução 100% EN, **AMD Anti-Lag 2**, **Intel XeSS Frame Gen**, **Motion Blur**, **Ray Tracing** em lote, perfis contextuais (`Series S` vs `Series X`), botão live de rechecagem de controle e modal **"O que há de novo"**.
+- **Artefato em `dist's/v1.0.3/`:** `Nexus-LARP-Launcher.exe` (`8.666.624` bytes · SHA-256 `f8fda92d6e265a2f659c1a40a45dcbc6f3383943523b7b6744a22ac61e74634a`) + `SHA256SUMS.txt`.
+- **Verificações:** `cargo test` (`42 passed / 0 failed / 1 ignored`), `tsc && vite build` (`1633` módulos, `exit 0`), smoke test isolado Zero-AppData (`PRODUCT_VERSION=1.0.3`, `WORKSPACE_CREATED=True`, `PORTABLE_WEBVIEW2=True`, `APPDATA_NEW_WEBVIEW2_COUNT=0`, log `Nexus LARP Launcher v1.0.3 iniciado.`).
+
+---
+
 ## 2026-12-08 — v1.0.2 (`iceboerg00/larp-amd`, Switcher `NVIDIA | AMD` & Otimizações Radeon em `dist's/v1.0.2/` — Concluída)
 
 ### Entregas e Verificações Reais

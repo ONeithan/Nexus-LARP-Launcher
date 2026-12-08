@@ -81,8 +81,8 @@ pub fn builtin_profiles() -> Vec<LaunchProfile> {
         },
         LaunchProfile {
             id: "qualidade-grafica".into(),
-            name: "Qualidade gráfica".into(),
-            description: "Usa Series X em 1440p com DLSS Quality e Frame Generation 2x (recomendado para 12 GB+ VRAM).".into(),
+            name: "Qualidade gráfica (Series X)".into(),
+            description: "Usa Series X em 1440p com Upscaler Quality e Frame Generation 2x (recomendado para 12 GB+ VRAM).".into(),
             builtin: true,
             console: "series-x".into(),
             resolution: "2560x1440".into(),
@@ -98,6 +98,94 @@ pub fn builtin_profiles() -> Vec<LaunchProfile> {
             perf_overlay: "off".into(),
             stream_budget: "default".into(),
             card_budget: "".into(),
+            nvapi_cvv: "default".into(),
+            extra_picture: BTreeMap::new(),
+        },
+        LaunchProfile {
+            id: "series-x-padrao".into(),
+            name: "Series X Padrão".into(),
+            description: "Perfil padrão de Xbox Series X em tela cheia sem bordas, 1080p/1440p e qualidade equilibrada.".into(),
+            builtin: true,
+            console: "series-x".into(),
+            resolution: "1920x1080".into(),
+            frame_rate: "60".into(),
+            upscaler: "dlss".into(),
+            upscaler_mode: "quality".into(),
+            upscaler_sharpening: "0.2".into(),
+            frame_generation: "off".into(),
+            frame_generator: "dlss".into(),
+            reflex: "on".into(),
+            texture_detail: "full".into(),
+            display_mode: "borderless".into(),
+            perf_overlay: "0".into(),
+            stream_budget: "default".into(),
+            card_budget: "".into(),
+            nvapi_cvv: "default".into(),
+            extra_picture: BTreeMap::new(),
+        },
+        LaunchProfile {
+            id: "series-x-desempenho".into(),
+            name: "Desempenho máximo (Series X)".into(),
+            description: "Fidelidade de Xbox Series X com Upscaler Balanced + Frame Generation 2x para alto FPS em 1080p/1440p.".into(),
+            builtin: true,
+            console: "series-x".into(),
+            resolution: "1920x1080".into(),
+            frame_rate: "60".into(),
+            upscaler: "dlss".into(),
+            upscaler_mode: "balanced".into(),
+            upscaler_sharpening: "0.3".into(),
+            frame_generation: "2x".into(),
+            frame_generator: "dlss".into(),
+            reflex: "boost".into(),
+            texture_detail: "full".into(),
+            display_mode: "borderless".into(),
+            perf_overlay: "mini".into(),
+            stream_budget: "default".into(),
+            card_budget: "".into(),
+            nvapi_cvv: "default".into(),
+            extra_picture: BTreeMap::new(),
+        },
+        LaunchProfile {
+            id: "series-x-estabilidade".into(),
+            name: "Estabilidade (Series X)".into(),
+            description: "Perfil conservador para Xbox Series X (1080p, 30 FPS ou FG Off) priorizando frametime constante.".into(),
+            builtin: true,
+            console: "series-x".into(),
+            resolution: "1920x1080".into(),
+            frame_rate: "30".into(),
+            upscaler: "dlss".into(),
+            upscaler_mode: "balanced".into(),
+            upscaler_sharpening: "0.2".into(),
+            frame_generation: "off".into(),
+            frame_generator: "dlss".into(),
+            reflex: "on".into(),
+            texture_detail: "1 level down".into(),
+            display_mode: "borderless".into(),
+            perf_overlay: "mini".into(),
+            stream_budget: "3072".into(),
+            card_budget: "".into(),
+            nvapi_cvv: "default".into(),
+            extra_picture: BTreeMap::new(),
+        },
+        LaunchProfile {
+            id: "qualidade-series-s".into(),
+            name: "Qualidade gráfica (Series S)".into(),
+            description: "Nitidez alta para Series S em 1080p com Upscaler Quality, texturas completas e Reflex.".into(),
+            builtin: true,
+            console: "series-s".into(),
+            resolution: "1920x1080".into(),
+            frame_rate: "60".into(),
+            upscaler: "dlss".into(),
+            upscaler_mode: "quality".into(),
+            upscaler_sharpening: "0.3".into(),
+            frame_generation: "off".into(),
+            frame_generator: "dlss".into(),
+            reflex: "on".into(),
+            texture_detail: "full".into(),
+            display_mode: "borderless".into(),
+            perf_overlay: "0".into(),
+            stream_budget: "2560".into(),
+            card_budget: "6144".into(),
             nvapi_cvv: "default".into(),
             extra_picture: BTreeMap::new(),
         },
@@ -183,6 +271,16 @@ pub fn load_profiles() -> Vec<LaunchProfile> {
                         p.description = "Perfil padrão recomendado: console Series S, tela cheia sem bordas, DLSS Balanced e Reflex ativo em qualquer resolução.".to_string();
                         migrated = true;
                     }
+                    if p.builtin && p.id == "qualidade-grafica" && p.name == "Qualidade gráfica" {
+                        p.name = "Qualidade gráfica (Series X)".to_string();
+                        migrated = true;
+                    }
+                }
+                for def_p in builtin_profiles() {
+                    if !list.iter().any(|p| p.id == def_p.id) {
+                        list.push(def_p);
+                        migrated = true;
+                    }
                 }
                 if migrated {
                     let _ = save_profiles(&list);
@@ -236,11 +334,26 @@ pub fn apply_profile_to_larp_files(
     let mut set_doc = load_ini(&set_path);
     set_doc.set("picture", "resolution", &profile.resolution);
     set_doc.set("picture", "frame_rate", &profile.frame_rate);
-    set_doc.set("picture", "upscaler", &profile.upscaler);
+    let cfg = crate::config::load_config();
+    let is_amd = crate::config::effective_larp_edition(
+        &cfg,
+        &crate::hardware::detect_gpu_vendor_fast(),
+    ) == "amd";
+    let upscaler = if is_amd && profile.upscaler.eq_ignore_ascii_case("dlss") {
+        "fsr"
+    } else {
+        profile.upscaler.as_str()
+    };
+    let frame_generator = if is_amd && profile.frame_generator.eq_ignore_ascii_case("dlss") {
+        "fsr"
+    } else {
+        profile.frame_generator.as_str()
+    };
+    set_doc.set("picture", "upscaler", upscaler);
     set_doc.set("picture", "upscaler_mode", &profile.upscaler_mode);
     set_doc.set("picture", "upscaler_sharpening", &profile.upscaler_sharpening);
     set_doc.set("picture", "frame_generation", &profile.frame_generation);
-    set_doc.set("picture", "frame_generator", &profile.frame_generator);
+    set_doc.set("picture", "frame_generator", frame_generator);
     set_doc.set("picture", "reflex", &profile.reflex);
     set_doc.set("picture", "texture_detail", &profile.texture_detail);
     set_doc.set("picture", "nvapi_cvv", &profile.nvapi_cvv);
@@ -297,7 +410,7 @@ mod tests {
     #[test]
     fn builtin_presets_include_stability_and_series_s_default() {
         let list = builtin_profiles();
-        assert_eq!(list.len(), 6);
+        assert_eq!(list.len(), 10);
         let stab = list.iter().find(|p| p.id == "estabilidade").unwrap();
         assert_eq!(stab.console, "series-s");
         assert_eq!(stab.resolution, "1280x720");

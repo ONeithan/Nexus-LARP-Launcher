@@ -6,6 +6,7 @@ import { Sidebar } from './components/Sidebar';
 import { StorageMigrationModal } from './components/StorageMigrationModal';
 import { TitleBar } from './components/TitleBar';
 import { ToastContainer, type ToastMessage } from './components/Toast';
+import { CURRENT_LAUNCHER_VERSION, WhatsNewModal } from './components/WhatsNewModal';
 import { I18nProvider, type AppLang } from './i18n';
 import { api, formatError } from './lib/tauri';
 import { compareSemver, isNewerVersion } from './lib/version';
@@ -75,7 +76,22 @@ export default function App() {
   const [migrationOpen, setMigrationOpen] = useState(false);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [wizardDismissed, setWizardDismissed] = useState(false);
+  const [whatsNewOpen, setWhatsNewOpen] = useState(false);
+  const whatsNewDismissedRef = useRef(false);
   const [bgJob, setBgJob] = useState<BackgroundJobProgress | null>(null);
+
+  useEffect(() => {
+    if (!snapshot || wizardOpen || whatsNewDismissedRef.current) return;
+    if (snapshot.config.last_seen_launcher_version !== CURRENT_LAUNCHER_VERSION) {
+      setWhatsNewOpen(true);
+    }
+  }, [snapshot, wizardOpen]);
+
+  const handleCloseWhatsNew = useCallback(() => {
+    whatsNewDismissedRef.current = true;
+    setWhatsNewOpen(false);
+    api.markWhatsNewSeen(CURRENT_LAUNCHER_VERSION).then(setSnapshot).catch(() => {});
+  }, []);
   const [discordStatus, setDiscordStatus] = useState<DiscordRpcStatus | null>(null);
   const [launcherUpdate, setLauncherUpdate] = useState<LauncherReleaseCheck | null>(null);
   const [launcherUpdateProgress, setLauncherUpdateProgress] = useState<LauncherUpdateProgress | null>(null);
@@ -409,7 +425,7 @@ export default function App() {
             onGoControls={() => {}}
           />
           <div className="flex-1 flex items-center justify-center text-sm text-[#A1A1AA]">
-            Inicializando Nexus LARP Launcher v1.0.2...
+            Inicializando Nexus LARP Launcher v1.0.3...
           </div>
         </div>
       </I18nProvider>
@@ -471,9 +487,11 @@ export default function App() {
     >
       <TitleBar
         larpVersion={larpVer}
+        runtimeEngine={snapshot.config.runtime_engine === 'doomsday' ? 'doomsday' : 'larp'}
         availableUpdateTag={availableUpdateTag}
         launcherUpdateVersion={launcherUpdate?.update_available ? launcherUpdate.latest_version : null}
         onApplyLauncherUpdate={() => applyLauncherUpdateNow(false)}
+        onOpenWhatsNew={() => setWhatsNewOpen(true)}
         onGoUpdates={() => setRoute('updates')}
         running={snapshot.running_status.running}
         controllerConnected={Boolean(controllers?.any_connected)}
@@ -626,6 +644,7 @@ export default function App() {
                 onAskModal={askModal}
                 onOpenMigration={() => setMigrationOpen(true)}
                 onOpenFirstRunWizard={() => setWizardOpen(true)}
+                onOpenWhatsNew={() => setWhatsNewOpen(true)}
               />
             )}
           </main>
@@ -661,6 +680,7 @@ export default function App() {
         onMigrated={refreshAll}
         onToast={pushToast}
       />
+      <WhatsNewModal open={whatsNewOpen} onClose={handleCloseWhatsNew} />
 
       {/* Indicador flutuante de auto-atualização do Nexus LARP Launcher */}
       {launcherUpdateProgress && (

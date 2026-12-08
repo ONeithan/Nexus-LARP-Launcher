@@ -87,6 +87,22 @@ pub struct LauncherConfig {
     pub amd_pipeline_hold_drawn: bool,
     #[serde(default = "default_amd_fg_backend")]
     pub amd_fg_backend: String,
+    #[serde(default = "default_runtime_engine")]
+    pub runtime_engine: String,
+    #[serde(default)]
+    pub doomsday_nvidia_dir: String,
+    #[serde(default)]
+    pub doomsday_amd_dir: String,
+    #[serde(default)]
+    pub nexus_booster_enabled: bool,
+    #[serde(default = "default_true")]
+    pub doomsday_audio_fix: bool,
+    #[serde(default = "default_true")]
+    pub doomsday_safe_queues: bool,
+    #[serde(default = "default_doomsday_owned_addons")]
+    pub doomsday_owned_addons: String,
+    #[serde(default)]
+    pub last_seen_launcher_version: String,
 }
 
 fn default_true() -> bool {
@@ -95,6 +111,14 @@ fn default_true() -> bool {
 
 fn default_amd_fg_backend() -> String {
     "xess".to_string()
+}
+
+fn default_runtime_engine() -> String {
+    "larp".to_string()
+}
+
+fn default_doomsday_owned_addons() -> String {
+    "all".to_string()
 }
 
 impl Default for LauncherConfig {
@@ -151,6 +175,14 @@ impl Default for LauncherConfig {
             amd_antilag2: false,
             amd_pipeline_hold_drawn: true,
             amd_fg_backend: "xess".to_string(),
+            runtime_engine: "larp".to_string(),
+            doomsday_nvidia_dir: String::new(),
+            doomsday_amd_dir: String::new(),
+            nexus_booster_enabled: false,
+            doomsday_audio_fix: true,
+            doomsday_safe_queues: true,
+            doomsday_owned_addons: "all".to_string(),
+            last_seen_launcher_version: String::new(),
         }
     }
 }
@@ -289,20 +321,57 @@ pub fn effective_larp_edition(cfg: &LauncherConfig, host_gpu_vendor: &str) -> &'
     }
 }
 
+pub fn effective_runtime_engine(cfg: &LauncherConfig) -> &'static str {
+    if cfg.runtime_engine.trim().eq_ignore_ascii_case("doomsday") {
+        "doomsday"
+    } else {
+        "larp"
+    }
+}
+
+pub fn active_runtime_dir(cfg: &LauncherConfig, host_gpu_vendor: &str) -> String {
+    if effective_runtime_engine(cfg) == "doomsday" {
+        let edition = effective_larp_edition(cfg, host_gpu_vendor);
+        let preferred = if edition == "amd" {
+            cfg.doomsday_amd_dir.trim()
+        } else {
+            cfg.doomsday_nvidia_dir.trim()
+        };
+        if !preferred.is_empty() {
+            return preferred.to_string();
+        }
+        let fallback = if edition == "amd" {
+            cfg.doomsday_nvidia_dir.trim()
+        } else {
+            cfg.doomsday_amd_dir.trim()
+        };
+        if !fallback.is_empty() {
+            return fallback.to_string();
+        }
+        return String::new();
+    }
+    cfg.larp_dir.trim().to_string()
+}
+
 pub fn recover_game_dir_from_larp_dir(cfg: &mut LauncherConfig) -> bool {
     if !cfg.game_dir.trim().is_empty() {
         return false;
     }
-    let larp_dir = cfg.larp_dir.trim();
-    if larp_dir.is_empty() {
-        return false;
-    }
-    let game_dir_txt = std::path::Path::new(larp_dir).join("game-dir.txt");
-    if let Ok(raw) = fs::read_to_string(&game_dir_txt) {
-        let candidate = raw.lines().next().unwrap_or("").trim().to_string();
-        if !candidate.is_empty() && std::path::Path::new(&candidate).is_dir() {
-            cfg.game_dir = candidate;
-            return true;
+    for candidate_dir in [
+        cfg.larp_dir.trim(),
+        cfg.doomsday_nvidia_dir.trim(),
+        cfg.doomsday_amd_dir.trim(),
+    ] {
+        if candidate_dir.is_empty() {
+            continue;
+        }
+        let game_dir_txt = std::path::Path::new(candidate_dir).join("game-dir.txt");
+        if let Ok(raw) = fs::read_to_string(&game_dir_txt) {
+            let candidate = raw.lines().next().unwrap_or("").trim().to_string();
+            if !candidate.is_empty() && std::path::Path::new(&candidate).is_dir() {
+                cfg.game_dir = candidate;
+                return true;
+            }
         }
     }
     false
@@ -336,6 +405,8 @@ pub fn load_config() -> LauncherConfig {
     let mut cfg = LauncherConfig::default();
     if let Some(root) = nexus_workspace_root_from_env() {
         cfg.larp_dir = root.join("larp").to_string_lossy().to_string();
+        cfg.doomsday_nvidia_dir = root.join("doomsday-nvidia").to_string_lossy().to_string();
+        cfg.doomsday_amd_dir = root.join("doomsday-amd").to_string_lossy().to_string();
         cfg.persistent_data_dir = Some(root.join("data").to_string_lossy().to_string());
         cfg.persistent_cache_dir = Some(root.join("cache").to_string_lossy().to_string());
         cfg.backups_dir = Some(root.join("backups").to_string_lossy().to_string());

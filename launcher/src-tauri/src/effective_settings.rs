@@ -86,12 +86,14 @@ pub fn resolve_effective_settings(
     cfg: &LauncherConfig,
     profiles: &[LaunchProfile],
 ) -> EffectiveSettings {
+    let host_vendor = crate::hardware::detect_gpu_vendor_fast();
+    let runtime_dir = crate::config::active_runtime_dir(cfg, &host_vendor);
     let val = validate_larp_dir(
-        &cfg.larp_dir,
+        &runtime_dir,
         cfg.persistent_data_dir.as_deref(),
         cfg.persistent_cache_dir.as_deref(),
     );
-    let larp_dir = Path::new(cfg.larp_dir.trim());
+    let larp_dir = Path::new(runtime_dir.trim());
     let title_id = read_title_id_from_game_dir(Path::new(cfg.game_dir.trim()));
     let title_data = Path::new(&val.effective_data_dir).join(&title_id);
 
@@ -314,13 +316,25 @@ pub fn resolve_versioned_cache_dir(
 }
 
 pub fn build_launch_preview(cfg: &LauncherConfig, execute: bool) -> LaunchPreview {
-    let larp_dir = Path::new(cfg.larp_dir.trim());
+    let host_vendor = crate::hardware::detect_gpu_vendor_fast();
+    let effective_edition = crate::config::effective_larp_edition(cfg, &host_vendor);
+    let runtime_engine = crate::config::effective_runtime_engine(cfg);
+    let runtime_dir_str = crate::config::active_runtime_dir(cfg, &host_vendor);
+    let larp_dir = Path::new(runtime_dir_str.trim());
     let game_dir = Path::new(cfg.game_dir.trim());
-    let larp_exe = larp_dir.join("bin").join("larp.exe");
+    let (larp_exe, detected_kind) = crate::larp_install::resolve_runtime_exe(larp_dir)
+        .unwrap_or_else(|| {
+            if runtime_engine == "doomsday" {
+                (larp_dir.join("bin").join("doomsday.exe"), "doomsday")
+            } else {
+                (larp_dir.join("bin").join("larp.exe"), "larp")
+            }
+        });
+    let is_doomsday = runtime_engine == "doomsday" || detected_kind == "doomsday";
     let game_exe = game_dir.join("game_scarlett_master.exe");
 
     let val = validate_larp_dir(
-        &cfg.larp_dir,
+        &runtime_dir_str,
         cfg.persistent_data_dir.as_deref(),
         cfg.persistent_cache_dir.as_deref(),
     );
@@ -380,67 +394,128 @@ pub fn build_launch_preview(cfg: &LauncherConfig, execute: bool) -> LaunchPrevie
     let ds_triggers = ms_doc.get("", "ds_triggers").unwrap_or("1").trim().to_string();
     let prompts = ms_doc.get("", "prompts").unwrap_or("auto").trim().to_string();
 
-    let mut env_vars = vec![
-        ("LARP_CACHE_DIR".to_string(), effective_cache_dir.clone()),
-        ("LARP_DATA_DIR".to_string(), val.effective_data_dir.clone()),
-        (
-            "LARP_DLSS_PATH".to_string(),
-            larp_dir.join("bin").join("dlss").to_string_lossy().to_string(),
-        ),
-        (
-            "LARP_FSR_PATH".to_string(),
-            larp_dir.join("bin").join("fsr").to_string_lossy().to_string(),
-        ),
-        ("LARP_TRAINER".to_string(), if cfg.larp_trainer_enabled { "1" } else { "0" }.to_string()),
-        ("LARP_PERF_OVERLAY".to_string(), perf_overlay),
-        ("LARP_DISPLAY_MODE".to_string(), display_mode),
-        ("LARP_DS_TRIGGERS".to_string(), ds_triggers),
-        ("LARP_PROMPTS".to_string(), prompts),
-    ];
+    let mut env_vars: Vec<(String, String)> = if is_doomsday {
+        let mut dd = vec![
+            ("DOOMSDAY_CACHE_DIR".to_string(), effective_cache_dir.clone()),
+            ("DOOMSDAY_DATA_DIR".to_string(), val.effective_data_dir.clone()),
+            (
+                "DOOMSDAY_DLSS_PATH".to_string(),
+                larp_dir.join("bin").join("dlss").to_string_lossy().to_string(),
+            ),
+            (
+                "DOOMSDAY_FSR_PATH".to_string(),
+                larp_dir.join("bin").join("fsr").to_string_lossy().to_string(),
+            ),
+            ("NO_COLOR".to_string(), "1".to_string()),
+        ];
+        if !cfg.doomsday_owned_addons.eq_ignore_ascii_case("none") {
+            dd.push((
+                "DOOMSDAY_OWNED".to_string(),
+                "9PN4LLBR8RCH,9PLVSSH8849X".to_string(),
+            ));
+        }
+        let streamline_dir = larp_dir.join("bin").join("streamline");
+        if streamline_dir.is_dir() {
+            dd.push((
+                "DOOMSDAY_STREAMLINE_DIR".to_string(),
+                streamline_dir.to_string_lossy().to_string(),
+            ));
+        }
+        if cfg.doomsday_audio_fix {
+            dd.push(("DOOMSDAY_RECORD_SIDE".to_string(), "off".to_string()));
+        }
+        if cfg.larp_trainer_enabled {
+            dd.push(("DOOMSDAY_MODMENU".to_string(), "1".to_string()));
+        }
+        if cfg.diag_dred {
+            dd.push(("DOOMSDAY_D3D12_DRED".to_string(), "1".to_string()));
+        }
+        if let Some(res) = set_doc.get("picture", "resolution").map(str::trim) {
+            if !res.is_empty() && res != "default" {
+                dd.push(("DOOMSDAY_RESOLUTION".to_string(), res.to_string()));
+            }
+        }
+        if let Some(fr) = opt_doc.get("", "frame_rate").map(str::trim) {
+            if matches!(fr, "30" | "40" | "60") {
+                dd.push(("DOOMSDAY_FRAME_RATE".to_string(), fr.to_string()));
+            }
+        }
+        dd
+    } else {
+        vec![
+            ("LARP_CACHE_DIR".to_string(), effective_cache_dir.clone()),
+            ("LARP_DATA_DIR".to_string(), val.effective_data_dir.clone()),
+            (
+                "LARP_DLSS_PATH".to_string(),
+                larp_dir.join("bin").join("dlss").to_string_lossy().to_string(),
+            ),
+            (
+                "LARP_FSR_PATH".to_string(),
+                larp_dir.join("bin").join("fsr").to_string_lossy().to_string(),
+            ),
+            (
+                "LARP_TRAINER".to_string(),
+                if cfg.larp_trainer_enabled { "1" } else { "0" }.to_string(),
+            ),
+            ("LARP_PERF_OVERLAY".to_string(), perf_overlay),
+            ("LARP_DISPLAY_MODE".to_string(), display_mode),
+            ("LARP_DS_TRIGGERS".to_string(), ds_triggers),
+            ("LARP_PROMPTS".to_string(), prompts),
+        ]
+    };
 
-    if cfg.larp_hdr_enabled {
-        env_vars.push(("LARP_HDR".to_string(), "1".to_string()));
-    }
+    if !is_doomsday {
+        if cfg.larp_hdr_enabled {
+            env_vars.push(("LARP_HDR".to_string(), "1".to_string()));
+        }
 
-    if !controls_mode.is_empty() && controls_mode != "auto" {
-        env_vars.push(("LARP_CONTROLS".to_string(), controls_mode));
-    }
+        if !controls_mode.is_empty() && controls_mode != "auto" {
+            env_vars.push(("LARP_CONTROLS".to_string(), controls_mode));
+        }
 
-    if let Some(ref pcd) = cfg.persistent_pipeline_cache_dir {
-        let trimmed = pcd.trim();
-        if !trimmed.is_empty() && trimmed != "default" {
-            env_vars.push(("LARP_PIPELINE_CACHE_DIR".to_string(), trimmed.to_string()));
+        if let Some(ref pcd) = cfg.persistent_pipeline_cache_dir {
+            let trimmed = pcd.trim();
+            if !trimmed.is_empty() && trimmed != "default" {
+                env_vars.push(("LARP_PIPELINE_CACHE_DIR".to_string(), trimmed.to_string()));
+            }
+        }
+
+        if let Some(fr) = opt_doc.get("", "frame_rate").map(str::trim) {
+            if matches!(fr, "30" | "40" | "60") {
+                env_vars.push(("LARP_FRAME_RATE".to_string(), fr.to_string()));
+            }
+        }
+
+        if cfg.diag_dred {
+            env_vars.push(("LARP_D3D12_DRED".to_string(), "1".to_string()));
+        }
+        if cfg.diag_byte_views_off {
+            env_vars.push(("LARP_BYTE_VIEWS".to_string(), "0".to_string()));
+        }
+        if cfg.diag_shader_replace_off {
+            env_vars.push(("LARP_SHADER_REPLACE".to_string(), "0".to_string()));
         }
     }
 
-    if let Some(fr) = opt_doc.get("", "frame_rate").map(str::trim) {
-        if matches!(fr, "30" | "40" | "60") {
-            env_vars.push(("LARP_FRAME_RATE".to_string(), fr.to_string()));
-        }
-    }
-
-    if cfg.diag_dred {
-        env_vars.push(("LARP_D3D12_DRED".to_string(), "1".to_string()));
-    }
-    if cfg.diag_byte_views_off {
-        env_vars.push(("LARP_BYTE_VIEWS".to_string(), "0".to_string()));
-    }
-    if cfg.diag_shader_replace_off {
-        env_vars.push(("LARP_SHADER_REPLACE".to_string(), "0".to_string()));
-    }
-
-    // Mod 1: Turbo Cache de Shaders & Pipelines (variáveis reais do LARP em make.rs / blobs.rs / mips.rs)
-    if cfg.mod_shader_turbo_cache {
-        let threads = match cfg.mod_shader_preload_threads.trim().to_ascii_lowercase().as_str() {
-            "medium" | "med" => "medium",
-            "high" => "high",
-            _ => "max",
+    // Mod 1: Turbo Cache de Shaders & Pipelines + Nexus Turbo Booster Unificado (NVIDIA & AMD)
+    if !is_doomsday && (cfg.mod_shader_turbo_cache || cfg.nexus_booster_enabled) {
+        let threads = if cfg.nexus_booster_enabled {
+            "max"
+        } else {
+            match cfg.mod_shader_preload_threads.trim().to_ascii_lowercase().as_str() {
+                "medium" | "med" => "medium",
+                "high" => "high",
+                _ => "max",
+            }
         };
         let gpu_vram_mb = crate::hardware::detect_gpu_vram_mb();
-        let mips_mb = safe_kept_mips_mb_for_vram(cfg.mod_shader_kept_mips_mb, gpu_vram_mb).to_string();
-        // Por padrão mantém LARP_KEEP_GRAPHICS_PIPELINES=0 para que o LARP pule ~83k blobs já em cache no boot,
-        // mantendo residentes os pipelines desenhados e os do carregamento do mundo sem travar a inicialização.
-        let keep_all_graphics = if cfg.mod_shader_preload_all_pso {
+        let req_mips = if cfg.nexus_booster_enabled {
+            1024
+        } else {
+            cfg.mod_shader_kept_mips_mb
+        };
+        let mips_mb = safe_kept_mips_mb_for_vram(req_mips, gpu_vram_mb).to_string();
+        let keep_all_graphics = if cfg.mod_shader_preload_all_pso && !cfg.nexus_booster_enabled {
             "1"
         } else {
             "0"
@@ -460,11 +535,98 @@ pub fn build_launch_preview(cfg: &LauncherConfig, execute: bool) -> LaunchPrevie
                 env_vars.push((k.to_string(), v.to_string()));
             }
         }
+        if cfg.nexus_booster_enabled {
+            for (k, v) in [
+                ("LARP_AUDIO_LOCK", "1"),
+                ("LARP_OPT_RELEASE_HELD", "1"),
+                ("LARP_CORES", "fast"),
+                ("LARP_COPY_MEMO", "1"),
+                ("LARP_QUAD_PREWARM", "1"),
+                ("LARP_WAIT_SPIN_US", "150"),
+                ("LARP_XMA_PRIORITY", "1"),
+                ("LARP_HELPER_PRIORITY", "1"),
+                ("LARP_DSTORAGE_STAGING_MB", "64"),
+            ] {
+                if let Some(existing) = env_vars.iter_mut().find(|(ek, _)| ek == k) {
+                    existing.1 = v.to_string();
+                } else {
+                    env_vars.push((k.to_string(), v.to_string()));
+                }
+            }
+        }
+    }
+
+    if is_doomsday && (cfg.doomsday_safe_queues || effective_edition == "amd") {
+        for (k, v) in [
+            ("DOOMSDAY_COPIES_ON_GRAPHICS", "1"),
+            ("DOOMSDAY_ONE_QUEUE", "1"),
+        ] {
+            if let Some(existing) = env_vars.iter_mut().find(|(ek, _)| ek == k) {
+                existing.1 = v.to_string();
+            } else {
+                env_vars.push((k.to_string(), v.to_string()));
+            }
+        }
+    }
+
+    if is_doomsday && cfg.nexus_booster_enabled {
+        let wc_keep_mb = if crate::hardware::detect_total_ram_mb() >= 20_000 {
+            "512"
+        } else {
+            "256"
+        };
+        for (k, v) in [
+            ("DOOMSDAY_CORES", "fast"),
+            ("DOOMSDAY_FEED_MERGE", "1"),
+            ("DOOMSDAY_SEND_ONCE", "1"),
+            ("DOOMSDAY_WC_KEEP_MB", wc_keep_mb),
+            ("DOOMSDAY_DSTORAGE_CACHE_GB", "8"),
+        ] {
+            if let Some(existing) = env_vars.iter_mut().find(|(ek, _)| ek == k) {
+                existing.1 = v.to_string();
+            } else {
+                env_vars.push((k.to_string(), v.to_string()));
+            }
+        }
+    }
+
+    // Correção de segurança para GPUs AMD: evita tentar usar DLSS quando settings.ini ainda aponta para `dlss`.
+    let mut dlss_on_amd_redirected = false;
+    if effective_edition == "amd" {
+        let cur_upscaler = set_doc
+            .get("picture", "upscaler")
+            .unwrap_or("default")
+            .trim()
+            .to_ascii_lowercase();
+        let cur_fg_gen = set_doc
+            .get("picture", "frame_generator")
+            .unwrap_or("default")
+            .trim()
+            .to_ascii_lowercase();
+        let prefix = if is_doomsday { "DOOMSDAY" } else { "LARP" };
+        if cur_upscaler == "dlss" {
+            let k = format!("{prefix}_UPSCALER");
+            if let Some(existing) = env_vars.iter_mut().find(|(ek, _)| ek == &k) {
+                existing.1 = "fsr".to_string();
+            } else {
+                env_vars.push((k, "fsr".to_string()));
+            }
+            dlss_on_amd_redirected = true;
+        }
+        if cur_fg_gen == "dlss" {
+            let k = format!("{prefix}_FRAME_GENERATOR");
+            if let Some(existing) = env_vars.iter_mut().find(|(ek, _)| ek == &k) {
+                existing.1 = "fsr".to_string();
+            } else {
+                env_vars.push((k, "fsr".to_string()));
+            }
+            dlss_on_amd_redirected = true;
+        }
     }
 
     // MFG Unlocker (menu_style.ini ou Mod 3 Qualidade + Alto FPS)
     let mfg_from_ini = ms_doc.get("", "mfg_unlocker").is_some_and(|v| v.trim() == "1");
-    if mfg_from_ini || (cfg.mod_quality_fps_boost && cfg.mod_quality_fps_mfg_unlocker) {
+    if !is_doomsday && (mfg_from_ini || (cfg.mod_quality_fps_boost && cfg.mod_quality_fps_mfg_unlocker)) {
         if let Some(existing) = env_vars.iter_mut().find(|(ek, _)| ek == "LARP_MFG_UNLOCKER") {
             existing.1 = "1".to_string();
         } else {
@@ -473,9 +635,7 @@ pub fn build_launch_preview(cfg: &LauncherConfig, execute: bool) -> LaunchPrevie
     }
 
     // Flags pré-carregadas da edição AMD (`iceboerg00/larp-amd`)
-    let host_vendor = crate::hardware::detect_gpu_vendor_fast();
-    let effective_edition = crate::config::effective_larp_edition(cfg, &host_vendor);
-    if effective_edition == "amd" {
+    if !is_doomsday && effective_edition == "amd" {
         let mut set_env = |k: &str, v: &str| {
             if let Some(existing) = env_vars.iter_mut().find(|(ek, _)| ek == k) {
                 existing.1 = v.to_string();
@@ -486,9 +646,9 @@ pub fn build_launch_preview(cfg: &LauncherConfig, execute: bool) -> LaunchPrevie
 
         set_env(
             "LARP_COMPILER_GUARD",
-            if cfg.amd_compiler_guard { "1" } else { "0" },
+            if cfg.nexus_booster_enabled || cfg.amd_compiler_guard { "1" } else { "0" },
         );
-        if cfg.amd_pipeline_hold_drawn {
+        if cfg.nexus_booster_enabled || cfg.amd_pipeline_hold_drawn {
             set_env("LARP_PIPELINE_HOLD", "drawn");
         }
 
@@ -500,7 +660,16 @@ pub fn build_launch_preview(cfg: &LauncherConfig, execute: bool) -> LaunchPrevie
         .into_iter()
         .find(|d| d.join("libxess_fg.dll").is_file());
 
-        let fg_backend = cfg.amd_fg_backend.trim().to_ascii_lowercase();
+        let fg_gen_ini = set_doc
+            .get("picture", "frame_generator")
+            .unwrap_or("default")
+            .trim()
+            .to_ascii_lowercase();
+        let fg_backend = if fg_gen_ini == "xess" {
+            "xess".to_string()
+        } else {
+            cfg.amd_fg_backend.trim().to_ascii_lowercase()
+        };
         match fg_backend.as_str() {
             "xess" => {
                 if let Some(dir) = xess_dir {
@@ -520,7 +689,6 @@ pub fn build_launch_preview(cfg: &LauncherConfig, execute: bool) -> LaunchPrevie
                 set_env("LARP_FRAME_GENERATOR", "fsr");
             }
             _ => {
-                // `amd_fg_backend == "off"`: permite AMD Anti-Lag 2 quando habilitado.
                 if cfg.amd_antilag2 {
                     set_env("LARP_ANTILAG2", "1");
                 }
@@ -528,10 +696,22 @@ pub fn build_launch_preview(cfg: &LauncherConfig, execute: bool) -> LaunchPrevie
         }
     }
 
+    // AMD Anti-Lag 2 também pode ser habilitado manualmente quando não estiver em FG na edição NVIDIA/Intel se AMD GPU
+    if !is_doomsday && effective_edition != "amd" && cfg.amd_antilag2 {
+        let fg_off = set_doc
+            .get("picture", "frame_generation")
+            .unwrap_or("off")
+            .trim()
+            .eq_ignore_ascii_case("off");
+        if fg_off {
+            env_vars.push(("LARP_ANTILAG2".to_string(), "1".to_string()));
+        }
+    }
+
     for (k, v) in &cfg.custom_larp_env {
         let key = k.trim();
         let val_s = v.trim();
-        if key.starts_with("LARP_") && !val_s.is_empty() {
+        if (key.starts_with("LARP_") || key.starts_with("DOOMSDAY_")) && !val_s.is_empty() {
             if let Some(existing) = env_vars.iter_mut().find(|(ek, _)| ek == key) {
                 existing.1 = val_s.to_string();
             } else {
@@ -558,7 +738,7 @@ pub fn build_launch_preview(cfg: &LauncherConfig, execute: bool) -> LaunchPrevie
         args.push("--stream-budget".to_string());
         args.push(stream_budget);
     }
-    if !card_budget.is_empty() && card_budget.chars().all(|c| c.is_ascii_digit()) {
+    if !is_doomsday && !card_budget.is_empty() && card_budget.chars().all(|c| c.is_ascii_digit()) {
         args.push("--card-budget".to_string());
         args.push(card_budget);
     }
@@ -580,6 +760,11 @@ pub fn build_launch_preview(cfg: &LauncherConfig, execute: bool) -> LaunchPrevie
     let full_command_line = format!("\"{}\" {}", larp_exe.display(), quoted_args.join(" "));
 
     let mut warnings = Vec::new();
+    if dlss_on_amd_redirected {
+        warnings.push(
+            "Perfil AMD ativo com `dlss` no settings.ini: redirecionado automaticamente para `fsr` em tempo de execução.".to_string(),
+        );
+    }
     if cfg.persistent_data_dir.as_deref().map(str::trim).unwrap_or("").is_empty() {
         warnings.push(
             "Os dados persistentes ainda apontam para o padrão dentro da pasta do LARP. Considere separar usando o Assistente de Armazenamento.".to_string(),
@@ -763,6 +948,115 @@ mod tests {
         assert!(preview
             .env_vars
             .contains(&("LARP_ANTILAG2".to_string(), "1".to_string())));
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn doomsday_runtime_and_nexus_booster_emit_expected_env_vars() {
+        let base = std::env::temp_dir().join(format!("nexus-doom-env-test-{}", std::process::id()));
+        let dd_amd = base.join("doomsday-0.7.1-amd");
+        let larp_amd = base.join("larp-amd");
+        let game = base.join("game");
+        fs::create_dir_all(dd_amd.join("bin").join("streamline")).unwrap();
+        fs::write(dd_amd.join("bin").join("doomsday.exe"), b"MZ").unwrap();
+        fs::create_dir_all(larp_amd.join("bin")).unwrap();
+        fs::write(larp_amd.join("bin").join("larp.exe"), b"MZ").unwrap();
+        fs::create_dir_all(&game).unwrap();
+
+        let cfg_dd = LauncherConfig {
+            runtime_engine: "doomsday".to_string(),
+            larp_edition: "amd".to_string(),
+            doomsday_amd_dir: dd_amd.to_string_lossy().to_string(),
+            game_dir: game.to_string_lossy().to_string(),
+            nexus_booster_enabled: true,
+            doomsday_audio_fix: true,
+            doomsday_safe_queues: true,
+            ..Default::default()
+        };
+        let p_dd = build_launch_preview(&cfg_dd, true);
+        assert!(p_dd.larp_exe.ends_with("doomsday.exe"));
+        assert!(p_dd
+            .env_vars
+            .iter()
+            .any(|(k, _)| k == "DOOMSDAY_DATA_DIR"));
+        assert!(p_dd
+            .env_vars
+            .iter()
+            .any(|(k, _)| k == "DOOMSDAY_STREAMLINE_DIR"));
+        assert!(p_dd
+            .env_vars
+            .contains(&("DOOMSDAY_RECORD_SIDE".to_string(), "off".to_string())));
+        assert!(p_dd
+            .env_vars
+            .contains(&("DOOMSDAY_CORES".to_string(), "fast".to_string())));
+        assert!(p_dd
+            .env_vars
+            .contains(&("DOOMSDAY_FEED_MERGE".to_string(), "1".to_string())));
+        assert!(p_dd
+            .env_vars
+            .contains(&("DOOMSDAY_SEND_ONCE".to_string(), "1".to_string())));
+        assert!(p_dd
+            .env_vars
+            .contains(&("DOOMSDAY_COPIES_ON_GRAPHICS".to_string(), "1".to_string())));
+        assert!(p_dd
+            .env_vars
+            .contains(&("DOOMSDAY_ONE_QUEUE".to_string(), "1".to_string())));
+        assert!(p_dd
+            .env_vars
+            .contains(&("DOOMSDAY_DSTORAGE_CACHE_GB".to_string(), "8".to_string())));
+        assert!(!p_dd.env_vars.iter().any(|(k, _)| k == "DOOMSDAY_PRIORITY_BOOST"));
+
+        let cfg_larp = LauncherConfig {
+            runtime_engine: "larp".to_string(),
+            larp_edition: "nvidia".to_string(),
+            larp_dir: larp_amd.to_string_lossy().to_string(),
+            game_dir: game.to_string_lossy().to_string(),
+            nexus_booster_enabled: true,
+            ..Default::default()
+        };
+        let p_larp = build_launch_preview(&cfg_larp, true);
+        assert!(p_larp
+            .env_vars
+            .contains(&("LARP_AUDIO_LOCK".to_string(), "1".to_string())));
+        assert!(p_larp
+            .env_vars
+            .contains(&("LARP_OPT_RELEASE_HELD".to_string(), "1".to_string())));
+        assert!(p_larp
+            .env_vars
+            .contains(&("LARP_CORES".to_string(), "fast".to_string())));
+        assert!(p_larp
+            .env_vars
+            .contains(&("LARP_COPY_MEMO".to_string(), "1".to_string())));
+        assert!(p_larp
+            .env_vars
+            .contains(&("LARP_QUAD_PREWARM".to_string(), "1".to_string())));
+        assert!(p_larp
+            .env_vars
+            .contains(&("LARP_WAIT_SPIN_US".to_string(), "150".to_string())));
+        assert!(p_larp
+            .env_vars
+            .contains(&("LARP_DSTORAGE_STAGING_MB".to_string(), "64".to_string())));
+
+        // Safety override: GPU AMD com settings.ini ainda em `dlss` redireciona para `fsr`
+        let dd_data = dd_amd.join("data").join("7952987A");
+        fs::create_dir_all(&dd_data).unwrap();
+        fs::write(
+            dd_data.join("settings.ini"),
+            "[picture]\nupscaler = dlss\nframe_generator = dlss\n",
+        )
+        .unwrap();
+        let p_amd_override = build_launch_preview(&cfg_dd, true);
+        assert!(p_amd_override
+            .env_vars
+            .contains(&("DOOMSDAY_UPSCALER".to_string(), "fsr".to_string())));
+        assert!(p_amd_override
+            .env_vars
+            .contains(&("DOOMSDAY_FRAME_GENERATOR".to_string(), "fsr".to_string())));
+        assert!(p_amd_override
+            .warnings
+            .iter()
+            .any(|w| w.contains("settings.ini")));
 
         let _ = fs::remove_dir_all(&base);
     }

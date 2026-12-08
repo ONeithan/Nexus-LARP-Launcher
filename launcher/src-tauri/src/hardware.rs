@@ -106,6 +106,13 @@ pub fn detect_gpu_vendor_fast() -> String {
     detect_gpu_dxgi().map(|g| g.vendor).unwrap_or_default()
 }
 
+/// Retorna rapidamente a RAM física total (em MiB) do sistema.
+pub fn detect_total_ram_mb() -> u64 {
+    let mut sys = System::new();
+    sys.refresh_memory();
+    sys.total_memory() / (1024 * 1024)
+}
+
 #[cfg(windows)]
 fn detect_gpu_driver_version() -> Option<String> {
     let mut cmd = Command::new("powershell");

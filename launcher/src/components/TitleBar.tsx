@@ -4,9 +4,11 @@ import { useI18n } from '../i18n';
 
 interface TitleBarProps {
   larpVersion: string;
+  runtimeEngine?: 'larp' | 'doomsday';
   availableUpdateTag?: string | null;
   launcherUpdateVersion?: string | null;
   onApplyLauncherUpdate?: () => void;
+  onOpenWhatsNew?: () => void;
   onGoUpdates?: () => void;
   running: boolean;
   controllerConnected: boolean;
@@ -18,9 +20,11 @@ interface TitleBarProps {
 
 export function TitleBar({
   larpVersion,
+  runtimeEngine = 'larp',
   availableUpdateTag,
   launcherUpdateVersion,
   onApplyLauncherUpdate,
+  onOpenWhatsNew,
   onGoUpdates,
   running,
   controllerConnected,
@@ -31,6 +35,11 @@ export function TitleBar({
 }: TitleBarProps) {
   const win = getCurrentWindow();
   const { lang, setLang, tr } = useI18n();
+  const rawVer = (larpVersion || '').trim();
+  const displayVer =
+    !rawVer || /^(desconhecida|unknown)$/i.test(rawVer)
+      ? tr('desconhecida', 'unknown')
+      : rawVer;
 
   return (
     <header
@@ -46,9 +55,14 @@ export function TitleBar({
         <span data-tauri-drag-region className="text-sm font-bold tracking-[0.12em] text-[#F4F4F5] truncate">
           NEXUS LARP LAUNCHER
         </span>
-        <span className="text-xs font-semibold px-2 py-0.5 rounded-md bg-white/5 text-[#A1A1AA] border border-white/10 shrink-0">
-          v1.0.2
-        </span>
+        <button
+          type="button"
+          onClick={onOpenWhatsNew}
+          title={tr('O que há de novo na v1.0.3', "What's new in v1.0.3")}
+          className="text-xs font-semibold px-2 py-0.5 rounded-md bg-white/5 hover:bg-[#8B5CF6]/20 hover:border-[#8B5CF6]/50 text-[#A1A1AA] hover:text-white border border-white/10 shrink-0 transition-colors cursor-pointer"
+        >
+          v1.0.3
+        </button>
         {launcherUpdateVersion && onApplyLauncherUpdate && (
           <button
             type="button"
@@ -64,7 +78,7 @@ export function TitleBar({
           </button>
         )}
         <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-[#8B5CF6]/15 text-[#A78BFA] border border-[#8B5CF6]/30 shrink-0">
-          LARP {larpVersion || '—'}
+          {runtimeEngine === 'doomsday' ? 'Doomsday' : 'LARP'} {displayVer}
         </span>
 
         {availableUpdateTag && onGoUpdates && (

@@ -34,6 +34,7 @@ pub struct BuildInfo {
 pub struct LarpValidation {
     pub valid: bool,
     pub larp_dir: String,
+    pub runtime_kind: String, // "larp" | "doomsday"
     pub larp_exe_exists: bool,
     pub shader_replace_exists: bool,
     pub dlss_exists: bool,
@@ -145,11 +146,88 @@ pub fn parse_build_txt(path: &Path, larp_exe_path: &Path) -> Option<BuildInfo> {
     })
 }
 
-pub fn detect_fallback_build_info(base: &Path, larp_exe_path: &Path) -> Option<BuildInfo> {
+pub fn resolve_runtime_exe(base: &Path) -> Option<(std::path::PathBuf, &'static str)> {
+    let bin = base.join("bin");
+    let doomsday_exe = bin.join("doomsday.exe");
+    let larp_exe = bin.join("larp.exe");
+    let larp_amd_exe = bin.join("larp-amd.exe");
+    if doomsday_exe.is_file() {
+        Some((doomsday_exe, "doomsday"))
+    } else if larp_exe.is_file() {
+        Some((larp_exe, "larp"))
+    } else if larp_amd_exe.is_file() {
+        Some((larp_amd_exe, "larp"))
+    } else {
+        None
+    }
+}
+
+fn query_exe_version_cached(exe_path: &Path) -> Option<String> {
+    static VER_CACHE: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, (std::time::Instant, Option<String>)>>,
+    > = std::sync::OnceLock::new();
+
+    let key = exe_path.to_string_lossy().to_string();
+    let cache = VER_CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    if let Ok(guard) = cache.lock() {
+        if let Some((ts, cached)) = guard.get(&key) {
+            if ts.elapsed() < std::time::Duration::from_secs(60) {
+                return cached.clone();
+            }
+        }
+    }
+
+    let mut cmd = Command::new(exe_path);
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    cmd.arg("--version");
+    let parsed = cmd.output().ok().and_then(|out| {
+        if !out.status.success() {
+            return None;
+        }
+        let line = String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        if line.is_empty() {
+            None
+        } else {
+            Some(line)
+        }
+    });
+
+    if let Ok(mut guard) = cache.lock() {
+        guard.insert(key, (std::time::Instant::now(), parsed.clone()));
+    }
+    parsed
+}
+
+pub fn detect_fallback_build_info(
+    base: &Path,
+    larp_exe_path: &Path,
+    runtime_kind: &str,
+) -> Option<BuildInfo> {
     let actual_sha256 = if larp_exe_path.is_file() {
         sha256_file(larp_exe_path).ok()
     } else {
         None
+    };
+    let make_info = |header: String, version: String, channel: String| -> BuildInfo {
+        BuildInfo {
+            raw_header: header,
+            version,
+            package_kind: "FULL".to_string(),
+            channel,
+            branch: String::new(),
+            commit: String::new(),
+            shader_cache_impact: String::new(),
+            expected_sha256: None,
+            actual_sha256: actual_sha256.clone(),
+            sha256_matches: None,
+            built_utc: String::new(),
+        }
     };
 
     let marker_path = base.join(".nexus-larp-release.json");
@@ -164,23 +242,15 @@ pub fn detect_fallback_build_info(base: &Path, larp_exe_path: &Path) -> Option<B
             let ch = v
                 .get("channel")
                 .and_then(|x| x.as_str())
-                .unwrap_or("AMD (larp-amd)")
+                .unwrap_or(if runtime_kind == "doomsday" {
+                    "Doomsday"
+                } else {
+                    "AMD (larp-amd)"
+                })
                 .trim()
                 .to_string();
             if !ver.is_empty() {
-                return Some(BuildInfo {
-                    raw_header: format!("Nexus Release Marker ({ver})"),
-                    version: ver,
-                    package_kind: "FULL".to_string(),
-                    channel: ch,
-                    branch: String::new(),
-                    commit: String::new(),
-                    shader_cache_impact: String::new(),
-                    expected_sha256: None,
-                    actual_sha256,
-                    sha256_matches: None,
-                    built_utc: String::new(),
-                });
+                return Some(make_info(format!("Nexus Release Marker ({ver})"), ver, ch));
             }
         }
     }
@@ -203,43 +273,117 @@ pub fn detect_fallback_build_info(base: &Path, larp_exe_path: &Path) -> Option<B
         if let Some(version) = found_ver {
             let is_amd = version.to_ascii_lowercase().contains("amd")
                 || raw.to_ascii_lowercase().contains("larp-amd");
-            return Some(BuildInfo {
-                raw_header: format!("CHANGELOG.md ({version})"),
+            let ch = if runtime_kind == "doomsday" {
+                if is_amd { "Doomsday AMD" } else { "Doomsday NVIDIA" }
+            } else if is_amd {
+                "AMD (larp-amd)"
+            } else {
+                "Windows"
+            };
+            return Some(make_info(
+                format!("CHANGELOG.md ({version})"),
                 version,
-                package_kind: "FULL".to_string(),
-                channel: if is_amd {
-                    "AMD (larp-amd)".to_string()
-                } else {
-                    "Windows".to_string()
-                },
-                branch: String::new(),
-                commit: String::new(),
-                shader_cache_impact: String::new(),
-                expected_sha256: None,
-                actual_sha256,
-                sha256_matches: None,
-                built_utc: String::new(),
-            });
+                ch.to_string(),
+            ));
         }
     }
 
-    let readme_path = base.join("README.md");
-    if let Ok(raw) = fs::read_to_string(&readme_path) {
-        if raw.to_ascii_lowercase().contains("larp-amd") {
-            return Some(BuildInfo {
-                raw_header: "README.md (larp-amd)".to_string(),
-                version: "larp-amd".to_string(),
-                package_kind: "FULL".to_string(),
-                channel: "AMD (larp-amd)".to_string(),
-                branch: String::new(),
-                commit: String::new(),
-                shader_cache_impact: String::new(),
-                expected_sha256: None,
-                actual_sha256,
-                sha256_matches: None,
-                built_utc: String::new(),
-            });
+    // Varre README.md / README.txt / VERSION.txt buscando tokens como larp-amd-4.6.1, 2026.12-amd-..., doomsday-0.7.1, v1.2.4
+    let ver_re = regex::Regex::new(
+        r"(?i)\b((?:larp-amd|amd|doomsday)[-_ ]v?\d+(?:\.\d+)+(?:[-_.][a-z0-9]+)?|20\d{2}\.\d+\.\d+-amd-[a-z0-9.-]+|v1\.[1-9]\.\d+(?:[-_.][a-z0-9]+)?)\b",
+    )
+    .ok();
+    for meta_name in ["VERSION.txt", "README.md", "README.txt"] {
+        let p = base.join(meta_name);
+        if let Ok(raw) = fs::read_to_string(&p) {
+            if let Some(ref re) = ver_re {
+                if let Some(cap) = re.captures(&raw) {
+                    let ver = cap[1].trim().to_string();
+                    let lower_all = format!("{} {}", ver, raw).to_ascii_lowercase();
+                    let ch = if runtime_kind == "doomsday" || lower_all.contains("doomsday") {
+                        if lower_all.contains("amd") {
+                            "Doomsday AMD".to_string()
+                        } else {
+                            "Doomsday NVIDIA".to_string()
+                        }
+                    } else if lower_all.contains("amd") {
+                        "AMD (larp-amd)".to_string()
+                    } else {
+                        "Windows".to_string()
+                    };
+                    return Some(make_info(format!("{meta_name} ({ver})"), ver, ch));
+                }
+            }
+            if raw.to_ascii_lowercase().contains("larp-amd") {
+                return Some(make_info(
+                    "README.md (larp-amd)".to_string(),
+                    "larp-amd".to_string(),
+                    "AMD (larp-amd)".to_string(),
+                ));
+            }
         }
+    }
+
+    // Nome da pasta (ex.: larp-amd-4.6.1, doomsday-0.7.1-amd, larp-v1.2.4)
+    if let Some(folder_name) = base.file_name().map(|n| n.to_string_lossy().to_string()) {
+        let lower_dir = folder_name.to_ascii_lowercase();
+        if let Some(ref re) = ver_re {
+            if let Some(cap) = re.captures(&folder_name) {
+                let ver = cap[1].trim().to_string();
+                let ch = if runtime_kind == "doomsday" || lower_dir.contains("doomsday") {
+                    if lower_dir.contains("amd") {
+                        "Doomsday AMD".to_string()
+                    } else {
+                        "Doomsday NVIDIA".to_string()
+                    }
+                } else if lower_dir.contains("amd") {
+                    "AMD (larp-amd)".to_string()
+                } else {
+                    "Windows".to_string()
+                };
+                return Some(make_info(format!("Folder ({folder_name})"), ver, ch));
+            }
+        }
+    }
+
+    // Fallback via `<exe> --version` (ex.: `doomsday 0.7.1`)
+    if larp_exe_path.is_file() {
+        if let Some(cli_ver) = query_exe_version_cached(larp_exe_path) {
+            let lower_cli = cli_ver.to_ascii_lowercase();
+            let dir_str = base.to_string_lossy().to_ascii_lowercase();
+            if runtime_kind == "doomsday" || lower_cli.contains("doomsday") {
+                let ver = cli_ver
+                    .split_whitespace()
+                    .last()
+                    .unwrap_or(&cli_ver)
+                    .to_string();
+                let ch = if dir_str.contains("amd") {
+                    "Doomsday AMD".to_string()
+                } else {
+                    "Doomsday NVIDIA".to_string()
+                };
+                return Some(make_info(format!("CLI --version ({cli_ver})"), format!("doomsday-{ver}"), ch));
+            } else if !cli_ver.ends_with("0.1.0") {
+                return Some(make_info(
+                    format!("CLI --version ({cli_ver})"),
+                    cli_ver,
+                    "Windows".to_string(),
+                ));
+            }
+        }
+    }
+
+    if runtime_kind == "doomsday" {
+        let dir_str = base.to_string_lossy().to_ascii_lowercase();
+        return Some(make_info(
+            "Doomsday binary".to_string(),
+            "doomsday".to_string(),
+            if dir_str.contains("amd") {
+                "Doomsday AMD".to_string()
+            } else {
+                "Doomsday NVIDIA".to_string()
+            },
+        ));
     }
 
     None
@@ -278,7 +422,9 @@ pub fn query_larp_config_cli(
     cmd.creation_flags(CREATE_NO_WINDOW);
     cmd.arg("config")
         .env("LARP_DATA_DIR", data_dir)
-        .env("LARP_CACHE_DIR", cache_dir);
+        .env("LARP_CACHE_DIR", cache_dir)
+        .env("DOOMSDAY_DATA_DIR", data_dir)
+        .env("DOOMSDAY_CACHE_DIR", cache_dir);
     let parsed = (|| -> Option<(String, String)> {
         let out = cmd.output().ok()?;
         if !out.status.success() {
@@ -314,7 +460,16 @@ pub fn validate_larp_dir(
 ) -> LarpValidation {
     let base = Path::new(larp_dir_str.trim());
     let bin = base.join("bin");
-    let larp_exe = bin.join("larp.exe");
+    let resolved_exe = resolve_runtime_exe(base);
+    let runtime_kind = resolved_exe
+        .as_ref()
+        .map(|(_, kind)| *kind)
+        .unwrap_or("larp")
+        .to_string();
+    let active_exe = resolved_exe
+        .as_ref()
+        .map(|(p, _)| p.clone())
+        .unwrap_or_else(|| bin.join("larp.exe"));
     let shader_replace = bin.join("shader-replace");
     let dlss = bin.join("dlss");
     let fsr = bin.join("fsr");
@@ -324,7 +479,7 @@ pub fn validate_larp_dir(
     let build_txt = base.join("BUILD.txt");
     let game_dir_file = base.join("game-dir.txt");
 
-    let larp_exe_exists = larp_exe.is_file();
+    let larp_exe_exists = resolved_exe.is_some();
     let shader_replace_exists = shader_replace.is_dir();
     let dlss_exists = dlss.is_dir();
     let fsr_exists = fsr.is_dir();
@@ -337,9 +492,9 @@ pub fn validate_larp_dir(
         .and_then(|s| s.lines().next().map(|l| l.trim().trim_start_matches('\u{feff}').to_string()))
         .filter(|s| !s.is_empty());
 
-    let build_info = parse_build_txt(&build_txt, &larp_exe).or_else(|| {
+    let build_info = parse_build_txt(&build_txt, &active_exe).or_else(|| {
         if larp_exe_exists {
-            detect_fallback_build_info(base, &larp_exe)
+            detect_fallback_build_info(base, &active_exe, &runtime_kind)
         } else {
             None
         }
@@ -359,7 +514,7 @@ pub fn validate_larp_dir(
         .to_string();
 
     let (effective_data_dir, effective_cache_dir) = if larp_exe_exists {
-        query_larp_config_cli(&larp_exe, &target_data, &target_cache)
+        query_larp_config_cli(&active_exe, &target_data, &target_cache)
             .unwrap_or((target_data, target_cache))
     } else {
         (target_data, target_cache)
@@ -369,14 +524,14 @@ pub fn validate_larp_dir(
     let mut warnings = Vec::new();
 
     if !base.is_dir() {
-        issues.push(format!("Pasta do LARP não encontrada: {}", base.display()));
+        issues.push(format!("Pasta do runtime não encontrada: {}", base.display()));
     } else {
         if !larp_exe_exists {
-            issues.push("Executável bin\\larp.exe não encontrado.".to_string());
+            issues.push("Executável bin\\larp.exe ou bin\\doomsday.exe não encontrado.".to_string());
         }
         if !shader_replace_exists {
             issues.push(
-                "Pasta bin\\shader-replace não encontrada (necessária para execução do LARP)."
+                "Pasta bin\\shader-replace não encontrada (necessária para execução)."
                     .to_string(),
             );
         }
@@ -408,6 +563,7 @@ pub fn validate_larp_dir(
     LarpValidation {
         valid: issues.is_empty(),
         larp_dir: base.to_string_lossy().to_string(),
+        runtime_kind,
         larp_exe_exists,
         shader_replace_exists,
         dlss_exists,
@@ -563,6 +719,31 @@ mod tests {
         let bi = v.build_info.expect("deve detectar versao via CHANGELOG.md");
         assert_eq!(bi.version, "2026.12.06-amd-4.3-test1");
         assert_eq!(bi.channel, "AMD (larp-amd)");
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn validates_doomsday_exe_and_folder_version_fallback() {
+        let base = std::env::temp_dir().join(format!("nexus-doom-test-{}", std::process::id()));
+        let dd_dir = base.join("doomsday-0.7.1-amd");
+        let amd_dir = base.join("larp-amd-4.6.1");
+        fs::create_dir_all(dd_dir.join("bin").join("shader-replace")).unwrap();
+        fs::write(dd_dir.join("bin").join("doomsday.exe"), b"MZ").unwrap();
+        fs::create_dir_all(amd_dir.join("bin").join("shader-replace")).unwrap();
+        fs::write(amd_dir.join("bin").join("larp.exe"), b"MZ").unwrap();
+
+        let v_dd = validate_larp_dir(&dd_dir.to_string_lossy(), None, None);
+        assert!(v_dd.valid, "issues: {:?}", v_dd.issues);
+        assert_eq!(v_dd.runtime_kind, "doomsday");
+        let bi_dd = v_dd.build_info.expect("doomsday build_info");
+        assert!(bi_dd.version.contains("0.7.1"), "got {}", bi_dd.version);
+        assert_eq!(bi_dd.channel, "Doomsday AMD");
+
+        let v_amd = validate_larp_dir(&amd_dir.to_string_lossy(), None, None);
+        assert!(v_amd.valid, "issues: {:?}", v_amd.issues);
+        let bi_amd = v_amd.build_info.expect("larp-amd folder build_info");
+        assert!(bi_amd.version.contains("4.6.1"), "got {}", bi_amd.version);
 
         let _ = fs::remove_dir_all(&base);
     }

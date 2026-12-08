@@ -2,6 +2,19 @@
 
 Consulte o histórico técnico detalhado em [`docs/CHANGELOG.md`](docs/CHANGELOG.md).
 
+## [1.0.3] (4 Projetos Unificados, Modo Ultra 40+ FPS, Correções dos 10 Bug Reports Doomsday/AMD & "O que há de novo") - 2026-12-08
+- **Modo `Ultra 40+ FPS` + Nexus Turbo Booster Verificado (`mods.rs`, `effective_settings.rs`, `hardware.rs`, `HomePage.tsx`, `ModsPage.tsx`):**
+  - Novo preset de 1 clique **`Ultra 40+ FPS`** (acessível direto na Home e em Mods & Boost) que aplica alívio completo das 36 chaves pesadas verificadas em `settings.ini` (RT, GI, sombras, água, volumetria, folhagem, `async_compute_enabled = off`, `motion_blur = off`) com snapshot 100% reversível e ativa automaticamente o **Nexus Turbo Booster**.
+  - **Booster verificado diretamente nos binários (`larp.exe` / `doomsday.exe`):** `LARP_CORES=fast`, `LARP_COPY_MEMO=1`, `LARP_QUAD_PREWARM=1`, `LARP_WAIT_SPIN_US=150`, `LARP_XMA_PRIORITY=1`, `LARP_HELPER_PRIORITY=1`, `LARP_DSTORAGE_STAGING_MB=64`, `LARP_AUDIO_LOCK=1`, `LARP_OPT_RELEASE_HELD=1`; no Doomsday injeta `DOOMSDAY_CORES=fast`, `DOOMSDAY_FEED_MERGE=1`, `DOOMSDAY_SEND_ONCE=1`, `DOOMSDAY_WC_KEEP_MB` (`256`/`512` conforme RAM), `DOOMSDAY_DSTORAGE_CACHE_GB=8` e `DOOMSDAY_STREAMLINE_DIR` (Streamline/DLSS FG), removendo `DOOMSDAY_PRIORITY_BOOST=1`.
+  - Corrigidos `apply_shader_turbo_mod`, `toggle_fps_boost_mod` e `toggle_quality_fps_boost_mod` em `mods.rs` para usar `active_runtime_dir` (funcionando corretamente também no Doomsday).
+- **Correções Baseadas nos 10 Bug Reports Reais (`config.rs`, `effective_settings.rs`, `diagnostics.rs`):**
+  - **Escudo de Filas Seguras (`doomsday_safe_queues = true`):** injeta `DOOMSDAY_COPIES_ON_GRAPHICS=1` + `DOOMSDAY_ONE_QUEUE=1` no Doomsday para mitigar os crashes `DXGI_ERROR_DEVICE_HUNG (0x887A0006)` (`no list for the copy queue`) e `0x887A0005` (`a host command list did not reset`) presentes em 8 de 10 relatórios.
+  - **Redirecionamento Seguro AMD (`dlss -> fsr`):** quando em edição AMD com `upscaler = dlss` ou `frame_generator = dlss` herdado em `settings.ini`, força `fsr` em tempo de execução e exibe aviso no preview.
+  - **Diagnóstico Aprimorado (`diagnostics.rs`):** detecção específica de `no list for the copy queue`, detecção case-insensitive de `0xc0000005` em `amdxc64.dll` (`amdxc64-access-violation`) e recomendação de `DOOMSDAY_ONE_QUEUE=1` + `async_compute_enabled = off` em falhas multi-fila `0x887A0005`.
+- **4 Runtimes Unificados (`LARP NVIDIA/AMD` + `Doomsday NVIDIA/AMD`), Tradução EN 100%, Perfis S/X & "O que há de novo":**
+  - Seletor unificado na Tela Inicial (`LARP | Doomsday` + `NVIDIA | AMD`), importação local `.zip`/pasta e pré-compilação de pipelines (`doomsday.exe`), tradução EN completa em todas as abas, **AMD Anti-Lag 2**, **Intel XeSS Frame Gen**, **Motion Blur**, **Ray Tracing** em lote, detecção real de builds `larp-amd`/`doomsday`, presets separados por console (`Series S` vs `Series X`), botão live **"Verificar novamente"** de controle e modal **"O que há de novo"**.
+- **Entrega final em `dist's/v1.0.3/`**: **`Nexus-LARP-Launcher.exe`** (`8.666.624` bytes · SHA-256 `f8fda92d6e265a2f659c1a40a45dcbc6f3383943523b7b6744a22ac61e74634a`) + **`SHA256SUMS.txt`**.
+
 ## [1.0.2] (`iceboerg00/larp-amd`, Switcher `NVIDIA | AMD` na Home & Otimizações Radeon) - 2026-12-08
 - **Suporte Nativo ao Fork `iceboerg00/larp-amd` (`updater.rs`, `larp_install.rs`, `config.rs`, `commands.rs`):**
   - Adicionado canal dual de atualizações (`gamingwithhomie/larp` para **NVIDIA** vs `iceboerg00/larp-amd` para **AMD Radeon RX 6000 / 7000 / 9000**), extração com detecção automática de pasta raiz aninhada (`find_larp_source_root`), suporte a `xess/` e remoção de `BUILD.txt` obsoleto ao trocar de edição.

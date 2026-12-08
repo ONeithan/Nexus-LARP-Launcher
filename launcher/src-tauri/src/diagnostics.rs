@@ -214,8 +214,27 @@ pub fn analyze_logs(
     title_id: &str,
 ) -> DiagnosticsReport {
     let larp_path = Path::new(larp_dir);
-    let play_log = larp_path.join("logs").join("play.log");
-    let play_err = larp_path.join("logs").join("play.log.err");
+    let mut play_log = larp_path.join("logs").join("play.log");
+    let mut play_err = larp_path.join("logs").join("play.log.err");
+    if !play_log.is_file() && !play_err.is_file() {
+        // Suporte a logs com carimbo de data/hora do Doomsday (`logs\<stamp>\play-err.log`)
+        if let Ok(entries) = fs::read_dir(larp_path.join("logs")) {
+            let mut subdirs: Vec<std::path::PathBuf> = entries
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| p.is_dir())
+                .collect();
+            subdirs.sort();
+            if let Some(latest) = subdirs.last() {
+                let p_l = latest.join("play.log");
+                let p_e = latest.join("play-err.log");
+                if p_l.is_file() || p_e.is_file() {
+                    play_log = p_l;
+                    play_err = p_e;
+                }
+            }
+        }
+    }
     let crashes_log = Path::new(effective_data_dir).join(title_id).join("crashes.log");
 
     let play_text = strip_ansi(&fs::read_to_string(&play_log).unwrap_or_default());
@@ -336,6 +355,14 @@ pub fn analyze_logs(
             "Valide em gameplay com o perfil Series S e Shader Heap de 2048 MiB já ativo.".to_string(),
             "Somente se o erro voltar a acontecer, habilite `LARP_D3D12_DRED=1` na aba Diagnóstico para capturar a fila/endereço exato.".to_string(),
         ];
+        if all_text.contains("a host command list did not reset")
+            || all_text.contains("host GPU device removed after")
+        {
+            recs.insert(
+                0,
+                "Mantenha o Escudo Anti-Crash (`DOOMSDAY_ONE_QUEUE=1`) ativado em Mods & Boost e defina `async_compute_enabled = off` (ou ative o Modo Ultra 40+ FPS).".to_string(),
+            );
+        }
         if !is_mitigated {
             recs.insert(
                 0,
@@ -359,52 +386,115 @@ pub fn analyze_logs(
     // 2. DXGI_ERROR_DEVICE_HUNG (0x887A0006)
     if all_text.contains("0x887A0006") || all_text.contains("-2005270522") {
         let active = combined_play.contains("0x887A0006") || combined_play.contains("-2005270522");
+        let is_doomsday_amd = all_text.contains("doomsday_gpu::")
+            && (all_text.to_ascii_lowercase().contains("amd=true")
+                || all_text.to_ascii_lowercase().contains("radeon"));
+        if is_doomsday_amd {
+            findings.push(DiagnosticFinding {
+                id: "dxgi-0x887a0006-doomsday-amd".into(),
+                severity: if active { "critical" } else { "warning" }.into(),
+                status: if active { "active_confirmed" } else { "historical" }.into(),
+                status_label: if active { "Ativo (Doomsday AMD)" } else { "Histórico" }.into(),
+                category: "gpu".into(),
+                title: "Doomsday 0.7.1-amd: DXGI_ERROR_DEVICE_HUNG (0x887A0006) em RDNA".into(),
+                observed_facts: vec![
+                    "Detectado DXGI_ERROR_DEVICE_HUNG (0x887A0006) em execução do Doomsday em GPU AMD Radeon.".into(),
+                    "Logs indicam padrão conhecido do Doomsday 0.7.1-amd (falha de leitura de descriptor VA / mesh/compute em RDNA 2/3/4).".into(),
+                ],
+                hypotheses: vec![
+                    "Falha documentada da build pré-compilada Doomsday 0.7.1-amd (hash b99f876b) ao carregar o mundo em placas RX 6000/9000.".into(),
+                ],
+                recommendations: vec![
+                    "Para estabilidade imediata em AMD Radeon, alterne no topo da Tela Inicial para **LARP + AMD (`iceboerg00/larp-amd`)** com Compiler Guard ativo.".into(),
+                    "Se quiser capturar log de diagnóstico no Doomsday, ative `DRED` na aba Diagnóstico e gere o report.zip.".into(),
+                ],
+            });
+        } else {
+            findings.push(DiagnosticFinding {
+                id: "dxgi-0x887a0006".into(),
+                severity: if active { "critical" } else { "warning" }.into(),
+                status: if active { "active_confirmed" } else { "historical" }.into(),
+                status_label: if active { "Ativo" } else { "Histórico" }.into(),
+                category: "gpu".into(),
+                title: "DXGI_ERROR_DEVICE_HUNG (0x887A0006)".into(),
+                observed_facts: vec![
+                    "Registrado DXGI_ERROR_DEVICE_HUNG (0x887A0006): a GPU ultrapassou o tempo limite de resposta (TDR).".into(),
+                ],
+                hypotheses: vec![
+                    "Uma submissão de shader ou comando de Ray Tracing excedeu o TdrDelay do driver.".into(),
+                ],
+                recommendations: vec![
+                    "Ative `LARP_D3D12_DRED=1`, reduza a resolução ou qualidade de sombras RT e confirme o Shader Heap NVIDIA.".into(),
+                ],
+            });
+        }
+    }
+
+    // 2b. Doomsday Copy Queue Hang ("no list for the copy queue")
+    let all_text_lower = all_text.to_lowercase();
+    if all_text_lower.contains("no list for the copy queue") {
+        let active = combined_play.to_lowercase().contains("no list for the copy queue");
         findings.push(DiagnosticFinding {
-            id: "dxgi-0x887a0006".into(),
+            id: "doomsday-copy-queue-hang".into(),
             severity: if active { "critical" } else { "warning" }.into(),
             status: if active { "active_confirmed" } else { "historical" }.into(),
-            status_label: if active { "Ativo" } else { "Histórico" }.into(),
+            status_label: if active { "Ativo (Copy Queue)" } else { "Histórico" }.into(),
             category: "gpu".into(),
-            title: "DXGI_ERROR_DEVICE_HUNG (0x887A0006)".into(),
+            title: "Doomsday: Falha na fila de cópia (`no list for the copy queue`)".into(),
             observed_facts: vec![
-                "Registrado DXGI_ERROR_DEVICE_HUNG (0x887A0006): a GPU ultrapassou o tempo limite de resposta (TDR).".into(),
+                "Detectado erro `no list for the copy queue` acompanhado de `0x887A0006`.".into(),
             ],
             hypotheses: vec![
-                "Uma submissão de shader ou comando de Ray Tracing excedeu o TdrDelay do driver.".into(),
+                "A fila de cópia assíncrona separada do D3D12 travou ou perdeu sincronização no host GPU.".into(),
             ],
             recommendations: vec![
-                "Ative `LARP_D3D12_DRED=1`, reduza a resolução ou qualidade de sombras RT e confirme o Shader Heap NVIDIA.".into(),
+                "Mantenha ativado o **Escudo de Filas Seguras** em Mods & Boost (`DOOMSDAY_COPIES_ON_GRAPHICS=1` + `DOOMSDAY_ONE_QUEUE=1`) para unificar cópias e compute na fila gráfica.".into(),
             ],
         });
     }
 
-    // 3. Access Violation (0xC0000005)
-    if all_text.contains("0xC0000005") || all_text.contains("-1073741819") {
-        let is_amd = all_text.to_lowercase().contains("amdxc64.dll");
-        let active = combined_play.contains("0xC0000005") || combined_play.contains("-1073741819");
-        findings.push(DiagnosticFinding {
-            id: "access-violation-0xc0000005".into(),
-            severity: if active { "critical" } else { "warning" }.into(),
-            status: if active { "active_confirmed" } else { "historical" }.into(),
-            status_label: if active { "Ativo" } else { "Histórico" }.into(),
-            category: "memory".into(),
-            title: "Access Violation (0xC0000005)".into(),
-            observed_facts: vec![if is_amd {
-                "Exceção 0xC0000005 detectada envolvendo amdxc64.dll durante compilação de shaders.".into()
-            } else {
-                "Exceção de violação de acesso de memória (0xC0000005) registrada.".into()
-            }],
-            hypotheses: vec![if is_amd {
-                "Bug conhecido do compilador Radeon RDNA3/4 antes da build AMD de correção.".into()
-            } else {
-                "Leitura/escrita inválida em memória alocada do título ou hook incompatível.".into()
-            }],
-            recommendations: vec![if is_amd {
-                "Use o canal Windows AMD na aba Atualizações e limpe `cache\\` após atualizar.".into()
-            } else {
-                "Gere o pacote `zip-logs`, desative mods em `mods\\` temporariamente e valide os arquivos do jogo.".into()
-            }],
-        });
+    // 3. Access Violation (0xC0000005) & AMD Shader Compiler (`amdxc64.dll`)
+    if all_text_lower.contains("0xc0000005") || all_text.contains("-1073741819") {
+        let is_amd = all_text_lower.contains("amdxc64.dll");
+        let active = combined_play.to_lowercase().contains("0xc0000005")
+            || combined_play.contains("-1073741819");
+        if is_amd {
+            findings.push(DiagnosticFinding {
+                id: "amdxc64-access-violation".into(),
+                severity: if active { "critical" } else { "warning" }.into(),
+                status: if active { "active_confirmed" } else { "historical" }.into(),
+                status_label: if active { "Ativo (amdxc64.dll)" } else { "Histórico" }.into(),
+                category: "gpu".into(),
+                title: "Driver AMD (`amdxc64.dll`) Access Violation (0xC0000005)".into(),
+                observed_facts: vec![
+                    "Exceção `0xc0000005` detectada diretamente em `amdxc64.dll` durante execução/compilação de shaders.".into(),
+                ],
+                hypotheses: vec![
+                    "O compilador do driver Adrenalin falhou ao compilar um pipeline gráfico em tempo real ou após versão antiga no cache.".into(),
+                ],
+                recommendations: vec![
+                    "Pré-compile os pipelines antes de jogar na aba Atualizações, mantenha `LARP_COMPILER_GUARD=1` (em `larp-amd`) e atualize o driver AMD Adrenalin.".into(),
+                ],
+            });
+        } else {
+            findings.push(DiagnosticFinding {
+                id: "access-violation-0xc0000005".into(),
+                severity: if active { "critical" } else { "warning" }.into(),
+                status: if active { "active_confirmed" } else { "historical" }.into(),
+                status_label: if active { "Ativo" } else { "Histórico" }.into(),
+                category: "memory".into(),
+                title: "Access Violation (0xC0000005)".into(),
+                observed_facts: vec![
+                    "Exceção de violação de acesso de memória (0xC0000005) registrada.".into(),
+                ],
+                hypotheses: vec![
+                    "Leitura/escrita inválida em memória alocada do título ou hook incompatível.".into(),
+                ],
+                recommendations: vec![
+                    "Gere o pacote `zip-logs`, desative mods em `mods\\` temporariamente e valide os arquivos do jogo.".into(),
+                ],
+            });
+        }
     }
 
     // 4. WaterTarget / Commit Limit (0xC0000409)
@@ -1089,6 +1179,34 @@ mod tests {
         assert!(rep.play_log_exists);
         assert_eq!(rep.telemetry.pipeline_metrics.listed, Some(88697));
         assert_eq!(rep.telemetry.pipeline_metrics.created_without_blob, Some(0));
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn detects_doomsday_copy_queue_and_amdxc64_access_violation() {
+        let base = std::env::temp_dir().join(format!("nexus-diag-dd-{}", std::process::id()));
+        let dd = base.join("doomsday");
+        let data = dd.join("data");
+        let cache = dd.join("cache");
+        let title_data = data.join("7952987A");
+        fs::create_dir_all(dd.join("logs")).unwrap();
+        fs::create_dir_all(&title_data).unwrap();
+        fs::create_dir_all(&cache).unwrap();
+        fs::write(
+            title_data.join("crashes.log"),
+            "unix time 1796693399, process 13744\ndoomsday: host GPU failure: no list for the copy queue; device removed (0x887A0006)\ndoomsday: unhandled exception 0xc0000005 at amdxc64.dll+0x24a720\n",
+        )
+        .unwrap();
+
+        let rep = analyze_logs(
+            &dd.to_string_lossy(),
+            &data.to_string_lossy(),
+            &cache.to_string_lossy(),
+            "7952987A",
+        );
+        assert!(rep.findings.iter().any(|f| f.id == "doomsday-copy-queue-hang"));
+        assert!(rep.findings.iter().any(|f| f.id == "amdxc64-access-violation"));
+
         let _ = fs::remove_dir_all(&base);
     }
 }

@@ -21,6 +21,7 @@ import {
   Square,
   Terminal,
   X,
+  Zap,
 } from 'lucide-react';
 import heroAssetUrl from '../assets/game/gta-vi-hero.jpg';
 import { Modal } from '../components/Modal';
@@ -101,6 +102,8 @@ export function HomePage({
   const [previewOpen, setPreviewOpen] = useState(false);
   const [launchPreview, setLaunchPreview] = useState<LaunchPreview | null>(null);
   const [noControllerModalOpen, setNoControllerModalOpen] = useState(false);
+  const [checkingController, setCheckingController] = useState(false);
+  const [controllerRecheckMsg, setControllerRecheckMsg] = useState<string | null>(null);
   const [discordModalOpen, setDiscordModalOpen] = useState(false);
   const [discordAppIdDraft, setDiscordAppIdDraft] = useState(snapshot.config.discord_app_id || '');
 
@@ -254,11 +257,18 @@ export function HomePage({
                   : hardware.gpu.vendor === 'AMD'
                   ? 'amd'
                   : 'nvidia';
+              const activeRuntime: 'larp' | 'doomsday' =
+                config.runtime_engine === 'doomsday' ? 'doomsday' : 'larp';
+              const rawVer = larp_validation.build_info?.version ?? '';
+              const displayVer =
+                !rawVer.trim() || /^(desconhecida|unknown)$/i.test(rawVer.trim())
+                  ? tr('desconhecida', 'unknown')
+                  : rawVer;
               return (
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <StatusBadge tone="purple">
-                      LARP {larp_validation.build_info?.version ?? '—'}
+                    <StatusBadge tone={activeRuntime === 'doomsday' ? 'info' : 'purple'}>
+                      {activeRuntime === 'doomsday' ? 'Doomsday' : 'LARP'} {displayVer}
                     </StatusBadge>
                     <StatusBadge tone="info">ID {game_validation.title_id}</StatusBadge>
                     <StatusBadge tone={eff.profile_in_sync ? 'success' : 'warning'}>
@@ -271,58 +281,120 @@ export function HomePage({
                         AMD · {config.amd_compiler_guard ? 'Compiler Guard' : 'FSR'}
                       </StatusBadge>
                     )}
+                    {config.nexus_booster_enabled && (
+                      <StatusBadge tone="success">
+                        Booster ON
+                      </StatusBadge>
+                    )}
                   </div>
 
-                  <div
-                    className="inline-flex items-center rounded-lg bg-[#09090F] border border-white/10 p-0.5 text-[11px] font-semibold"
-                    title={tr(
-                      'Alterna entre builds oficiais NVIDIA (gamingwithhomie/larp) e AMD Radeon (iceboerg00/larp-amd), pré-carregando flags e settings.ini.',
-                      'Switch between NVIDIA (gamingwithhomie/larp) and AMD Radeon (iceboerg00/larp-amd) builds & presets.',
-                    )}
-                  >
-                    {(['nvidia', 'amd'] as const).map((ed) => {
-                      const selected = activeEdition === ed;
-                      return (
-                        <button
-                          key={ed}
-                          type="button"
-                          disabled={busy || running_status.running}
-                          onClick={async () => {
-                            if (selected) return;
-                            try {
-                              setBusy(true);
-                              await api.switchLarpEdition(ed);
-                              await onEditionChanged();
-                              onToast(
-                                'success',
-                                ed === 'amd'
-                                  ? tr(
-                                      'Edição AMD (iceboerg00/larp-amd) ativada com FSR, Compiler Guard e Pipeline Hold pré-carregados.',
-                                      'AMD edition (iceboerg00/larp-amd) enabled with FSR, Compiler Guard and Pipeline Hold preloaded.',
-                                    )
-                                  : tr(
-                                      'Edição NVIDIA (gamingwithhomie/larp) ativada com DLSS pré-carregado.',
-                                      'NVIDIA edition (gamingwithhomie/larp) enabled with DLSS preloaded.',
-                                    ),
-                              );
-                            } catch (e) {
-                              onToast('error', formatError(e));
-                            } finally {
-                              setBusy(false);
-                            }
-                          }}
-                          className={`px-2 py-0.5 rounded-md transition-colors cursor-pointer disabled:opacity-40 ${
-                            selected
-                              ? ed === 'amd'
-                                ? 'bg-rose-500/25 text-rose-200 border border-rose-500/40'
-                                : 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/40'
-                              : 'text-[#A1A1AA] hover:text-white'
-                          }`}
-                        >
-                          {ed.toUpperCase()}
-                        </button>
-                      );
-                    })}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <div
+                      className="inline-flex items-center rounded-lg bg-[#09090F] border border-white/10 p-0.5 text-[11px] font-semibold"
+                      title={tr(
+                        'Alterna o motor ativo entre LARP e Doomsday mantendo saves e configurações compartilhados.',
+                        'Switch active runtime engine between LARP and Doomsday while sharing saves & settings.',
+                      )}
+                    >
+                      {([
+                        { id: 'larp' as const, label: 'LARP' },
+                        { id: 'doomsday' as const, label: 'Doomsday' },
+                      ]).map((eng) => {
+                        const selected = activeRuntime === eng.id;
+                        return (
+                          <button
+                            key={eng.id}
+                            type="button"
+                            disabled={busy || running_status.running}
+                            onClick={async () => {
+                              if (selected) return;
+                              try {
+                                setBusy(true);
+                                await api.switchRuntimeEngine(eng.id, activeEdition);
+                                await onEditionChanged();
+                                onToast(
+                                  'success',
+                                  eng.id === 'doomsday'
+                                    ? tr(
+                                        `Motor Doomsday (${activeEdition.toUpperCase()}) ativado!`,
+                                        `Doomsday runtime (${activeEdition.toUpperCase()}) enabled!`,
+                                      )
+                                    : tr(
+                                        `Motor LARP (${activeEdition.toUpperCase()}) ativado!`,
+                                        `LARP runtime (${activeEdition.toUpperCase()}) enabled!`,
+                                      ),
+                                );
+                              } catch (e) {
+                                onToast('error', formatError(e));
+                              } finally {
+                                setBusy(false);
+                              }
+                            }}
+                            className={`px-2 py-0.5 rounded-md transition-colors cursor-pointer disabled:opacity-40 ${
+                              selected
+                                ? eng.id === 'doomsday'
+                                  ? 'bg-cyan-500/25 text-cyan-200 border border-cyan-500/40'
+                                  : 'bg-[#8B5CF6]/25 text-violet-200 border border-[#8B5CF6]/45'
+                                : 'text-[#A1A1AA] hover:text-white'
+                            }`}
+                          >
+                            {eng.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div
+                      className="inline-flex items-center rounded-lg bg-[#09090F] border border-white/10 p-0.5 text-[11px] font-semibold"
+                      title={tr(
+                        'Alterna entre builds NVIDIA e AMD Radeon para LARP e Doomsday, pré-carregando flags e settings.ini.',
+                        'Switch between NVIDIA and AMD Radeon editions across LARP & Doomsday.',
+                      )}
+                    >
+                      {(['nvidia', 'amd'] as const).map((ed) => {
+                        const selected = activeEdition === ed;
+                        return (
+                          <button
+                            key={ed}
+                            type="button"
+                            disabled={busy || running_status.running}
+                            onClick={async () => {
+                              if (selected) return;
+                              try {
+                                setBusy(true);
+                                await api.switchLarpEdition(ed);
+                                await onEditionChanged();
+                                onToast(
+                                  'success',
+                                  ed === 'amd'
+                                    ? tr(
+                                        'Edição AMD ativada com FSR, Compiler Guard e Pipeline Hold pré-carregados.',
+                                        'AMD edition enabled with FSR, Compiler Guard and Pipeline Hold preloaded.',
+                                      )
+                                    : tr(
+                                        'Edição NVIDIA ativada com DLSS pré-carregado.',
+                                        'NVIDIA edition enabled with DLSS preloaded.',
+                                      ),
+                                );
+                              } catch (e) {
+                                onToast('error', formatError(e));
+                              } finally {
+                                setBusy(false);
+                              }
+                            }}
+                            className={`px-2 py-0.5 rounded-md transition-colors cursor-pointer disabled:opacity-40 ${
+                              selected
+                                ? ed === 'amd'
+                                  ? 'bg-rose-500/25 text-rose-200 border border-rose-500/40'
+                                  : 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/40'
+                                : 'text-[#A1A1AA] hover:text-white'
+                            }`}
+                          >
+                            {ed.toUpperCase()}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 </div>
               );
@@ -543,11 +615,39 @@ export function HomePage({
               </button>
             </div>
 
+            <div className="rounded-xl bg-[#09090F] border border-white/10 px-2.5 py-1 flex items-center gap-1.5 shrink-0">
+              <Zap className={`w-3 h-3 shrink-0 ${config.nexus_booster_enabled ? 'text-[#FBBF24]' : 'text-[#71717A]'}`} />
+              <span className="text-[11px] font-semibold text-[#F4F4F5]">Booster</span>
+              <div className="shrink-0 scale-90 origin-right">
+                <ToggleSwitch
+                  checked={config.nexus_booster_enabled}
+                  disabled={busy || running_status.running}
+                  onChange={async (v) => {
+                    try {
+                      setBusy(true);
+                      await api.setNexusBooster(v, config.doomsday_audio_fix);
+                      await onRefresh();
+                      onToast(
+                        'success',
+                        v
+                          ? tr('Nexus Turbo Booster ativado (NVIDIA/AMD + LARP/Doomsday)!', 'Nexus Turbo Booster enabled!')
+                          : tr('Nexus Turbo Booster desativado.', 'Nexus Turbo Booster disabled.'),
+                      );
+                    } catch (e) {
+                      onToast('error', formatError(e));
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                />
+              </div>
+            </div>
+
             <div
-              className="flex-1 min-w-[235px] rounded-xl bg-[#09090F] border border-white/10 p-1 flex items-center gap-1"
+              className="flex-1 min-w-[275px] rounded-xl bg-[#09090F] border border-white/10 p-1 flex items-center gap-1"
               title={tr(
-                'FPS 30+ e Qual.+FPS são presets exclusivos entre si (resolução e texturas diferentes).',
-                'FPS 30+ and Qual.+FPS are mutually exclusive presets (different resolution & texture targets).',
+                'FPS 30+, Qual.+FPS e 40+ FPS são presets exclusivos entre si. "40+ FPS" combina alívio máximo de GPU/RT/Async Compute com o Nexus Turbo Booster.',
+                'FPS 30+, Qual.+FPS and 40+ FPS are mutually exclusive presets. "40+ FPS" combines full GPU/RT/Async Compute relief with the Nexus Turbo Booster.',
               )}
             >
               {(
@@ -555,10 +655,13 @@ export function HomePage({
                   { id: 'off', label: tr('FPS Mod: Off', 'FPS Mod: Off'), activeClass: 'bg-white/10 text-white' },
                   { id: 'fps30', label: 'FPS 30+', activeClass: 'bg-[#34D399]/20 text-[#34D399] border border-[#34D399]/40' },
                   { id: 'quality', label: 'Qual.+FPS', activeClass: 'bg-[#38BDF8]/20 text-[#38BDF8] border border-[#38BDF8]/40' },
+                  { id: 'ultra40', label: '40+ FPS', activeClass: 'bg-amber-500/20 text-amber-300 border border-amber-400/45' },
                 ] as const
               ).map((mode) => {
                 const currentMode = config.mod_quality_fps_boost
-                  ? 'quality'
+                  ? config.mod_quality_fps_tier === 'ultra_40fps'
+                    ? 'ultra40'
+                    : 'quality'
                   : config.mod_fps_boost
                   ? 'fps30'
                   : 'off';
@@ -579,8 +682,18 @@ export function HomePage({
                         } else if (mode.id === 'fps30') {
                           await api.setFpsBoostMod(true);
                           onToast('success', tr('Mod FPS Boost 30+ aplicado (snapshot salvo).', 'FPS Boost 30+ applied (snapshot saved).'));
+                        } else if (mode.id === 'ultra40') {
+                          await api.setQualityFpsBoostMod(true, 'ultra_40fps');
+                          onToast(
+                            'success',
+                            tr(
+                              'Modo Ultra 40+ FPS + Nexus Turbo Booster aplicados!',
+                              'Ultra 40+ FPS Mode + Nexus Turbo Booster applied!',
+                            ),
+                          );
                         } else {
-                          await api.setQualityFpsBoostMod(true);
+                          const safeTier = config.mod_quality_fps_tier === 'ultra_40fps' ? 'quality' : config.mod_quality_fps_tier;
+                          await api.setQualityFpsBoostMod(true, safeTier);
                           onToast('success', tr('Mod Qualidade + Alto FPS aplicado mantendo sua resolução.', 'Quality + High FPS Mod applied keeping your resolution.'));
                         }
                         await onRefresh();
@@ -949,41 +1062,63 @@ export function HomePage({
             </button>
           </div>
           <div className="grid grid-cols-2 gap-1.5">
-            {profiles.slice(0, 6).map((p) => {
-              const isSelected = p.id === config.active_profile_id;
-              const isSynced = isSelected && eff.profile_in_sync;
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  disabled={busy || running_status.running}
-                  onClick={async () => {
-                    try {
-                      setBusy(true);
-                      await api.activateProfile(p.id);
-                      await onRefresh();
-                      onToast('success', `Perfil "${p.name}" ativado.`);
-                    } catch (e) {
-                      onToast('error', formatError(e));
-                    } finally {
-                      setBusy(false);
-                    }
-                  }}
-                  className={`text-left px-2.5 py-2 rounded-xl border text-xs transition-all ${
-                    isSynced
-                      ? 'bg-[#8B5CF6]/20 border-[#8B5CF6] text-white'
-                      : isSelected
-                      ? 'bg-[#FBBF24]/10 border-[#FBBF24]/45 text-white'
-                      : 'bg-[#09090F] border-white/10 text-[#A1A1AA] hover:text-white'
-                  }`}
-                >
-                  <div className="font-semibold truncate">{p.name}</div>
-                  <div className="text-[10px] opacity-80">
-                    {p.console === 'series-s' ? 'Series S' : 'Series X'} · {p.frame_rate} FPS
-                  </div>
-                </button>
+            {(() => {
+              const currentConsole = eff.console.value === 'series-x' ? 'series-x' : 'series-s';
+              const filtered = profiles.filter(
+                (p) => p.console === currentConsole || p.id === 'personalizado',
               );
-            })}
+              const labelEnMap: Record<string, string> = {
+                'series-s-padrao': 'Series S Default',
+                'desempenho-maximo': 'Max Performance',
+                equilibrado: 'Balanced',
+                'qualidade-series-s': 'Graphics Quality (Series S)',
+                estabilidade: 'Stability',
+                'series-x-padrao': 'Series X Default',
+                'qualidade-grafica': 'Graphics Quality (Series X)',
+                'series-x-desempenho': 'Max Performance (Series X)',
+                'series-x-estabilidade': 'Stability (Series X)',
+                personalizado: 'Custom',
+              };
+              return filtered.slice(0, 6).map((p) => {
+                const isSelected = p.id === config.active_profile_id;
+                const isSynced = isSelected && eff.profile_in_sync;
+                const displayName = lang === 'en-US' ? labelEnMap[p.id] ?? p.name : p.name;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    disabled={busy || running_status.running}
+                    onClick={async () => {
+                      try {
+                        setBusy(true);
+                        await api.activateProfile(p.id);
+                        await onRefresh();
+                        onToast(
+                          'success',
+                          tr(`Perfil "${displayName}" ativado.`, `Profile "${displayName}" activated.`),
+                        );
+                      } catch (e) {
+                        onToast('error', formatError(e));
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                    className={`text-left px-2.5 py-2 rounded-xl border text-xs transition-all ${
+                      isSynced
+                        ? 'bg-[#8B5CF6]/20 border-[#8B5CF6] text-white'
+                        : isSelected
+                        ? 'bg-[#FBBF24]/10 border-[#FBBF24]/45 text-white'
+                        : 'bg-[#09090F] border-white/10 text-[#A1A1AA] hover:text-white'
+                    }`}
+                  >
+                    <div className="font-semibold truncate">{displayName}</div>
+                    <div className="text-[10px] opacity-80">
+                      {p.console === 'series-s' ? 'Series S' : 'Series X'} · {p.frame_rate} FPS
+                    </div>
+                  </button>
+                );
+              });
+            })()}
           </div>
         </div>
       </section>
@@ -1115,37 +1250,72 @@ export function HomePage({
       {/* Modal aviso controle desconectado */}
       <Modal
         open={noControllerModalOpen}
-        onClose={() => setNoControllerModalOpen(false)}
-        title="Nenhum controle XInput detectado neste momento"
+        onClose={() => {
+          setNoControllerModalOpen(false);
+          setControllerRecheckMsg(null);
+        }}
+        title={tr('Nenhum controle XInput detectado neste momento', 'No active controller detected right now')}
         footer={
           <>
             <button
               type="button"
-              onClick={() => setNoControllerModalOpen(false)}
+              onClick={() => {
+                setNoControllerModalOpen(false);
+                setControllerRecheckMsg(null);
+              }}
               className="px-4 py-2 rounded-xl text-sm text-[#A1A1AA] hover:text-white"
             >
-              Cancelar
+              {tr('Cancelar', 'Cancel')}
             </button>
             <button
               type="button"
-              onClick={onRefresh}
-              className="px-4 py-2 rounded-xl text-sm bg-[#191927] border border-white/15 text-white flex items-center gap-1.5"
+              disabled={checkingController}
+              onClick={async () => {
+                try {
+                  setCheckingController(true);
+                  const rep = await api.getControllersStatus();
+                  await onRefresh();
+                  if (rep.any_connected) {
+                    setNoControllerModalOpen(false);
+                    setControllerRecheckMsg(null);
+                    const name = rep.controllers[0]?.display_name ?? 'Controller';
+                    onToast(
+                      'success',
+                      tr(`Controle detectado: ${name}!`, `Controller detected: ${name}!`),
+                    );
+                  } else {
+                    const nowStr = new Date().toLocaleTimeString(lang === 'en-US' ? 'en-US' : 'pt-BR');
+                    setControllerRecheckMsg(
+                      tr(
+                        `Verificado às ${nowStr} — nenhum controle ativo. Pressione qualquer botão no controle para acordá-lo.`,
+                        `Checked at ${nowStr} — no active controller. Press any button on your controller to wake it up.`,
+                      ),
+                    );
+                  }
+                } catch (e) {
+                  onToast('error', formatError(e));
+                } finally {
+                  setCheckingController(false);
+                }
+              }}
+              className="px-4 py-2 rounded-xl text-sm bg-[#191927] border border-white/15 hover:border-[#8B5CF6] text-white flex items-center gap-1.5 disabled:opacity-50"
             >
-              <RefreshCw className="w-4 h-4" /> Verificar novamente
+              <RefreshCw className={`w-4 h-4 ${checkingController ? 'animate-spin' : ''}`} />
+              {checkingController ? tr('Verificando...', 'Checking...') : tr('Verificar novamente', 'Check again')}
             </button>
             <button
               type="button"
               onClick={executeLaunchNow}
               className="px-4 py-2 rounded-xl text-sm bg-white/10 hover:bg-white/15 text-white"
             >
-              Continuar sem controle
+              {tr('Continuar sem controle', 'Continue without controller')}
             </button>
             <button
               type="button"
               onClick={handleForceXboxAndLaunch}
               className="nexus-play-glow px-5 py-2 rounded-xl text-sm font-semibold text-white"
             >
-              Forçar ícones Xbox e Jogar
+              {tr('Forçar ícones Xbox e Jogar', 'Force Xbox Icons & Play')}
             </button>
           </>
         }
@@ -1154,9 +1324,17 @@ export function HomePage({
           <div className="flex items-start gap-3 rounded-xl bg-[#FBBF24]/10 border border-[#FBBF24]/30 p-3.5 text-sm text-[#FDE68A]">
             <AlertTriangle className="w-5 h-5 text-[#FBBF24] shrink-0 mt-0.5" />
             <div>
-              Com <code>LARP_PROMPTS=auto</code>, se você ligar o controle só depois que o jogo abrir, o controle funcionará, mas os ícones na tela podem ficar presos em teclas de teclado.
+              {tr(
+                'Com LARP_PROMPTS=auto, se você ligar o controle só depois que o jogo abrir, o controle funcionará, mas os ícones na tela podem ficar presos em teclas de teclado.',
+                'With LARP_PROMPTS=auto, if you turn on your controller after launching the game, inputs work but on-screen prompts may stay stuck on keyboard keys.',
+              )}
             </div>
           </div>
+          {controllerRecheckMsg && (
+            <div className="rounded-xl bg-[#09090F] border border-white/10 px-3 py-2 text-xs text-[#D4D4D8]">
+              {controllerRecheckMsg}
+            </div>
+          )}
         </div>
       </Modal>
     </div>
