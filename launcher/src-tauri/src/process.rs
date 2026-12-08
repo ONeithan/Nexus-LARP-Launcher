@@ -35,17 +35,26 @@ static LOGGED_GAME_ICON_WINDOWS: OnceLock<Mutex<HashSet<(isize, u32)>>> = OnceLo
 
 #[cfg(windows)]
 fn ensure_game_icon_file() -> std::path::PathBuf {
-    let ico_path = game_icon_file_path();
-    if let Some(parent) = ico_path.parent() {
+    let primary = game_icon_file_path();
+    if let Some(parent) = primary.parent() {
         let _ = fs::create_dir_all(parent);
     }
-    let needs_write = fs::metadata(&ico_path)
+    let needs_write = fs::metadata(&primary)
         .map(|m| m.len() != GAME_ICON_ICO.len() as u64)
         .unwrap_or(true);
     if needs_write {
-        let _ = crate::atomic::atomic_write(&ico_path, GAME_ICON_ICO);
+        let _ = crate::atomic::atomic_write(&primary, GAME_ICON_ICO);
     }
-    ico_path
+    if fs::metadata(&primary)
+        .map(|m| m.len() == GAME_ICON_ICO.len() as u64)
+        .unwrap_or(false)
+    {
+        return primary;
+    }
+
+    let fallback = std::env::temp_dir().join("nexus-larp-game-icon.ico");
+    let _ = crate::atomic::atomic_write(&fallback, GAME_ICON_ICO);
+    fallback
 }
 
 #[cfg(windows)]
@@ -355,12 +364,55 @@ impl Default for ProcessManager {
     }
 }
 
+pub fn is_larp_game_process(proc_name: &str, cmd_args: &[String]) -> bool {
+    let lower = proc_name.trim().to_ascii_lowercase();
+    if lower == "game_scarlett_master.exe" {
+        return true;
+    }
+    if lower != "larp.exe" && lower != "larp-amd.exe" {
+        return false;
+    }
+
+    // Ignore short-lived CLI helper invocations such as `larp.exe config` or `larp.exe nv-profile`.
+    let args: Vec<String> = cmd_args
+        .iter()
+        .skip(1)
+        .map(|a| a.trim().to_ascii_lowercase())
+        .filter(|a| !a.is_empty() && !a.contains('\\') && !a.contains('/'))
+        .collect();
+
+    const HELPER_SUBCOMMANDS: &[&str] = &[
+        "config",
+        "nv-profile",
+        "zip-logs",
+        "inspect",
+        "census",
+        "version",
+        "--version",
+        "-v",
+        "help",
+        "--help",
+        "-h",
+    ];
+
+    if args.iter().any(|a| HELPER_SUBCOMMANDS.contains(&a.as_str())) {
+        return false;
+    }
+
+    true
+}
+
 pub fn is_external_larp_running() -> Option<u32> {
     let mut sys = System::new();
     sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
     for (pid, proc_) in sys.processes() {
-        let name = proc_.name().to_string_lossy().to_lowercase();
-        if name == "larp.exe" || name == "game_scarlett_master.exe" {
+        let name = proc_.name().to_string_lossy().to_string();
+        let cmd_args: Vec<String> = proc_
+            .cmd()
+            .iter()
+            .map(|a| a.to_string_lossy().to_string())
+            .collect();
+        if is_larp_game_process(&name, &cmd_args) {
             return Some(pid.as_u32());
         }
     }
@@ -709,5 +761,34 @@ mod tests {
         assert_eq!(&GAME_ICON_ICO[0..4], &[0x00, 0x00, 0x01, 0x00]);
         let pair = load_or_get_game_hicons();
         assert!(pair.is_some());
+    }
+
+    #[test]
+    fn is_larp_game_process_ignores_cli_helpers() {
+        assert!(!is_larp_game_process(
+            "larp.exe",
+            &["E:\\Nexus-LARP\\larp\\bin\\larp.exe".into(), "config".into()]
+        ));
+        assert!(!is_larp_game_process(
+            "larp.exe",
+            &[
+                "larp.exe".into(),
+                "nv-profile".into(),
+                "--json".into()
+            ]
+        ));
+        assert!(!is_larp_game_process(
+            "larp-amd.exe",
+            &["larp-amd.exe".into(), "--version".into()]
+        ));
+        assert!(is_larp_game_process(
+            "larp.exe",
+            &[
+                "E:\\Nexus-LARP\\larp\\bin\\larp.exe".into(),
+                "E:\\GTA6".into()
+            ]
+        ));
+        assert!(is_larp_game_process("larp.exe", &[]));
+        assert!(is_larp_game_process("Game_Scarlett_Master.exe", &[]));
     }
 }

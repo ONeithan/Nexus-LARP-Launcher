@@ -101,6 +101,11 @@ pub fn detect_gpu_vram_mb() -> u64 {
     detect_gpu_dxgi().map(|g| g.vram_mb).unwrap_or(0)
 }
 
+/// Retorna rapidamente o fabricante da GPU principal ("NVIDIA", "AMD", "Intel") via DXGI sem PowerShell.
+pub fn detect_gpu_vendor_fast() -> String {
+    detect_gpu_dxgi().map(|g| g.vendor).unwrap_or_default()
+}
+
 #[cfg(windows)]
 fn detect_gpu_driver_version() -> Option<String> {
     let mut cmd = Command::new("powershell");

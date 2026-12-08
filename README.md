@@ -39,14 +39,15 @@ Você **não precisa compilar nada nem instalar Python/Rust/Node**. Siga os 3 pa
 - **Interface Bilíngue (`PT` / `EN`):** Troque instantaneamente entre Português e Inglês pelo botão no topo ou em **Configurações**.
 - **Auto-Atualização do Próprio Launcher (`ONeithan/Nexus-LARP-Launcher`):** Verifica automaticamente novas versões no GitHub, baixa com verificação SHA-256 e reinicia o `Nexus-LARP-Launcher.exe` sem precisar baixar manualmente do navegador.
 - **Dualidade Inteligente de Shaders & Pipelines:** Compartilha/unifica por hardlink NTFS (`0` espaço extra) shaders e blobs compatíveis entre versões do LARP, evitando recompilações desnecessárias ao atualizar ou testar pré-releases.
-- **Discord Rich Presence Integrado:** Exibe `Jogando Grand Theft Auto VI` via Nexus LARP Launcher no Discord, com botão liga/desliga direto na **Tela Inicial**.
+- **Alternância `NVIDIA | AMD` (`iceboerg00/larp-amd`) com 1 Clique:** Troque direto pela **Tela Inicial**, **Assistente Inicial** ou **Atualizações** entre o canal oficial **NVIDIA (`gamingwithhomie/larp`)** e o fork otimizado para **AMD Radeon (`iceboerg00/larp-amd`)**, já deixando `settings.ini` (`FSR`/`XeSS`), `LARP_COMPILER_GUARD=1`, `LARP_PIPELINE_HOLD=drawn` e `LARP_ANTILAG2` pré-configurados.
+- **Discord Rich Presence Automático:** Exibe `Jogando Grand Theft Auto VI` no Discord **sem precisar criar App ID manualmente** (usa o ID oficial integrado, mantendo campo opcional para arte customizada) e com botão liga/desliga direto na **Tela Inicial**.
 - **Padrão Xbox Series S & Escudo VRAM Anti-2 FPS / Anti-Flicker:** Assume `series-s` por padrão e, em GPUs de `<= 8,5 GB` de VRAM, ativa proteção equilibrada (`--card-budget 6144`, `--stream-budget 2560`, `LARP_KEPT_MIPS_MB=0` e redução segura de textura com Frame Generation) para evitar tanto travamentos por estouro de VRAM quanto carregamento/desaparecimento ("pisca-pisca") de texturas no chão.
 - **Mods Reais Integrados (`Mods & Boost`):**
   - **Mod Qualidade + Alto FPS (Todas as Resoluções):** Preserva 720p/1080p/1440p/4K/ultrawide com DLSS otimizado por resolução, **Frame Generation `2×` a `6×`**, `Qualidade + Fluidez` / `Alto FPS Real` e snapshot automático reversível.
   - **Mod FPS Boost 30+ (720p):** Preset focado em máxima folga de GPU/CPU com snapshot reversível.
   - **Mod Turbo Shaders & Suporte `v1.2.6+`:** Boot rápido (`LARP_KEEP_GRAPHICS_PIPELINES=0` por padrão para pular blobs já em cache), `LARP_KEEP_DRAWN_PIPELINES=1`, `LARP_KEEP_WORLD_LOAD=1`, `LARP_PRELOAD_THREADS=max`, `LARP_TRAINER=1` e `LARP_HDR=1` opcional.
 - **Controles Sem Falso-Desconectado (Win32 RawInput + XInput) & Modo TV (`F11`):** Detecta instantaneamente controles ativos e em standby/HID (8BitDo Ultimate, Xbox Series, DualSense, DualShock 4) + teste de vibração ao vivo.
-- **Atualizador Completo (NVIDIA, AMD e Linux):** Filtro com suporte aos pacotes AMD/Linux, verificação SHA-256 e rollback automático ao trocar de versão.
+- **Atualizador Completo (NVIDIA, `larp-amd` e Linux):** Suporte nativo ao repositório **`iceboerg00/larp-amd`** com extração inteligente, detecção automática de versão via `CHANGELOG.md`, verificação SHA-256 e rollback automático ao trocar de versão.
 
 ---
 
@@ -123,11 +124,12 @@ cargo test
 
 - **Bilingual UI (`PT` / `EN`):** Instant switch in the title bar or Settings.
 - **Self-Auto-Update & Cross-Version Shader Duality:** Checks `ONeithan/Nexus-LARP-Launcher` releases and updates `Nexus-LARP-Launcher.exe` in place (SHA-256 verified), while NTFS-hardlinking compatible shader/pipeline caches across LARP versions so upgrades do not force full shader rebuilds.
-- **Discord Rich Presence & Home Quick Toggle:** Broadcasts `Grand Theft Auto VI` status via native Discord IPC named pipes with a 1-click toggle directly on the Home screen.
+- **1-Click `NVIDIA | AMD` (`iceboerg00/larp-amd`) Switcher:** Switch directly on the **Home** screen, **First-Run Wizard**, or **Updates** between **NVIDIA (`gamingwithhomie/larp`)** and **AMD Radeon (`iceboerg00/larp-amd`)**, pre-loading `FSR`/`XeSS` in `settings.ini`, `LARP_COMPILER_GUARD=1`, `LARP_PIPELINE_HOLD=drawn`, and optional `LARP_ANTILAG2`.
+- **Out-of-the-Box Discord Rich Presence:** Automatically broadcasts `Grand Theft Auto VI` via native Discord IPC named pipes **with zero manual App ID setup**, plus a 1-click Home toggle.
 - **Xbox Series S Default & 8 GB VRAM Anti-2FPS / Anti-Flicker Shield:** Automatically configures `series-s`, `--card-budget 6144`, `--stream-budget 2560`, and `LARP_KEPT_MIPS_MB=0` on `<= 8.5 GB` GPUs to prevent Windows WDDM eviction lockups without starving texture streaming.
 - **Real Toggleable Mods & Instant RawInput Controller Detection:** Quality + High FPS (`2×`–`6×` FG + resolution-aware DLSS), FPS Boost 30+, Fast Shader Cache + `LARP_TRAINER`/`LARP_HDR`, and Win32 RawInput + XInput controller detection preventing false standby disconnect warnings.
 - **Live Background Backups & Save Manager:** Real `ASAV` inspection, autosave-vs-manual conflict resolution, and non-blocking background snapshots even while playing.
-- **Controllers, Updates & Real Telemetry:** Live XInput testing (8BitDo Ultimate, Xbox Series, DualSense, DualShock 4), TV Mode (`F11`), NVIDIA Shader Heap management, AMD/Linux release filter, and real `play.log.err` frame/VRAM telemetry charts.
+- **Controllers, Updates & Real Telemetry:** Live XInput testing (8BitDo Ultimate, Xbox Series, DualSense, DualShock 4), TV Mode (`F11`), NVIDIA Shader Heap management, `iceboerg00/larp-amd` + AMD/Linux release switcher, and real `play.log.err` frame/VRAM telemetry charts.
 
 <details>
 <summary><strong>For Developers: Building from Source</strong></summary>

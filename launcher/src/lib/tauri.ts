@@ -133,11 +133,17 @@ export const api = {
   setNvShaderHeap: (mb: number | null) =>
     invoke<NvidiaShaderHeapStatus>('set_nv_shader_heap_cmd', { mb }),
 
-  fetchReleases: () => invoke<ReleaseInfo[]>('fetch_releases_cmd'),
+  fetchReleases: (edition?: 'nvidia' | 'amd') =>
+    invoke<ReleaseInfo[]>('fetch_releases_cmd', { edition: edition ?? null }),
+  switchLarpEdition: (edition: 'nvidia' | 'amd') =>
+    invoke<AppSnapshot>('switch_larp_edition_cmd', { edition }),
   downloadPrepareUpdate: (tagName: string, asset: ReleaseAssetInfo) =>
     invoke<PreparedUpdate>('download_prepare_update_cmd', { tagName, asset }),
-  applyPreparedUpdate: (extractedDir: string) =>
-    invoke<RollbackSnapshot>('apply_prepared_update_cmd', { extractedDir }),
+  applyPreparedUpdate: (extractedDir: string, tagName?: string) =>
+    invoke<RollbackSnapshot>('apply_prepared_update_cmd', {
+      extractedDir,
+      tagName: tagName ?? null,
+    }),
   listRollbacks: () => invoke<RollbackSnapshot[]>('list_rollbacks_cmd'),
   restoreRollback: (snapshotId: string) =>
     invoke<void>('restore_rollback_cmd', { snapshotId }),

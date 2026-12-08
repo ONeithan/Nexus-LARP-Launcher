@@ -77,10 +77,24 @@ pub struct LauncherConfig {
     pub larp_trainer_enabled: bool,
     #[serde(default)]
     pub larp_hdr_enabled: bool,
+    #[serde(default)]
+    pub larp_edition: String,
+    #[serde(default = "default_true")]
+    pub amd_compiler_guard: bool,
+    #[serde(default)]
+    pub amd_antilag2: bool,
+    #[serde(default = "default_true")]
+    pub amd_pipeline_hold_drawn: bool,
+    #[serde(default = "default_amd_fg_backend")]
+    pub amd_fg_backend: String,
 }
 
 fn default_true() -> bool {
     true
+}
+
+fn default_amd_fg_backend() -> String {
+    "xess".to_string()
 }
 
 impl Default for LauncherConfig {
@@ -132,6 +146,11 @@ impl Default for LauncherConfig {
             discord_app_id: String::new(),
             larp_trainer_enabled: true,
             larp_hdr_enabled: false,
+            larp_edition: String::new(),
+            amd_compiler_guard: true,
+            amd_antilag2: false,
+            amd_pipeline_hold_drawn: true,
+            amd_fg_backend: "xess".to_string(),
         }
     }
 }
@@ -257,6 +276,38 @@ fn migrate_legacy_app_data_if_needed() {
     );
 }
 
+pub fn effective_larp_edition(cfg: &LauncherConfig, host_gpu_vendor: &str) -> &'static str {
+    let ed = cfg.larp_edition.trim();
+    if ed.eq_ignore_ascii_case("amd") {
+        "amd"
+    } else if ed.eq_ignore_ascii_case("nvidia") {
+        "nvidia"
+    } else if host_gpu_vendor.eq_ignore_ascii_case("AMD") {
+        "amd"
+    } else {
+        "nvidia"
+    }
+}
+
+pub fn recover_game_dir_from_larp_dir(cfg: &mut LauncherConfig) -> bool {
+    if !cfg.game_dir.trim().is_empty() {
+        return false;
+    }
+    let larp_dir = cfg.larp_dir.trim();
+    if larp_dir.is_empty() {
+        return false;
+    }
+    let game_dir_txt = std::path::Path::new(larp_dir).join("game-dir.txt");
+    if let Ok(raw) = fs::read_to_string(&game_dir_txt) {
+        let candidate = raw.lines().next().unwrap_or("").trim().to_string();
+        if !candidate.is_empty() && std::path::Path::new(&candidate).is_dir() {
+            cfg.game_dir = candidate;
+            return true;
+        }
+    }
+    false
+}
+
 pub fn load_config() -> LauncherConfig {
     let portable_override = std::env::var_os("NEXUS_LAUNCHER_DATA_DIR")
         .map(|v| !v.to_string_lossy().trim().is_empty())
@@ -268,8 +319,15 @@ pub fn load_config() -> LauncherConfig {
     let path = config_file_path();
     if let Ok(raw) = fs::read_to_string(&path) {
         if let Ok(mut cfg) = serde_json::from_str::<LauncherConfig>(&raw) {
+            let mut dirty = false;
             if cfg.active_profile_id.ends_with("-sala") {
                 cfg.active_profile_id = "series-s-padrao".to_string();
+                dirty = true;
+            }
+            if recover_game_dir_from_larp_dir(&mut cfg) {
+                dirty = true;
+            }
+            if dirty {
                 let _ = save_config(&cfg);
             }
             return cfg;
@@ -282,6 +340,7 @@ pub fn load_config() -> LauncherConfig {
         cfg.persistent_cache_dir = Some(root.join("cache").to_string_lossy().to_string());
         cfg.backups_dir = Some(root.join("backups").to_string_lossy().to_string());
     }
+    recover_game_dir_from_larp_dir(&mut cfg);
     let _ = save_config(&cfg);
     cfg
 }
@@ -371,6 +430,18 @@ mod tests {
             Some(root.join("data").to_string_lossy().as_ref())
         );
         assert!(root.join("launcher").join("config.json").is_file());
+
+        // Verify game_dir recovery from <larp_dir>\game-dir.txt when game_dir is empty.
+        let fake_game = tmp.join("GTA6Game");
+        fs::create_dir_all(root.join("larp")).unwrap();
+        fs::create_dir_all(&fake_game).unwrap();
+        fs::write(
+            root.join("larp").join("game-dir.txt"),
+            format!("{}\r\n", fake_game.to_string_lossy()),
+        )
+        .unwrap();
+        let recovered = load_config();
+        assert_eq!(recovered.game_dir, fake_game.to_string_lossy());
 
         match prev_root {
             Some(v) => std::env::set_var("NEXUS_LARP_ROOT", v),

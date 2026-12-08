@@ -31,7 +31,7 @@ interface UpdatesPageProps {
   launcherUpdateApplying: boolean;
   onCheckLauncherUpdate: () => Promise<void>;
   onApplyLauncherUpdate: () => Promise<void>;
-  onCheckUpdates: () => Promise<void>;
+  onCheckUpdates: (edition?: 'nvidia' | 'amd') => Promise<void>;
   onRefresh: () => Promise<void>;
   onToast: (kind: 'success' | 'error' | 'info', text: string) => void;
   onAskModal: (opts: { title: string; body: string; onConfirm?: () => Promise<void> }) => void;
@@ -60,6 +60,14 @@ export function UpdatesPage({
 
   const installedVer = snapshot.larp_validation.build_info?.version ?? '';
   const { releases, latestStable, checking } = updateState;
+  const activeEdition: 'nvidia' | 'amd' =
+    snapshot.config.larp_edition === 'amd'
+      ? 'amd'
+      : snapshot.config.larp_edition === 'nvidia'
+      ? 'nvidia'
+      : snapshot.hardware.gpu.vendor === 'AMD'
+      ? 'amd'
+      : 'nvidia';
 
   async function refreshRollbacks() {
     try {
@@ -85,7 +93,7 @@ export function UpdatesPage({
     return releases
       .filter((r) => {
         if (!r.prerelease) return true;
-        if (showPrereleases) return true;
+        if (showPrereleases || activeEdition === 'amd') return true;
         // Pacotes AMD e Linux oficiais são publicados como pre-release no GitHub:
         // exibimos automaticamente quando o filtro "Mostrar AMD/Linux" está ativo ou na GPU AMD do usuário.
         if (
@@ -100,7 +108,7 @@ export function UpdatesPage({
         return false;
       })
       .sort((a, b) => compareSemver(b.tag_name, a.tag_name));
-  }, [releases, showPrereleases, showIncompatible, snapshot.hardware.gpu.vendor]);
+  }, [releases, showPrereleases, showIncompatible, snapshot.hardware.gpu.vendor, activeEdition]);
 
   const newerOrInstalledReleases = useMemo(() => {
     if (!installedVer) return visibleReleases;
@@ -180,7 +188,7 @@ export function UpdatesPage({
             percent: 10,
             message: tr('Preparando atualização em segundo plano...', 'Preparing update in background...'),
           });
-          const snap = await api.applyPreparedUpdate(targetPrepared.extracted_dir);
+          const snap = await api.applyPreparedUpdate(targetPrepared.extracted_dir, targetPrepared.tag_name);
           setPrepared(null);
           setProgress(null);
           await onRefresh();
@@ -298,7 +306,7 @@ export function UpdatesPage({
         <div className="space-y-0.5 text-xs">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-bold text-sm text-white">Nexus LARP Launcher</span>
-            <StatusBadge tone="purple">v{launcherUpdate?.current_version ?? '1.0.1'}</StatusBadge>
+            <StatusBadge tone="purple">v{launcherUpdate?.current_version ?? '1.0.2'}</StatusBadge>
             <StatusBadge tone={launcherUpdate?.update_available ? 'warning' : 'success'}>
               {launcherUpdate?.update_available
                 ? tr(`Nova versão ${launcherUpdate.latest_version}`, `New version ${launcherUpdate.latest_version}`)
@@ -371,6 +379,43 @@ export function UpdatesPage({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center rounded-xl bg-[#191927] border border-white/10 p-0.5 text-xs font-semibold">
+            {([
+              { id: 'nvidia' as const, label: 'NVIDIA (homie/larp)' },
+              { id: 'amd' as const, label: 'AMD (iceboerg00/larp-amd)' },
+            ]).map((opt) => {
+              const selected = activeEdition === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  disabled={checking || busyAction}
+                  onClick={async () => {
+                    if (selected) return;
+                    try {
+                      setBusyAction(true);
+                      await api.switchLarpEdition(opt.id);
+                      await onRefresh();
+                      await onCheckUpdates(opt.id);
+                    } catch (e) {
+                      onToast('error', formatError(e));
+                    } finally {
+                      setBusyAction(false);
+                    }
+                  }}
+                  className={`px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer disabled:opacity-40 ${
+                    selected
+                      ? opt.id === 'amd'
+                        ? 'bg-rose-500/25 text-rose-200 border border-rose-500/40'
+                        : 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/40'
+                      : 'text-[#A1A1AA] hover:text-white'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
           <button
             type="button"
             onClick={() => setShowPrereleases((v) => !v)}
@@ -404,6 +449,12 @@ export function UpdatesPage({
           </button>
         </div>
       </div>
+
+      {updateState.error && (
+        <div className="rounded-xl border border-[#FBBF24]/40 bg-[#FBBF24]/10 px-4 py-2.5 text-xs text-[#FDE68A]">
+          {updateState.error}
+        </div>
+      )}
 
       {progress && (
         <div className="nexus-surface rounded-2xl p-4 space-y-2 border border-[#8B5CF6]/40">

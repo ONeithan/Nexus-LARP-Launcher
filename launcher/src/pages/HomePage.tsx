@@ -58,6 +58,7 @@ interface HomePageProps {
   updateState: UpdateMonitorState;
   onCheckUpdates: () => Promise<void>;
   onApplyLauncherUpdate: () => Promise<void>;
+  onEditionChanged: () => Promise<void>;
   onRefresh: () => Promise<void>;
   onNavigate: (r: NavRoute) => void;
   onToast: (kind: 'success' | 'error' | 'info', text: string) => void;
@@ -75,6 +76,7 @@ export function HomePage({
   updateState,
   onCheckUpdates,
   onApplyLauncherUpdate,
+  onEditionChanged,
   onRefresh,
   onNavigate,
   onToast,
@@ -243,17 +245,88 @@ export function HomePage({
         {/* Painel de Ação ao lado da imagem */}
         <div className="flex-1 min-w-0 nexus-panel rounded-2xl p-4 flex flex-col justify-between gap-2.5">
           <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <StatusBadge tone="purple">
-                LARP {larp_validation.build_info?.version ?? '—'}
-              </StatusBadge>
-              <StatusBadge tone="info">ID {game_validation.title_id}</StatusBadge>
-              <StatusBadge tone={eff.profile_in_sync ? 'success' : 'warning'}>
-                {eff.profile_in_sync
-                  ? activeProfile?.name ?? tr('Sincronizado', 'Synced')
-                  : tr('Personalizado', 'Custom')}
-              </StatusBadge>
-            </div>
+            {(() => {
+              const activeEdition: 'nvidia' | 'amd' =
+                config.larp_edition === 'amd'
+                  ? 'amd'
+                  : config.larp_edition === 'nvidia'
+                  ? 'nvidia'
+                  : hardware.gpu.vendor === 'AMD'
+                  ? 'amd'
+                  : 'nvidia';
+              return (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <StatusBadge tone="purple">
+                      LARP {larp_validation.build_info?.version ?? '—'}
+                    </StatusBadge>
+                    <StatusBadge tone="info">ID {game_validation.title_id}</StatusBadge>
+                    <StatusBadge tone={eff.profile_in_sync ? 'success' : 'warning'}>
+                      {eff.profile_in_sync
+                        ? activeProfile?.name ?? tr('Sincronizado', 'Synced')
+                        : tr('Personalizado', 'Custom')}
+                    </StatusBadge>
+                    {activeEdition === 'amd' && (
+                      <StatusBadge tone="warning">
+                        AMD · {config.amd_compiler_guard ? 'Compiler Guard' : 'FSR'}
+                      </StatusBadge>
+                    )}
+                  </div>
+
+                  <div
+                    className="inline-flex items-center rounded-lg bg-[#09090F] border border-white/10 p-0.5 text-[11px] font-semibold"
+                    title={tr(
+                      'Alterna entre builds oficiais NVIDIA (gamingwithhomie/larp) e AMD Radeon (iceboerg00/larp-amd), pré-carregando flags e settings.ini.',
+                      'Switch between NVIDIA (gamingwithhomie/larp) and AMD Radeon (iceboerg00/larp-amd) builds & presets.',
+                    )}
+                  >
+                    {(['nvidia', 'amd'] as const).map((ed) => {
+                      const selected = activeEdition === ed;
+                      return (
+                        <button
+                          key={ed}
+                          type="button"
+                          disabled={busy || running_status.running}
+                          onClick={async () => {
+                            if (selected) return;
+                            try {
+                              setBusy(true);
+                              await api.switchLarpEdition(ed);
+                              await onEditionChanged();
+                              onToast(
+                                'success',
+                                ed === 'amd'
+                                  ? tr(
+                                      'Edição AMD (iceboerg00/larp-amd) ativada com FSR, Compiler Guard e Pipeline Hold pré-carregados.',
+                                      'AMD edition (iceboerg00/larp-amd) enabled with FSR, Compiler Guard and Pipeline Hold preloaded.',
+                                    )
+                                  : tr(
+                                      'Edição NVIDIA (gamingwithhomie/larp) ativada com DLSS pré-carregado.',
+                                      'NVIDIA edition (gamingwithhomie/larp) enabled with DLSS preloaded.',
+                                    ),
+                              );
+                            } catch (e) {
+                              onToast('error', formatError(e));
+                            } finally {
+                              setBusy(false);
+                            }
+                          }}
+                          className={`px-2 py-0.5 rounded-md transition-colors cursor-pointer disabled:opacity-40 ${
+                            selected
+                              ? ed === 'amd'
+                                ? 'bg-rose-500/25 text-rose-200 border border-rose-500/40'
+                                : 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/40'
+                              : 'text-[#A1A1AA] hover:text-white'
+                          }`}
+                        >
+                          {ed.toUpperCase()}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
 
             <div className="flex items-center justify-between gap-2">
               <h1 className="text-2xl font-extrabold tracking-tight text-white">
@@ -355,8 +428,41 @@ export function HomePage({
             </button>
           </div>
 
+          {(!larp_validation.valid || !game_validation.valid) && (
+            <div className="rounded-xl border border-[#FBBF24]/40 bg-[#FBBF24]/10 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-start gap-2 text-[#FDE68A] min-w-0 flex-1">
+                <AlertTriangle className="w-4 h-4 text-[#FBBF24] shrink-0 mt-0.5" />
+                <span>
+                  {!larp_validation.valid && !game_validation.valid
+                    ? tr(
+                        'Configure a instalação do LARP (Atualizações) e a pasta do jogo GTA VI (Configurações) para liberar o botão JOGAR.',
+                        'Configure both the LARP installation (Updates) and GTA VI game folder (Settings) to enable PLAY.',
+                      )
+                    : !larp_validation.valid
+                    ? tr(
+                        'LARP não encontrado ou incompleto na pasta configurada. Baixe ou selecione a pasta em Atualizações.',
+                        'LARP installation is missing or incomplete. Download or select it in Updates.',
+                      )
+                    : tr(
+                        'Pasta do jogo GTA VI não configurada ou inválida. Selecione a pasta em Configurações.',
+                        'GTA VI game folder is missing or invalid. Select the folder in Settings.',
+                      )}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate(!larp_validation.valid ? 'updates' : 'settings')}
+                className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[#FBBF24]/20 hover:bg-[#FBBF24]/30 border border-[#FBBF24]/40 text-[#FEF3C7] shrink-0"
+              >
+                {!larp_validation.valid
+                  ? tr('Ir para Atualizações', 'Open Updates')
+                  : tr('Selecionar Pasta do Jogo', 'Select Game Folder')}
+              </button>
+            </div>
+          )}
+
           {/* Switches Rápidos de Mods Nexus: Shaders (independente) + Seletor de Perfil FPS (Off | FPS 30+ | Qual.+FPS) */}
-          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 pt-0.5">
+          <div className="flex flex-wrap items-center gap-2 pt-0.5">
             <div className="rounded-xl bg-[#09090F] border border-white/10 px-2.5 py-1 flex items-center justify-between gap-1.5 shrink-0">
               <div className="text-[11px] font-semibold text-[#F4F4F5] flex items-center gap-1">
                 <Sparkles className="w-3 h-3 text-[#A78BFA] shrink-0" />
@@ -407,17 +513,15 @@ export function HomePage({
                       setBusy(true);
                       await api.setDiscordRpcEnabled(v);
                       await onRefresh();
-                      if (v && !config.discord_app_id.trim()) {
-                        setDiscordAppIdDraft('');
-                        setDiscordModalOpen(true);
-                      } else {
-                        onToast(
-                          'success',
-                          v
-                            ? tr('Discord Rich Presence ativado.', 'Discord Rich Presence enabled.')
-                            : tr('Discord Rich Presence desativado.', 'Discord Rich Presence disabled.'),
-                        );
-                      }
+                      onToast(
+                        'success',
+                        v
+                          ? tr(
+                              'Discord Rich Presence ativado (exibindo GTA VI automaticamente).',
+                              'Discord Rich Presence enabled (auto GTA VI status active).',
+                            )
+                          : tr('Discord Rich Presence desativado.', 'Discord Rich Presence disabled.'),
+                      );
                     } catch (e) {
                       onToast('error', formatError(e));
                     } finally {
@@ -440,7 +544,7 @@ export function HomePage({
             </div>
 
             <div
-              className="flex-1 min-w-0 rounded-xl bg-[#09090F] border border-white/10 p-1 flex items-center gap-1"
+              className="flex-1 min-w-[235px] rounded-xl bg-[#09090F] border border-white/10 p-1 flex items-center gap-1"
               title={tr(
                 'FPS 30+ e Qual.+FPS são presets exclusivos entre si (resolução e texturas diferentes).',
                 'FPS 30+ and Qual.+FPS are mutually exclusive presets (different resolution & texture targets).',
@@ -486,7 +590,7 @@ export function HomePage({
                         setBusy(false);
                       }
                     }}
-                    className={`flex-1 py-1 px-2 rounded-lg text-[11px] font-semibold transition-colors truncate disabled:opacity-40 cursor-pointer ${
+                    className={`flex-1 py-1 px-2 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap disabled:opacity-40 cursor-pointer ${
                       active ? mode.activeClass : 'text-[#A1A1AA] hover:text-white'
                     }`}
                   >
@@ -983,21 +1087,20 @@ export function HomePage({
         <div className="space-y-3 text-xs text-[#D4D4D8]">
           <p className="leading-relaxed">
             {tr(
-              'O Discord exige um Application ID para exibir o status "Jogando Grand Theft Auto VI" com arte personalizada. Crie gratuitamente em 30 segundos:',
-              'Discord requires an Application ID to display "Playing Grand Theft Auto VI" on your profile:',
+              'O Nexus já conecta automaticamente ao Discord como "Jogando Grand Theft Auto VI" usando o App ID integrado (1445160676522856458). Só preencha abaixo se quiser usar um App ID próprio com arte personalizada:',
+              'Nexus automatically connects to Discord as "Playing Grand Theft Auto VI" using the built-in App ID (1445160676522856458). Only enter a custom App ID below if you uploaded custom art assets:',
             )}
           </p>
           <ol className="list-decimal list-inside space-y-1 text-[#A1A1AA]">
-            <li>{tr('Acesse discord.com/developers/applications → New Application (nome: Grand Theft Auto VI).', 'Open discord.com/developers/applications → New Application (name: Grand Theft Auto VI).')}</li>
-            <li>{tr('Copie o Application ID em General Information e cole abaixo.', 'Copy the Application ID from General Information and paste below.')}</li>
-            <li>{tr('(Opcional) Em Rich Presence → Art Assets, envie uma capa chamada gta_vi.', '(Optional) Upload cover art named gta_vi under Rich Presence → Art Assets.')}</li>
+            <li>{tr('Deixe o campo em branco para usar o status oficial automático de GTA VI.', 'Leave blank to use automatic GTA VI Rich Presence.')}</li>
+            <li>{tr('(Opcional) Para ícones personalizados (gta_vi / nexus_logo), crie um App em discord.com/developers/applications.', '(Optional) For custom icons (gta_vi / nexus_logo), create an App at discord.com/developers/applications.')}</li>
           </ol>
           <label className="block space-y-1 pt-1">
-            <span className="font-semibold text-white">Discord Application ID</span>
+            <span className="font-semibold text-white">Discord Application ID ({tr('Opcional — vazio = padrão GTA VI', 'Optional — blank = GTA VI default')})</span>
             <input
               value={discordAppIdDraft}
               onChange={(e) => setDiscordAppIdDraft(e.target.value)}
-              placeholder="Ex.: 1234567890123456789"
+              placeholder={tr('Vazio = automático GTA VI (1445160676522856458)', 'Blank = automatic GTA VI (1445160676522856458)')}
               className="w-full bg-[#09090F] border border-white/15 rounded-xl px-3 py-2 text-xs text-white font-mono"
             />
           </label>

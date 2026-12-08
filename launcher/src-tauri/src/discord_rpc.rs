@@ -11,6 +11,10 @@ const OP_HANDSHAKE: u32 = 0;
 const OP_FRAME: u32 = 1;
 const OP_CLOSE: u32 = 2;
 
+/// Official Discord Detectable Application ID for Grand Theft Auto VI so Rich Presence
+/// works out of the box even when the user leaves `discord_app_id` blank.
+pub const DEFAULT_DISCORD_APP_ID: &str = "1445160676522856458";
+
 #[derive(Debug, Clone, Serialize)]
 pub struct DiscordRpcStatus {
     pub enabled: bool,
@@ -45,7 +49,7 @@ pub fn decode_ipc_frame_header(header: &[u8; 8]) -> (u32, u32) {
     (op, len)
 }
 
-pub fn build_set_activity_payload(
+pub fn build_set_activity_payload_for_app_id(
     pid: u32,
     nonce: &str,
     game_running: bool,
@@ -54,6 +58,7 @@ pub fn build_set_activity_payload(
     res_label: &str,
     fps_label: &str,
     start_epoch: Option<u64>,
+    include_assets: bool,
 ) -> String {
     let app_ver = env!("CARGO_PKG_VERSION");
     let ver_clean = if larp_version.trim().is_empty() || larp_version == "—" {
@@ -65,28 +70,36 @@ pub fn build_set_activity_payload(
     };
 
     let activity = if game_running {
-        serde_json::json!({
+        let mut obj = serde_json::json!({
             "details": format!("Grand Theft Auto VI · {console_label} ({res_label} · {fps_label})"),
             "state": format!("Jogando via Nexus LARP Launcher ({ver_clean})"),
             "timestamps": {
                 "start": start_epoch.unwrap_or_else(unix_now)
             },
-            "assets": {
+            "instance": false
+        });
+        if include_assets {
+            obj["assets"] = serde_json::json!({
                 "large_image": "gta_vi",
                 "large_text": "Grand Theft Auto VI (LARP)",
                 "small_image": "nexus_logo",
                 "small_text": format!("Nexus LARP Launcher v{app_ver}")
-            }
-        })
+            });
+        }
+        obj
     } else {
-        serde_json::json!({
+        let mut obj = serde_json::json!({
             "details": format!("Nexus LARP Launcher v{app_ver}"),
             "state": format!("No menu inicial · {ver_clean}"),
-            "assets": {
+            "instance": false
+        });
+        if include_assets {
+            obj["assets"] = serde_json::json!({
                 "large_image": "gta_vi",
                 "large_text": format!("Nexus LARP Launcher v{app_ver}")
-            }
-        })
+            });
+        }
+        obj
     };
 
     serde_json::json!({
@@ -98,6 +111,29 @@ pub fn build_set_activity_payload(
         "nonce": nonce
     })
     .to_string()
+}
+
+pub fn build_set_activity_payload(
+    pid: u32,
+    nonce: &str,
+    game_running: bool,
+    larp_version: &str,
+    console_label: &str,
+    res_label: &str,
+    fps_label: &str,
+    start_epoch: Option<u64>,
+) -> String {
+    build_set_activity_payload_for_app_id(
+        pid,
+        nonce,
+        game_running,
+        larp_version,
+        console_label,
+        res_label,
+        fps_label,
+        start_epoch,
+        true,
+    )
 }
 
 pub fn build_clear_activity_payload(pid: u32, nonce: &str) -> String {
@@ -163,7 +199,17 @@ fn send_and_drain(file: &mut File, opcode: u32, json: &str) -> Result<(), String
     let (_resp_op, resp_len) = decode_ipc_frame_header(&hdr);
     if resp_len > 0 && resp_len < 1_048_576 {
         let mut buf = vec![0u8; resp_len as usize];
-        let _ = file.read_exact(&mut buf);
+        file.read_exact(&mut buf).map_err(|e| e.to_string())?;
+        if let Ok(val) = serde_json::from_slice::<serde_json::Value>(&buf) {
+            if val.get("evt").and_then(|v| v.as_str()) == Some("ERROR") {
+                let msg = val
+                    .get("data")
+                    .and_then(|d| d.get("message"))
+                    .and_then(|m| m.as_str())
+                    .unwrap_or("Discord IPC rejeitou a atividade");
+                return Err(msg.to_string());
+            }
+        }
     }
     Ok(())
 }
@@ -192,7 +238,13 @@ impl DiscordRpcManager {
         res_label: &str,
         fps_label: &str,
     ) -> DiscordRpcStatus {
-        let app_id = cfg.discord_app_id.trim().to_string();
+        let custom_app_id = cfg.discord_app_id.trim().to_string();
+        let include_assets = !custom_app_id.is_empty();
+        let app_id = if custom_app_id.is_empty() {
+            DEFAULT_DISCORD_APP_ID.to_string()
+        } else {
+            custom_app_id
+        };
         let discord_running = is_discord_pipe_available();
 
         if !cfg.discord_rpc_enabled {
@@ -202,21 +254,8 @@ impl DiscordRpcManager {
                 enabled: false,
                 connected: false,
                 discord_running,
-                has_app_id: !app_id.is_empty(),
+                has_app_id: true,
                 activity_summary: "Desativado".into(),
-                last_error: None,
-            };
-        }
-
-        if app_id.is_empty() {
-            self.disconnect();
-            self.last_error = None;
-            return DiscordRpcStatus {
-                enabled: true,
-                connected: false,
-                discord_running,
-                has_app_id: false,
-                activity_summary: "Aguardando Discord Application ID nas Configurações".into(),
                 last_error: None,
             };
         }
@@ -273,10 +312,12 @@ impl DiscordRpcManager {
             }
         }
 
-        let sig = format!("{app_id}|{game_running}|{larp_version}|{console_label}|{res_label}|{fps_label}");
+        let sig = format!(
+            "{app_id}|{include_assets}|{game_running}|{larp_version}|{console_label}|{res_label}|{fps_label}"
+        );
         if let Some(ref mut f) = self.pipe {
             if sig != self.last_signature {
-                let payload = build_set_activity_payload(
+                let payload = build_set_activity_payload_for_app_id(
                     std::process::id(),
                     "nexus-activity",
                     game_running,
@@ -285,6 +326,7 @@ impl DiscordRpcManager {
                     res_label,
                     fps_label,
                     self.session_start_epoch,
+                    include_assets,
                 );
                 if let Err(e) = send_and_drain(f, OP_FRAME, &payload) {
                     self.pipe = None;
@@ -366,5 +408,49 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("LARP v1.2.4"));
+    }
+
+    #[test]
+    fn default_discord_app_id_works_without_custom_assets() {
+        assert_eq!(DEFAULT_DISCORD_APP_ID, "1445160676522856458");
+        let payload = build_set_activity_payload_for_app_id(
+            9999,
+            "n3",
+            true,
+            "1.2.4",
+            "Xbox Series S",
+            "720p",
+            "60 FPS",
+            Some(1700000100),
+            false,
+        );
+        let parsed: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert!(parsed["args"]["activity"]["assets"].is_null());
+        assert_eq!(parsed["args"]["activity"]["instance"], false);
+    }
+
+    #[test]
+    #[ignore]
+    fn live_discord_ipc_handshake_and_set_activity() {
+        let mut mgr = DiscordRpcManager::default();
+        let mut cfg = LauncherConfig::default();
+        cfg.discord_rpc_enabled = true;
+        cfg.discord_app_id.clear();
+        let status = mgr.sync_presence(
+            &cfg,
+            false,
+            "v1.2.4",
+            "Xbox Series S",
+            "720p",
+            "60 FPS",
+        );
+        assert!(status.discord_running, "Discord IPC pipe not available");
+        assert!(
+            status.connected,
+            "Expected live Discord RPC connection, got error: {:?}",
+            status.last_error
+        );
+        assert!(status.last_error.is_none());
+        mgr.disconnect();
     }
 }

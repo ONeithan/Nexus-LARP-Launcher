@@ -1,14 +1,24 @@
 # PROGRESS — Nexus LARP Launcher
 
-## 2026-12-08 — v1.0.1 (Auto-Update, Dualidade de Shaders, Discord RPC, RawInput & Anti-Flicker em `dist's/v1.0.1/` — Concluída)
+## 2026-12-08 — v1.0.2 (`iceboerg00/larp-amd`, Switcher `NVIDIA | AMD` & Otimizações Radeon em `dist's/v1.0.2/` — Concluída)
 
 ### Entregas e Verificações Reais
+- **Canal Dual NVIDIA (`gamingwithhomie/larp`) vs AMD Radeon (`iceboerg00/larp-amd`):** `updater.rs`, `larp_install.rs`, `config.rs`, `commands.rs` com extração de subpasta aninhada, cópia de `xess/`, detecção via `CHANGELOG.md`/`.nexus-larp-release.json` e tratamento de HTTP 403 rate-limit.
+- **Switcher `NVIDIA | AMD` & Pré-carregamento (`HomePage.tsx`, `UpdatesPage.tsx`, `FirstRunWizard.tsx`, `ModsPage.tsx`, `effective_settings.rs`, `mods.rs`):** alternância direta na Tela Inicial pré-configurando `settings.ini` (`fsr` vs `dlss`), `LARP_COMPILER_GUARD=1`, `LARP_PIPELINE_HOLD=drawn`, `LARP_XESS_PATH` + `LARP_XESS_FG`, `LARP_FRAME_GENERATOR=fsr` e `LARP_ANTILAG2=1`.
+- **Artefato em `dist's/v1.0.2/`:** `Nexus-LARP-Launcher.exe` (`8.595.456` bytes · SHA-256 `5b208c35ded66443ed0eadb04e31186a7d94f66a05b3e4a875e961c283ee3423`).
+- **Verificações:** `cargo test` (`38 passed / 0 failed / 1 ignored`), `tsc && vite build` (`1631` módulos), smoke test isolado Zero-AppData (`SMOKE_PID=37048`, `PRODUCT_VERSION=1.0.2`, `APPDATA_NEW_WEBVIEW2_COUNT=0`, `TITLE='Nexus LARP Launcher'`, `CLS_ICON=True`).
+
+---
+
+## 2026-12-08 — v1.0.1 Rebuild Limpo (Correções `Stop Session`, `JOGAR`, Discord RPC + Recursos v1.0.1 em `dist's/v1.0.1/` — Concluída)
+
+### Entregas e Verificações Reais
+- **Correções Críticas no Rebuild:** `is_larp_game_process` ignorando `larp.exe config`/`nv-profile` (`process.rs`) + cache 60s (`larp_install.rs`); `recover_game_dir_from_larp_dir` (`config.rs`, `commands.rs`) + banner explicativo e barra `FPS Mod` sem corte (`HomePage.tsx`); `DEFAULT_DISCORD_APP_ID = "1445160676522856458"` automático com checagem real de `ERROR` no pipe IPC (`discord_rpc.rs`, `live_discord_ipc_handshake_and_set_activity` passou em `0.44s`).
 - **Auto-Atualizador (`launcher_updater.rs`):** checa `ONeithan/Nexus-LARP-Launcher/releases/latest`, baixa e valida `PE/MZ` + `SHA-256`, substitui o exe principal e reinicia.
 - **Dualidade de Shaders (`cache.rs`, `config.rs`, `process.rs`):** hardlink NTFS entre versões + pré-semeadura e botões na UI.
-- **Discord Rich Presence (`discord_rpc.rs`, `HomePage.tsx`, `SettingsPage.tsx`):** pipes IPC nativos + toggle na Tela Inicial.
 - **Controles & Texturas (`controller.rs`, `mods.rs`):** RawInput HID + XInput (`classifies_raw_hid_gamepads_by_vid_and_path`), orçamentos corrigidos para `stream_budget=2560` / `card_budget=6144` (sem pisca-pisca), suporte a `LARP_TRAINER` / `LARP_HDR`.
-- **Artefato em `dist's/v1.0.1/`:** `Nexus-LARP-Launcher.exe` (`8.560.128` bytes · SHA-256 `62fe943b1847c5bec4d13d6a579f2536ce524ef4b9149ef35a4f1d9c43d368da`).
-- **Verificações:** `cargo test` (`33/33 passed` em `0.74s`), `tsc && vite build` (`1631` módulos, `3.00s`), smoke test isolado Zero-AppData (`SMOKE_PID=16524`, `APPDATA_NEW_WEBVIEW2_COUNT=0`, `CFG_ISOLATE=False`, `CFG_AUTO_UPDATE_LAUNCHER=True`, `TITLE='Nexus LARP Launcher'`, `CLS_ICON=True`).
+- **Artefato em `dist's/v1.0.1/`:** `Nexus-LARP-Launcher.exe` (`8.573.440` bytes · SHA-256 `a559e73c79a6398cec6aadbc3a3382a8c730fda8ad2ff5b04dfe098804decfc4`).
+- **Verificações:** `cargo test` (`35/35 passed` + `1/1 live Discord IPC`), `tsc && vite build` (`1631` módulos, `2.88s`), smoke test isolado Zero-AppData (`SMOKE_PID=39192`, `PRODUCT_VERSION=1.0.1`, `APPDATA_NEW_WEBVIEW2_COUNT=0`, `WORKSPACE_CREATED=True`, `TITLE='Nexus LARP Launcher'`, `CLS_ICON=True`).
 
 ---
 

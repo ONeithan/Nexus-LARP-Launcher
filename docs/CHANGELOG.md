@@ -2,15 +2,25 @@
 
 Todas as alterações relevantes deste projeto estão documentadas em ordem cronológica reversa.
 
-## [1.0.1] (Auto-Update, Dualidade de Shaders, Discord RPC, RawInput & Anti-Flicker) - 2026-12-08
+## [1.0.2] (`iceboerg00/larp-amd`, Switcher `NVIDIA | AMD` & Otimizações Radeon) - 2026-12-08
 
 ### Adicionado / Corrigido
+- **Suporte Dual NVIDIA / `iceboerg00/larp-amd` (`updater.rs`, `larp_install.rs`, `config.rs`, `commands.rs`)**: novo `LARP_AMD_RELEASES_API`, `classify_asset_for_edition`, `find_larp_source_root` para diretórios aninhados (`larp-amd-*`), cópia de `xess/`, remoção de `BUILD.txt` obsoleto em instalações completas sem `BUILD.txt`, detecção fallback de versão por `.nexus-larp-release.json`/`CHANGELOG.md`/`README.md` e tratamento amigável de HTTP 403 rate-limit.
+- **Flags & Pré-carregamento AMD (`effective_settings.rs`, `mods.rs`, `commands.rs`)**: `switch_larp_edition_cmd` altera `larp_edition` e pré-configura `[picture] upscaler`/`frame_generator` (`fsr` vs `dlss`), injeta `LARP_COMPILER_GUARD`, `LARP_PIPELINE_HOLD=drawn`, `LARP_XESS_PATH` + `LARP_XESS_FG`, `LARP_FRAME_GENERATOR=fsr` e `LARP_ANTILAG2=1`, mantendo os mods `FPS Boost` e `Qualidade + Alto FPS` compatíveis com FSR/XeSS em AMD.
+- **UI `NVIDIA | AMD` (`HomePage.tsx`, `UpdatesPage.tsx`, `ModsPage.tsx`, `FirstRunWizard.tsx`, `App.tsx`)**: switcher na Tela Inicial, Assistente Inicial e Atualizações + painel de otimizações AMD Radeon em `ModsPage`.
+- **Empacotamento `dist's/v1.0.2/`**: `Nexus-LARP-Launcher.exe` (`8.595.456` bytes · SHA-256 `5b208c35ded66443ed0eadb04e31186a7d94f66a05b3e4a875e961c283ee3423`) + `SHA256SUMS.txt`.
+
+## [1.0.1] (Rebuild Limpo — Correções `Stop Session`, `JOGAR`, Discord RPC + Recursos v1.0.1) - 2026-12-08
+
+### Adicionado / Corrigido
+- **Correção Falso `"Stop Session"` (`process.rs`, `larp_install.rs`)**: `is_larp_game_process` filtra subprocessos CLI (`config`, `nv-profile`, `zip-logs`, `--version`) e cache de 60s em `query_larp_config_cli`.
+- **Recuperação de `game_dir` & Banner `JOGAR` (`config.rs`, `commands.rs`, `HomePage.tsx`)**: `recover_game_dir_from_larp_dir` restaura `game_dir` de `game-dir.txt`, exibe alerta explícito quando falta pasta e corrige truncamento `FPS ...`.
+- **Discord Rich Presence Out-of-the-Box (`discord_rpc.rs`, `HomePage.tsx`, `SettingsPage.tsx`)**: `DEFAULT_DISCORD_APP_ID = "1445160676522856458"` funcionando imediatamente sem configuração manual, validação real de `"evt": "ERROR"` em `send_and_drain()` e remoção do popup obrigatório na Home.
 - **Auto-Atualizador do Launcher (`launcher_updater.rs`)**: consulta `ONeithan/Nexus-LARP-Launcher/releases/latest`, baixa e valida `PE/MZ` + `SHA-256`, substitui `Nexus-LARP-Launcher.exe` via `.new`/`.bak` atômico e reinicia automaticamente (configurável em `auto_update_launcher`).
 - **Dualidade de Shaders (`cache.rs`, `config.rs`, `process.rs`)**: pool compartilhado por padrão (`mod_shader_isolate_cache_by_version = false`) + unificação/semeadura via NTFS hardlink (`sync_shader_cache_duality`, `seed_versioned_cache_from_pool`).
-- **Discord Rich Presence (`discord_rpc.rs`, `HomePage.tsx`, `SettingsPage.tsx`)**: cliente IPC puro em pipes Windows `\\.\pipe\discord-ipc-*` com toggle rápido na Tela Inicial e modal de configuração.
 - **Correção Controle Desconectado (`controller.rs`, `Cargo.toml`)**: enumeração direta Win32 `GetRawInputDeviceList` (`Win32_UI_Input`) + XInput `0..3` + rechecagem antes do lançamento.
 - **Correção Anti-Flicker de Texturas (`mods.rs`) & Flags `v1.2.6-rc.1`**: `safe_stream_budget_for_vram` ajustado para `2560 MB` (`<= 8.5 GB`) e `safe_card_budget_for_vram` para `6144 MB`; adicionados toggles `LARP_TRAINER` e `LARP_HDR`.
-- **Empacotamento `dist's/v1.0.1/`**: `Nexus-LARP-Launcher.exe` (`8.560.128` bytes · SHA-256 `62fe943b1847c5bec4d13d6a579f2536ce524ef4b9149ef35a4f1d9c43d368da`) + `SHA256SUMS.txt`.
+- **Empacotamento `dist's/v1.0.1/`**: `Nexus-LARP-Launcher.exe` (`8.573.440` bytes · SHA-256 `a559e73c79a6398cec6aadbc3a3382a8c730fda8ad2ff5b04dfe098804decfc4`) + `SHA256SUMS.txt`.
 
 ## [1.0.0-r6] (Zero-AppData & Criação Imediata de `Nexus-LARP`) - 2026-12-08
 

@@ -145,36 +145,166 @@ pub fn parse_build_txt(path: &Path, larp_exe_path: &Path) -> Option<BuildInfo> {
     })
 }
 
+pub fn detect_fallback_build_info(base: &Path, larp_exe_path: &Path) -> Option<BuildInfo> {
+    let actual_sha256 = if larp_exe_path.is_file() {
+        sha256_file(larp_exe_path).ok()
+    } else {
+        None
+    };
+
+    let marker_path = base.join(".nexus-larp-release.json");
+    if let Ok(raw) = fs::read_to_string(&marker_path) {
+        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) {
+            let ver = v
+                .get("version")
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let ch = v
+                .get("channel")
+                .and_then(|x| x.as_str())
+                .unwrap_or("AMD (larp-amd)")
+                .trim()
+                .to_string();
+            if !ver.is_empty() {
+                return Some(BuildInfo {
+                    raw_header: format!("Nexus Release Marker ({ver})"),
+                    version: ver,
+                    package_kind: "FULL".to_string(),
+                    channel: ch,
+                    branch: String::new(),
+                    commit: String::new(),
+                    shader_cache_impact: String::new(),
+                    expected_sha256: None,
+                    actual_sha256,
+                    sha256_matches: None,
+                    built_utc: String::new(),
+                });
+            }
+        }
+    }
+
+    let changelog_path = base.join("CHANGELOG.md");
+    if let Ok(raw) = fs::read_to_string(&changelog_path) {
+        let mut found_ver = None;
+        for line in raw.lines() {
+            let trimmed = line.trim();
+            if let Some(after) = trimmed.strip_prefix("## [") {
+                if let Some(end) = after.find(']') {
+                    let ver = after[..end].trim().to_string();
+                    if !ver.is_empty() {
+                        found_ver = Some(ver);
+                        break;
+                    }
+                }
+            }
+        }
+        if let Some(version) = found_ver {
+            let is_amd = version.to_ascii_lowercase().contains("amd")
+                || raw.to_ascii_lowercase().contains("larp-amd");
+            return Some(BuildInfo {
+                raw_header: format!("CHANGELOG.md ({version})"),
+                version,
+                package_kind: "FULL".to_string(),
+                channel: if is_amd {
+                    "AMD (larp-amd)".to_string()
+                } else {
+                    "Windows".to_string()
+                },
+                branch: String::new(),
+                commit: String::new(),
+                shader_cache_impact: String::new(),
+                expected_sha256: None,
+                actual_sha256,
+                sha256_matches: None,
+                built_utc: String::new(),
+            });
+        }
+    }
+
+    let readme_path = base.join("README.md");
+    if let Ok(raw) = fs::read_to_string(&readme_path) {
+        if raw.to_ascii_lowercase().contains("larp-amd") {
+            return Some(BuildInfo {
+                raw_header: "README.md (larp-amd)".to_string(),
+                version: "larp-amd".to_string(),
+                package_kind: "FULL".to_string(),
+                channel: "AMD (larp-amd)".to_string(),
+                branch: String::new(),
+                commit: String::new(),
+                shader_cache_impact: String::new(),
+                expected_sha256: None,
+                actual_sha256,
+                sha256_matches: None,
+                built_utc: String::new(),
+            });
+        }
+    }
+
+    None
+}
+
 pub fn query_larp_config_cli(
     larp_exe: &Path,
     data_dir: &str,
     cache_dir: &str,
 ) -> Option<(String, String)> {
+    static CLI_CACHE: std::sync::OnceLock<
+        std::sync::Mutex<
+            std::collections::HashMap<
+                (String, String, String),
+                (std::time::Instant, Option<(String, String)>),
+            >,
+        >,
+    > = std::sync::OnceLock::new();
+
+    let key = (
+        larp_exe.to_string_lossy().to_string(),
+        data_dir.to_string(),
+        cache_dir.to_string(),
+    );
+    let cache = CLI_CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    if let Ok(guard) = cache.lock() {
+        if let Some((ts, cached)) = guard.get(&key) {
+            if ts.elapsed() < std::time::Duration::from_secs(60) {
+                return cached.clone();
+            }
+        }
+    }
+
     let mut cmd = Command::new(larp_exe);
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
     cmd.arg("config")
         .env("LARP_DATA_DIR", data_dir)
         .env("LARP_CACHE_DIR", cache_dir);
-    let out = cmd.output().ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let text = String::from_utf8_lossy(&out.stdout);
-    let mut eff_cache = None;
-    let mut eff_data = None;
-    for line in text.lines() {
-        if let Some((k, v)) = line.split_once(':') {
-            let key = k.trim();
-            let val = v.trim().to_string();
-            if key == "cache_dir" {
-                eff_cache = Some(val);
-            } else if key == "data_dir" {
-                eff_data = Some(val);
+    let parsed = (|| -> Option<(String, String)> {
+        let out = cmd.output().ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        let text = String::from_utf8_lossy(&out.stdout);
+        let mut eff_cache = None;
+        let mut eff_data = None;
+        for line in text.lines() {
+            if let Some((k, v)) = line.split_once(':') {
+                let key = k.trim();
+                let val = v.trim().to_string();
+                if key == "cache_dir" {
+                    eff_cache = Some(val);
+                } else if key == "data_dir" {
+                    eff_data = Some(val);
+                }
             }
         }
+        Some((eff_data?, eff_cache?))
+    })();
+
+    if let Ok(mut guard) = cache.lock() {
+        guard.insert(key, (std::time::Instant::now(), parsed.clone()));
     }
-    Some((eff_data?, eff_cache?))
+    parsed
 }
 
 pub fn validate_larp_dir(
@@ -207,7 +337,13 @@ pub fn validate_larp_dir(
         .and_then(|s| s.lines().next().map(|l| l.trim().trim_start_matches('\u{feff}').to_string()))
         .filter(|s| !s.is_empty());
 
-    let build_info = parse_build_txt(&build_txt, &larp_exe);
+    let build_info = parse_build_txt(&build_txt, &larp_exe).or_else(|| {
+        if larp_exe_exists {
+            detect_fallback_build_info(base, &larp_exe)
+        } else {
+            None
+        }
+    });
 
     let default_data = base.join("data").to_string_lossy().to_string();
     let default_cache = base.join("cache").to_string_lossy().to_string();
@@ -406,6 +542,27 @@ mod tests {
 
         let g = validate_game_dir(&game.to_string_lossy());
         assert_eq!(g.title_id, "7952987A");
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn detects_larp_amd_from_changelog_when_build_txt_missing() {
+        let base = std::env::temp_dir().join(format!("nexus-amd-meta-test-{}", std::process::id()));
+        let larp = base.join("larp");
+        fs::create_dir_all(larp.join("bin").join("shader-replace")).unwrap();
+        fs::write(larp.join("bin").join("larp.exe"), b"MZ").unwrap();
+        fs::write(
+            larp.join("CHANGELOG.md"),
+            "# Changelog\n\n## [2026.12.06-amd-4.3-test1] – 2026-12-06\n",
+        )
+        .unwrap();
+
+        let v = validate_larp_dir(&larp.to_string_lossy(), None, None);
+        assert!(v.valid);
+        let bi = v.build_info.expect("deve detectar versao via CHANGELOG.md");
+        assert_eq!(bi.version, "2026.12.06-amd-4.3-test1");
+        assert_eq!(bi.channel, "AMD (larp-amd)");
 
         let _ = fs::remove_dir_all(&base);
     }

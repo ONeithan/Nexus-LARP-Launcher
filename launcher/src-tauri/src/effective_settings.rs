@@ -472,6 +472,62 @@ pub fn build_launch_preview(cfg: &LauncherConfig, execute: bool) -> LaunchPrevie
         }
     }
 
+    // Flags pré-carregadas da edição AMD (`iceboerg00/larp-amd`)
+    let host_vendor = crate::hardware::detect_gpu_vendor_fast();
+    let effective_edition = crate::config::effective_larp_edition(cfg, &host_vendor);
+    if effective_edition == "amd" {
+        let mut set_env = |k: &str, v: &str| {
+            if let Some(existing) = env_vars.iter_mut().find(|(ek, _)| ek == k) {
+                existing.1 = v.to_string();
+            } else {
+                env_vars.push((k.to_string(), v.to_string()));
+            }
+        };
+
+        set_env(
+            "LARP_COMPILER_GUARD",
+            if cfg.amd_compiler_guard { "1" } else { "0" },
+        );
+        if cfg.amd_pipeline_hold_drawn {
+            set_env("LARP_PIPELINE_HOLD", "drawn");
+        }
+
+        let xess_dir = [
+            larp_dir.join("bin").join("xess"),
+            larp_dir.join("xess"),
+            larp_dir.join("bin"),
+        ]
+        .into_iter()
+        .find(|d| d.join("libxess_fg.dll").is_file());
+
+        let fg_backend = cfg.amd_fg_backend.trim().to_ascii_lowercase();
+        match fg_backend.as_str() {
+            "xess" => {
+                if let Some(dir) = xess_dir {
+                    set_env("LARP_XESS_PATH", &dir.to_string_lossy());
+                    let xess_mult = match cfg.mod_quality_fps_fg.trim().to_ascii_lowercase().as_str()
+                    {
+                        "3x" | "3" => "3",
+                        "4x" | "4" => "4",
+                        _ => "2",
+                    };
+                    set_env("LARP_XESS_FG", xess_mult);
+                } else {
+                    set_env("LARP_FRAME_GENERATOR", "fsr");
+                }
+            }
+            "fsr" => {
+                set_env("LARP_FRAME_GENERATOR", "fsr");
+            }
+            _ => {
+                // `amd_fg_backend == "off"`: permite AMD Anti-Lag 2 quando habilitado.
+                if cfg.amd_antilag2 {
+                    set_env("LARP_ANTILAG2", "1");
+                }
+            }
+        }
+    }
+
     for (k, v) in &cfg.custom_larp_env {
         let key = k.trim();
         let val_s = v.trim();
@@ -675,6 +731,38 @@ mod tests {
         assert_eq!(safe_kept_mips_mb_for_vram(4096, 8192), 0);
         assert_eq!(safe_kept_mips_mb_for_vram(4096, 16384), 2048);
         assert_eq!(safe_kept_mips_mb_for_vram(512, 16384), 512);
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn amd_edition_injects_compiler_guard_and_pipeline_hold() {
+        let base = std::env::temp_dir().join(format!("nexus-amd-env-test-{}", std::process::id()));
+        let larp = base.join("larp");
+        let game = base.join("game");
+        fs::create_dir_all(larp.join("bin")).unwrap();
+        fs::create_dir_all(&game).unwrap();
+
+        let cfg = LauncherConfig {
+            larp_dir: larp.to_string_lossy().to_string(),
+            game_dir: game.to_string_lossy().to_string(),
+            larp_edition: "amd".to_string(),
+            amd_compiler_guard: true,
+            amd_pipeline_hold_drawn: true,
+            amd_fg_backend: "off".to_string(),
+            amd_antilag2: true,
+            ..Default::default()
+        };
+        let preview = build_launch_preview(&cfg, false);
+        assert!(preview
+            .env_vars
+            .contains(&("LARP_COMPILER_GUARD".to_string(), "1".to_string())));
+        assert!(preview
+            .env_vars
+            .contains(&("LARP_PIPELINE_HOLD".to_string(), "drawn".to_string())));
+        assert!(preview
+            .env_vars
+            .contains(&("LARP_ANTILAG2".to_string(), "1".to_string())));
 
         let _ = fs::remove_dir_all(&base);
     }

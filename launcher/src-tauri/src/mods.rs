@@ -401,8 +401,16 @@ pub fn toggle_fps_boost_mod_at(
         opt_doc.set("", "frame_rate", target_fps);
         opt_doc.set("", "stream_budget", sb);
 
+        let is_amd = crate::config::effective_larp_edition(
+            cfg,
+            &crate::hardware::detect_gpu_vendor_fast(),
+        ) == "amd";
         for (k, v) in FPS_BOOST_PICTURE_KEYS {
             set_doc.set("picture", k, v);
+        }
+        if is_amd {
+            set_doc.set("picture", "upscaler", "fsr");
+            set_doc.set("picture", "frame_generator", "fsr");
         }
         set_doc.set("picture", "frame_rate", target_fps);
         let fg_val = if !cfg.mod_fps_boost_lock_30 && cfg.mod_fps_boost_fg {
@@ -650,14 +658,20 @@ pub fn toggle_quality_fps_boost_mod_at(
         opt_doc.set("", "frame_rate", "60");
         opt_doc.set("", "stream_budget", sb);
 
-        // Preserva FSR / DittoSR se o usuário já escolheu, caso contrário usa DLSS
+        let is_amd = crate::config::effective_larp_edition(
+            cfg,
+            &crate::hardware::detect_gpu_vendor_fast(),
+        ) == "amd";
+        // Preserva FSR / DittoSR se o usuário já escolheu, caso contrário usa FSR (AMD) ou DLSS (NVIDIA)
         let cur_upscaler = set_doc
             .get("picture", "upscaler")
             .map(str::trim)
             .unwrap_or("default")
             .to_ascii_lowercase();
         let effective_upscaler = match cur_upscaler.as_str() {
-            "fsr" | "dittosr" | "dlss" => cur_upscaler.as_str(),
+            "fsr" | "dittosr" => cur_upscaler.as_str(),
+            "dlss" if !is_amd => "dlss",
+            _ if is_amd => "fsr",
             _ => "dlss",
         };
         let cur_res = set_doc
@@ -673,7 +687,7 @@ pub fn toggle_quality_fps_boost_mod_at(
             (false, _) => "quality",
         };
         let sharpening = if is_720p { "0.4" } else { "0.3" };
-        let frame_generator = if effective_upscaler == "fsr" {
+        let frame_generator = if is_amd || effective_upscaler == "fsr" {
             "fsr"
         } else {
             "dlss"

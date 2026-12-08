@@ -12,6 +12,9 @@ pub enum AppError {
     #[error("Erro de requisição HTTP: {0}")]
     Http(#[from] reqwest::Error),
 
+    #[error("Erro de rede/API: {0}")]
+    Network(String),
+
     #[error("Erro ao processar arquivo ZIP: {0}")]
     Zip(#[from] zip::result::ZipError),
 
@@ -45,6 +48,7 @@ impl AppError {
             AppError::Io(_) => "IO_ERROR",
             AppError::Json(_) => "JSON_ERROR",
             AppError::Http(_) => "HTTP_ERROR",
+            AppError::Network(_) => "NETWORK_ERROR",
             AppError::Zip(_) => "ZIP_ERROR",
             AppError::GameRunning => "GAME_RUNNING",
             AppError::InvalidPath(_) => "INVALID_PATH",

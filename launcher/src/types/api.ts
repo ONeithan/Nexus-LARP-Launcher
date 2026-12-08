@@ -59,6 +59,11 @@ export interface LauncherConfig {
   discord_app_id: string;
   larp_trainer_enabled: boolean;
   larp_hdr_enabled: boolean;
+  larp_edition: '' | 'nvidia' | 'amd' | string;
+  amd_compiler_guard: boolean;
+  amd_antilag2: boolean;
+  amd_pipeline_hold_drawn: boolean;
+  amd_fg_backend: 'xess' | 'fsr' | 'off' | string;
 }
 
 export interface BackgroundJobProgress {

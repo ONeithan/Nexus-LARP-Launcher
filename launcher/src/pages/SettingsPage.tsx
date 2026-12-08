@@ -219,7 +219,7 @@ export function SettingsPage({
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#09090F] border border-white/10 p-3.5 text-xs">
             <div>
               <div className="font-semibold text-white">
-                {tr('Versão atual do Launcher', 'Current Launcher version')}: v1.0.1
+                {tr('Versão atual do Launcher', 'Current Launcher version')}: v1.0.2
               </div>
               <div className="text-[#A1A1AA]">
                 {launcherUpdate?.update_available
@@ -275,11 +275,13 @@ export function SettingsPage({
             />
             <div className="flex flex-wrap gap-2 items-end">
               <label className="flex-1 min-w-[220px] space-y-1">
-                <span className="text-[#A1A1AA]">Discord Application ID (discord.com/developers/applications)</span>
+                <span className="text-[#A1A1AA]">
+                  Discord Application ID ({tr('Opcional — vazio = GTA VI automático', 'Optional — blank = automatic GTA VI')})
+                </span>
                 <input
                   value={cfg.discord_app_id}
                   onChange={(e) => setCfg({ ...cfg, discord_app_id: e.target.value })}
-                  placeholder="Ex.: 1234567890123456789"
+                  placeholder={tr('Vazio = automático GTA VI (1445160676522856458)', 'Blank = automatic GTA VI (1445160676522856458)')}
                   className="w-full bg-[#11111B] border border-white/15 rounded-xl px-3 py-2 text-xs text-white font-mono"
                 />
               </label>

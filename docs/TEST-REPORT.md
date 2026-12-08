@@ -1,20 +1,29 @@
 # Relatório de Testes e Validação — Nexus LARP Launcher (`docs/TEST-REPORT.md`)
 
 **Data:** 2026-12-08  
-**Versão testada:** `1.0.1` (Auto-Update, Shader Duality, Discord RPC, RawInput & Anti-Flicker Release)  
+**Versão testada:** `1.0.2` (`iceboerg00/larp-amd` + `NVIDIA | AMD` Switcher + `v1.0.1` Clean Rebuild)  
 **Toolchain:** `rustc 1.100.1` (`stable-x86_64-pc-windows-gnu`), `w64devkit GCC`, `Node v24.18.0`, `npm 11.16.0`
 
 ---
 
-## 1. Resumo dos Resultados Executados na v1.0.1
+## 1. Resumo dos Resultados Executados na v1.0.2
 
 | Suíte / Verificação | Comando / Método | Resultado Real Observado |
 |---|---|---|
-| Backend Rust (`cargo test`) | `cargo test` (`launcher/src-tauri`) | **33 passed / 0 failed** (`0.74s`) — inclui `end_to_end_local_http_mock_release_downloads_verifies_and_replaces_exe`, `rejects_sha256_mismatch_and_preserves_original_exe`, `shader_cache_duality_hardlinks_valid_blobs_and_rejects_corrupt`, `encodes_and_decodes_discord_ipc_frames`, `builds_valid_playing_and_idle_activity_payloads`, `classifies_raw_hid_gamepads_by_vid_and_path`, `mods::tests::*` (`2560`/`6144`) |
-| TypeScript + Vite Build | `npx tsc --noEmit` + `npm run build` | **PASSOU** (`exit 0`, `1631` módulos, `3.00s`, zero erros TS) |
-| Build Standalone `v1.0.1` | `npm run tauri build -- --no-bundle` + `cargo build --release` (`launcher/standalone-exe`) | **PASSOU** — gerado único **`Nexus-LARP-Launcher.exe`** (`8.560.128` bytes · `ProductName='Nexus LARP Launcher'`, `ProductVersion='1.0.1'`, `COMPANY_NAME=''`, ícone `32x32` embutido `True`) |
-| Pacote `dist's/v1.0.1/` | Cópia + `SHA256SUMS.txt` | **GERADO** (`Nexus-LARP-Launcher.exe` SHA-256 `62fe943b1847c5bec4d13d6a579f2536ce524ef4b9149ef35a4f1d9c43d368da`) |
-| Smoke Test Isolado Zero-AppData (`v1.0.1`) | Execução de `Nexus-LARP-Launcher.exe --root <tmp>\TestDrive` em pasta vazia | **PASSOU** — criou `Nexus-LARP\{larp, data, cache, backups, launcher, launcher\runtime, launcher\config.json, launcher\WebView2-0c240695}`, **`APPDATA_NEW_WEBVIEW2_COUNT=0`**, **`CFG_ISOLATE=False`**, **`CFG_AUTO_UPDATE_LAUNCHER=True`**, **`CFG_DISCORD_RPC_ENABLED=True`**, **`SMOKE_PID=16524`**, `RESPONDING=True`, **`HWND=7669672`**, **`TITLE='Nexus LARP Launcher'`**, **`CLS_ICON=True`** |
+| Backend Rust (`cargo test`) | `cargo test` (`launcher/src-tauri`) | **38 passed / 0 failed** (`1 ignored` — `live_discord_ipc_handshake_and_set_activity` testado separadamente com sucesso em `0.44s`) — inclui `is_larp_game_process_ignores_cli_helpers`, `default_discord_app_id_works_without_custom_assets`, `classifies_larp_amd_release_assets`, `detects_larp_amd_from_changelog_when_build_txt_missing`, `amd_edition_injects_compiler_guard_and_pipeline_hold` |
+| Teste ao Vivo Discord IPC (`v1.0.1`/`v1.0.2`) | `cargo test live_discord_ipc_handshake_and_set_activity -- --ignored` | **1 passed / 0 failed** (`0.44s` — conectou no pipe local do Discord com App ID `1445160676522856458` sem erro) |
+| TypeScript + Vite Build (`v1.0.2`) | `npx tsc --noEmit && npm run build` | **PASSOU** (`exit 0`, `1631` módulos, `8.16s` no build final) |
+| Build Standalone `v1.0.2` | `npm run tauri build -- --no-bundle` + `cargo build --release` (`launcher/standalone-exe`) | **PASSOU** — gerado único **`Nexus-LARP-Launcher.exe`** (`8.595.456` bytes · `ProductVersion='1.0.2'`, `SHA256='5b208c35ded66443ed0eadb04e31186a7d94f66a05b3e4a875e961c283ee3423'`) |
+| Smoke Test Isolado Zero-AppData (`v1.0.2`) | Execução de `dist's/v1.0.2/Nexus-LARP-Launcher.exe --root <tmp>\TestDrive` em pasta vazia | **PASSOU** — `SMOKE_PID=37048`, **`PRODUCT_VERSION=1.0.2`**, **`TITLE='Nexus LARP Launcher'`**, **`CLS_ICON=True`**, **`WORKSPACE_CREATED=True`**, **`CFG_LARP_EDITION=''`**, **`APPDATA_NEW_WEBVIEW2_COUNT=0`** |
+
+## 2. Rebuild Limpo — v1.0.1
+
+| Suíte / Verificação | Comando / Método | Resultado Real Observado |
+|---|---|---|
+| Backend Rust (`cargo test`) | `cargo test` (`launcher/src-tauri`) | **35 passed / 0 failed** (`0.74s`) + **1 passed** no teste ao vivo `live_discord_ipc_handshake_and_set_activity` |
+| TypeScript + Vite Build | `npx tsc --noEmit && npm run build` | **PASSOU** (`exit 0`, `1631` módulos, `2.88s`) |
+| Pacote `dist's/v1.0.1/` | `Nexus-LARP-Launcher.exe` + `SHA256SUMS.txt` | **GERADO** (`8.573.440` bytes · SHA-256 `a559e73c79a6398cec6aadbc3a3382a8c730fda8ad2ff5b04dfe098804decfc4`) |
+| Smoke Test Isolado Zero-AppData (`v1.0.1`) | Execução de `Nexus-LARP-Launcher.exe --root <tmp>\TestDrive` em pasta vazia | **PASSOU** — `SMOKE_PID=39192`, **`PRODUCT_VERSION=1.0.1`**, **`TITLE='Nexus LARP Launcher'`**, **`CLS_ICON=True`**, **`WORKSPACE_CREATED=True`**, **`APPDATA_NEW_WEBVIEW2_COUNT=0`** |
 
 ## Histórico Anterior — v1.0.0-r6
 

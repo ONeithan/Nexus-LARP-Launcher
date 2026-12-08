@@ -2,7 +2,21 @@
 
 Consulte o histórico técnico detalhado em [`docs/CHANGELOG.md`](docs/CHANGELOG.md).
 
-## [1.0.1] (Auto-Update, Dualidade de Shaders, Discord RPC & Anti-Flicker) - 2026-12-08
+## [1.0.2] (`iceboerg00/larp-amd`, Switcher `NVIDIA | AMD` na Home & Otimizações Radeon) - 2026-12-08
+- **Suporte Nativo ao Fork `iceboerg00/larp-amd` (`updater.rs`, `larp_install.rs`, `config.rs`, `commands.rs`):**
+  - Adicionado canal dual de atualizações (`gamingwithhomie/larp` para **NVIDIA** vs `iceboerg00/larp-amd` para **AMD Radeon RX 6000 / 7000 / 9000**), extração com detecção automática de pasta raiz aninhada (`find_larp_source_root`), suporte a `xess/` e remoção de `BUILD.txt` obsoleto ao trocar de edição.
+  - Detecção de versão fallback via `.nexus-larp-release.json`, `CHANGELOG.md` e `README.md` quando `BUILD.txt` não está presente no pacote AMD (eliminando `LARP desconhecida`).
+  - Mensagem amigável para limite temporário da API do GitHub (`HTTP 403`).
+- **Switcher `NVIDIA | AMD` na Tela Inicial, Assistente Inicial & Atualizações (`HomePage.tsx`, `FirstRunWizard.tsx`, `UpdatesPage.tsx`, `ModsPage.tsx`):**
+  - Botão rápido **`NVIDIA | AMD`** no topo da Tela Inicial que alterna o canal do GitHub e **pré-carrega automaticamente** `settings.ini` (`upscaler=fsr`, `frame_generator=fsr` para AMD vs `dlss` para NVIDIA).
+  - Novo card **Otimizações AMD Radeon (`iceboerg00/larp-amd`)** em `Mods & Boost` e injeção automática em `effective_settings.rs` para `LARP_COMPILER_GUARD=1`, `LARP_PIPELINE_HOLD=drawn`, `LARP_XESS_PATH` + `LARP_XESS_FG`, `LARP_FRAME_GENERATOR=fsr` e `LARP_ANTILAG2=1` (quando FG está em Off).
+- **Entrega final em `dist's/v1.0.2/`**: **`Nexus-LARP-Launcher.exe`** (`8.595.456` bytes · SHA-256 `5b208c35ded66443ed0eadb04e31186a7d94f66a05b3e4a875e961c283ee3423`) + **`SHA256SUMS.txt`**.
+
+## [1.0.1] (Rebuild Limpo — Correções Críticas `Stop Session`, `JOGAR`, Discord RPC Automático + Recursos v1.0.1) - 2026-12-08
+- **Correções Críticas no Rebuild da `v1.0.1`:**
+  - **Falso `"Encerrar sessão" / "Stop Session"` (`process.rs`, `larp_install.rs`):** adicionada `is_larp_game_process` ignorando comandos auxiliares CLI (`larp.exe config`, `nv-profile`, `zip-logs`, `--version`) e cache de `query_larp_config_cli()` por 60s.
+  - **Botão `"JOGAR"` desabilitado (`config.rs`, `commands.rs`, `HomePage.tsx`):** recuperação automática de `game_dir` a partir de `<larp_dir>\game-dir.txt` quando `config.json` estiver vazio, banner explicativo abaixo de `JOGAR` e correção visual da barra de Mods FPS (sem corte `FPS ...`).
+  - **Discord Rich Presence Out-of-the-Box (`discord_rpc.rs`, `HomePage.tsx`, `SettingsPage.tsx`):** App ID oficial integrado (`1445160676522856458` — Grand Theft Auto VI) funcionando imediatamente mesmo com campo em branco, validação real de respostas `ERROR` do pipe IPC e remoção de popup forçado ao ligar no menu inicial.
 - **Auto-Atualizador Nativo do Próprio Launcher (`launcher_updater.rs`, `standalone-exe/src/main.rs`):**
   - Verifica automaticamente releases em `ONeithan/Nexus-LARP-Launcher`, baixa o novo `Nexus-LARP-Launcher.exe` validando cabeçalho PE (`MZ`) e `SHA-256` oficial (`SHA256SUMS.txt` / corpo da release), substitui o executável principal de forma atômica com rollback e reinicia o launcher sem precisar baixar nada no navegador.
   - Botão de atualização no topo (`TitleBar`), `Home`, `Atualizações` e toggle `auto_update_launcher` em `Configurações` (com suíte de testes E2E em servidor HTTP local mock).
@@ -16,7 +30,7 @@ Consulte o histórico técnico detalhado em [`docs/CHANGELOG.md`](docs/CHANGELOG
 - **Correção Anti-Flicker de Texturas (`mods.rs`) & Recursos LARP `v1.2.6-rc.1` (`effective_settings.rs`):**
   - Ajustados os orçamentos seguros para GPUs `<= 8,5 GB` de `1792`/`5632` para **`stream_budget = 2560`** e **`card_budget = 6144`**, eliminando o efeito "pisca-pisca" (texturas carregando e sumindo no chão) mantendo folga VRAM anti-2 FPS.
   - Adicionados switches para **`LARP_TRAINER=1`** e **`LARP_HDR=1`**.
-- **Entrega final em `dist's/v1.0.1/`**: **`Nexus-LARP-Launcher.exe`** (`8.560.128` bytes · SHA-256 `62fe943b1847c5bec4d13d6a579f2536ce524ef4b9149ef35a4f1d9c43d368da`) + **`SHA256SUMS.txt`**.
+- **Entrega final em `dist's/v1.0.1/`**: **`Nexus-LARP-Launcher.exe`** (`8.573.440` bytes · SHA-256 `a559e73c79a6398cec6aadbc3a3382a8c730fda8ad2ff5b04dfe098804decfc4`) + **`SHA256SUMS.txt`**.
 
 ## [1.0.0-r6] (Zero-AppData & Criação Imediata de `Nexus-LARP` no Disco do Jogo) - 2026-12-08
 - **Seletor Nativo na 1ª Abertura (`launcher/standalone-exe/`):**

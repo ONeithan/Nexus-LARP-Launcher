@@ -125,10 +125,10 @@ export default function App() {
   }, [pushToast]);
 
   const checkForUpdates = useCallback(
-    async (silent = true) => {
+    async (silent = true, editionOverride?: 'nvidia' | 'amd') => {
       setUpdateState((prev) => ({ ...prev, checking: true, error: null }));
       try {
-        const rels = await api.fetchReleases();
+        const rels = await api.fetchReleases(editionOverride);
         const stableCandidates = rels
           .filter((r) => !r.prerelease && r.assets.some((a) => a.compatible_with_host))
           .sort((a, b) => compareSemver(b.tag_name, a.tag_name));
@@ -409,7 +409,7 @@ export default function App() {
             onGoControls={() => {}}
           />
           <div className="flex-1 flex items-center justify-center text-sm text-[#A1A1AA]">
-            Inicializando Nexus LARP Launcher v1.0.1...
+            Inicializando Nexus LARP Launcher v1.0.2...
           </div>
         </div>
       </I18nProvider>
@@ -524,6 +524,10 @@ export default function App() {
                 updateState={updateState}
                 onCheckUpdates={() => checkForUpdates(false)}
                 onApplyLauncherUpdate={() => applyLauncherUpdateNow(false)}
+                onEditionChanged={async () => {
+                  await refreshAll();
+                  await checkForUpdates(true);
+                }}
                 onRefresh={refreshAll}
                 onNavigate={setRoute}
                 onToast={pushToast}
@@ -597,7 +601,7 @@ export default function App() {
                 launcherUpdateApplying={launcherUpdateApplying}
                 onCheckLauncherUpdate={() => checkLauncherUpdateNow(false)}
                 onApplyLauncherUpdate={() => applyLauncherUpdateNow(false)}
-                onCheckUpdates={() => checkForUpdates(false)}
+                onCheckUpdates={(ed) => checkForUpdates(false, ed)}
                 onRefresh={refreshAll}
                 onToast={pushToast}
                 onAskModal={askModal}
@@ -633,7 +637,7 @@ export default function App() {
         snapshot={snapshot}
         updateState={updateState}
         onRefresh={refreshAll}
-        onCheckUpdates={() => checkForUpdates(false)}
+        onCheckUpdates={(ed) => checkForUpdates(false, ed)}
         onClose={() => {
           setWizardOpen(false);
           setWizardDismissed(true);

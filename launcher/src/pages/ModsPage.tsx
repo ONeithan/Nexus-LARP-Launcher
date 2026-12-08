@@ -33,6 +33,14 @@ export function ModsPage({ snapshot, diagnostics, onRefresh, onToast }: ModsPage
   const tel = diagnostics?.telemetry;
   const totalRamGb = (hardware.total_ram_mb / 1024).toFixed(0);
   const is8GbOrLessVram = hardware.gpu.vram_mb <= 8500;
+  const activeEdition: 'nvidia' | 'amd' =
+    config.larp_edition === 'amd'
+      ? 'amd'
+      : config.larp_edition === 'nvidia'
+      ? 'nvidia'
+      : hardware.gpu.vendor === 'AMD'
+      ? 'amd'
+      : 'nvidia';
 
   async function toggleShaderTurbo(
     enabled: boolean,
@@ -657,6 +665,145 @@ export function ModsPage({ snapshot, diagnostics, onRefresh, onToast }: ModsPage
                 </div>
               )}
             </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Card Otimizações AMD Radeon (iceboerg00/larp-amd) */}
+      <div className="nexus-panel rounded-2xl p-5 space-y-4 border border-rose-500/25">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-bold text-white flex items-center gap-2">
+              <Cpu className="w-4 h-4 text-rose-400" />
+              {tr('Otimizações AMD Radeon (iceboerg00/larp-amd)', 'AMD Radeon Optimizations (iceboerg00/larp-amd)')}
+            </h2>
+            <p className="text-xs text-[#A1A1AA] mt-0.5">
+              {tr(
+                'Parâmetros nativos do fork larp-amd para RX 6000 / 7000 / 9000 (também compatível com XeSS/FSR).',
+                'Native larp-amd flags for AMD Radeon RX 6000 / 7000 / 9000 GPUs.',
+              )}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <StatusBadge tone={activeEdition === 'amd' ? 'warning' : 'neutral'}>
+              {activeEdition === 'amd'
+                ? tr('Edição AMD Ativa', 'AMD Edition Active')
+                : tr('Edição NVIDIA Ativa', 'NVIDIA Edition Active')}
+            </StatusBadge>
+            {activeEdition !== 'amd' && (
+              <button
+                type="button"
+                disabled={busy || running_status.running}
+                onClick={async () => {
+                  try {
+                    setBusy(true);
+                    await api.switchLarpEdition('amd');
+                    await onRefresh();
+                    onToast('success', tr('Canal AMD (larp-amd) ativado!', 'AMD channel (larp-amd) enabled!'));
+                  } catch (e) {
+                    onToast('error', formatError(e));
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-rose-500/20 border border-rose-500/40 text-rose-200 hover:bg-rose-500/30 disabled:opacity-40"
+              >
+                {tr('Ativar Canal AMD', 'Switch to AMD')}
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div className="rounded-xl bg-[#09090F] border border-white/10 p-3.5 space-y-2.5">
+            <ToggleSwitch
+              checked={config.amd_compiler_guard}
+              disabled={busy || running_status.running}
+              onChange={async (v) => {
+                try {
+                  setBusy(true);
+                  await api.saveLauncherConfig({ ...config, amd_compiler_guard: v });
+                  await onRefresh();
+                } catch (e) {
+                  onToast('error', formatError(e));
+                } finally {
+                  setBusy(false);
+                }
+              }}
+              label={tr('Compiler Guard SEH (`LARP_COMPILER_GUARD=1`)', 'SEH Compiler Guard (`LARP_COMPILER_GUARD=1`)')}
+              description={tr(
+                'Protege Create*PipelineState contra crashes do driver AMD ao compilar shaders.',
+                'Wraps D3D12 Create*PipelineState calls so driver shader faults do not crash.',
+              )}
+            />
+            <ToggleSwitch
+              checked={config.amd_pipeline_hold_drawn}
+              disabled={busy || running_status.running}
+              onChange={async (v) => {
+                try {
+                  setBusy(true);
+                  await api.saveLauncherConfig({ ...config, amd_pipeline_hold_drawn: v });
+                  await onRefresh();
+                } catch (e) {
+                  onToast('error', formatError(e));
+                } finally {
+                  setBusy(false);
+                }
+              }}
+              label={tr('Hold apenas pipelines desenhados (`LARP_PIPELINE_HOLD=drawn`)', 'Hold drawn pipelines (`LARP_PIPELINE_HOLD=drawn`)')}
+              description={tr(
+                'Libera o menu principal muito mais rápido e compila o restante em segundo plano.',
+                'Lets the main menu start faster while remaining pipelines compile in background.',
+              )}
+            />
+          </div>
+
+          <div className="rounded-xl bg-[#09090F] border border-white/10 p-3.5 space-y-3">
+            <div className="space-y-1.5">
+              <div className="text-xs font-semibold text-white">
+                {tr('Frame Generation na edição AMD', 'Frame Generation on AMD edition')}
+              </div>
+              <SegmentedControl
+                value={config.amd_fg_backend}
+                options={[
+                  { value: 'xess', label: 'XeSS 2×' },
+                  { value: 'fsr', label: 'FSR 2×' },
+                  { value: 'off', label: 'Off' },
+                ]}
+                onChange={async (v) => {
+                  try {
+                    setBusy(true);
+                    await api.saveLauncherConfig({ ...config, amd_fg_backend: v });
+                    await onRefresh();
+                  } catch (e) {
+                    onToast('error', formatError(e));
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              />
+            </div>
+
+            <ToggleSwitch
+              checked={config.amd_antilag2}
+              disabled={busy || running_status.running || config.amd_fg_backend !== 'off'}
+              onChange={async (v) => {
+                try {
+                  setBusy(true);
+                  await api.saveLauncherConfig({ ...config, amd_antilag2: v });
+                  await onRefresh();
+                } catch (e) {
+                  onToast('error', formatError(e));
+                } finally {
+                  setBusy(false);
+                }
+              }}
+              label={tr('AMD Anti-Lag 2 (`LARP_ANTILAG2=1`)', 'AMD Anti-Lag 2 (`LARP_ANTILAG2=1`)')}
+              description={tr(
+                'Ativo apenas quando Frame Generation está em Off (padrão do larp-amd).',
+                'Only active when Frame Generation is set to Off (per larp-amd spec).',
+              )}
+            />
           </div>
         </div>
       </div>

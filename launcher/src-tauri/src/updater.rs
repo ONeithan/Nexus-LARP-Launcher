@@ -16,6 +16,8 @@ use crate::error::{AppError, AppResult};
 use crate::saves::create_save_backup_at;
 
 const RELEASES_API: &str = "https://api.github.com/repos/gamingwithhomie/larp/releases?per_page=15";
+pub const LARP_AMD_RELEASES_API: &str =
+    "https://api.github.com/repos/iceboerg00/larp-amd/releases?per_page=15";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReleaseAssetInfo {
@@ -106,24 +108,52 @@ pub fn classify_asset(
     host_gpu_vendor: &str,
     expected_sha256: Option<String>,
 ) -> ReleaseAssetInfo {
+    classify_asset_for_edition(
+        name,
+        size,
+        download_url,
+        host_gpu_vendor,
+        expected_sha256,
+        "nvidia",
+    )
+}
+
+pub fn classify_asset_for_edition(
+    name: &str,
+    size: u64,
+    download_url: &str,
+    host_gpu_vendor: &str,
+    expected_sha256: Option<String>,
+    edition: &str,
+) -> ReleaseAssetInfo {
     let lower = name.to_lowercase();
+    let is_amd_edition = edition.eq_ignore_ascii_case("amd");
+
     let package_kind = if lower.contains("-full") {
         "FULL".to_string()
-    } else if lower.contains("-update") {
+    } else if lower.contains("update") {
         "UPDATE".to_string()
+    } else if is_amd_edition {
+        "FULL".to_string()
     } else {
         "Outro".to_string()
     };
 
     let platform = if lower.contains("linux") {
         "Linux".to_string()
-    } else if lower.contains("windows") {
+    } else if lower.contains("windows") || is_amd_edition {
         "Windows".to_string()
     } else {
         "Outro".to_string()
     };
 
-    let gpu_channel = if lower.contains("-amd-") || lower.contains("windows-amd") {
+    let gpu_channel = if is_amd_edition {
+        if platform == "Linux" {
+            "Linux".to_string()
+        } else {
+            "AMD".to_string()
+        }
+    } else if lower.contains("-amd-") || lower.contains("windows-amd") {
         "AMD".to_string()
     } else if lower.contains("linux") {
         "Linux".to_string()
@@ -133,6 +163,11 @@ pub fn classify_asset(
 
     let (compatible_with_host, compatibility_note) = if platform != "Windows" {
         (false, "Pacote para Linux/Proton (incompatível com Windows).".to_string())
+    } else if is_amd_edition {
+        (
+            true,
+            "Pacote larp-amd (iceboerg00/larp-amd): otimizado para AMD Radeon RX 6000/7000/9000 e também compatível com NVIDIA/Intel.".to_string(),
+        )
     } else if host_gpu_vendor.eq_ignore_ascii_case("AMD") && gpu_channel == "NVIDIA" {
         (false, "Build focada em NVIDIA; sua GPU detectada é AMD.".to_string())
     } else if host_gpu_vendor.eq_ignore_ascii_case("NVIDIA") && gpu_channel == "AMD" {
@@ -162,14 +197,24 @@ pub fn classify_asset(
     }
 }
 
-pub async fn fetch_releases(host_gpu_vendor: &str) -> AppResult<Vec<ReleaseInfo>> {
+pub async fn fetch_releases(host_gpu_vendor: &str, edition: &str) -> AppResult<Vec<ReleaseInfo>> {
+    let api_url = if edition.eq_ignore_ascii_case("amd") {
+        LARP_AMD_RELEASES_API
+    } else {
+        RELEASES_API
+    };
     let client = reqwest::Client::builder().build()?;
     let resp = client
-        .get(RELEASES_API)
+        .get(api_url)
         .header(USER_AGENT, "Nexus-LARP-Launcher/1.0")
         .send()
-        .await?
-        .error_for_status()?;
+        .await?;
+    if resp.status().as_u16() == 403 {
+        return Err(AppError::Network(
+            "Limite temporário da API do GitHub atingido (HTTP 403). Aguarde alguns minutos e tente novamente.".into(),
+        ));
+    }
+    let resp = resp.error_for_status()?;
     let raw: Vec<GhRelease> = resp.json().await?;
 
     let mut out = Vec::with_capacity(raw.len());
@@ -182,7 +227,14 @@ pub async fn fetch_releases(host_gpu_vendor: &str) -> AppResult<Vec<ReleaseInfo>
             .filter(|a| a.name.to_lowercase().ends_with(".zip"))
             .map(|a| {
                 let sha = sha_map.get(&a.name).cloned();
-                classify_asset(&a.name, a.size, &a.browser_download_url, host_gpu_vendor, sha)
+                classify_asset_for_edition(
+                    &a.name,
+                    a.size,
+                    &a.browser_download_url,
+                    host_gpu_vendor,
+                    sha,
+                    edition,
+                )
             })
             .collect();
 
@@ -361,6 +413,28 @@ pub fn apply_prepared_update(
     )
 }
 
+pub fn find_larp_source_root(extracted_dir: &Path) -> Option<PathBuf> {
+    let has_bin = |dir: &Path| {
+        dir.join("bin").join("larp.exe").is_file() || dir.join("bin").join("larp-amd.exe").is_file()
+    };
+    if has_bin(extracted_dir) {
+        return Some(extracted_dir.to_path_buf());
+    }
+    let larp_sub = extracted_dir.join("Larp");
+    if larp_sub.is_dir() && has_bin(&larp_sub) {
+        return Some(larp_sub);
+    }
+    if let Ok(entries) = fs::read_dir(extracted_dir) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_dir() && has_bin(&p) {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn apply_prepared_update_with_progress(
     app: Option<&tauri::AppHandle>,
@@ -387,22 +461,17 @@ pub fn apply_prepared_update_with_progress(
         }
     };
 
-    let source_root = if extracted_dir.join("Larp").is_dir() {
-        extracted_dir.join("Larp")
-    } else {
-        extracted_dir.to_path_buf()
-    };
-
-    if !source_root.join("bin").join("larp.exe").is_file() {
-        return Err(AppError::Validation(
-            "Pacote extraído não contém bin\\larp.exe válido.".into(),
-        ));
-    }
+    let source_root = find_larp_source_root(extracted_dir).ok_or_else(|| {
+        AppError::Validation("Pacote extraído não contém bin\\larp.exe válido.".into())
+    })?;
 
     fs::create_dir_all(larp_dir)?;
     let dst_bin = larp_dir.join("bin");
     let src_bin = source_root.join("bin");
-    let is_full_bundle = src_bin.join("dlss").is_dir() || src_bin.join("D3D12").is_dir();
+    let is_full_bundle = src_bin.join("dlss").is_dir()
+        || src_bin.join("fsr").is_dir()
+        || src_bin.join("D3D12").is_dir()
+        || src_bin.join("shader-replace").is_dir();
     let is_fresh_install = !dst_bin.join("larp.exe").is_file();
 
     if is_fresh_install && !is_full_bundle {
@@ -524,6 +593,8 @@ pub fn apply_prepared_update_with_progress(
     for f in [
         "BUILD.txt",
         "README.txt",
+        "README.md",
+        "CHANGELOG.md",
         "configure.cmd",
         "series-s.cmd",
         "series-x.cmd",
@@ -533,6 +604,15 @@ pub fn apply_prepared_update_with_progress(
         if s.is_file() {
             fs::copy(&s, larp_dir.join(f))?;
         }
+    }
+    if is_full_bundle
+        && !source_root.join("BUILD.txt").is_file()
+        && larp_dir.join("BUILD.txt").is_file()
+    {
+        let _ = fs::remove_file(larp_dir.join("BUILD.txt"));
+    }
+    if source_root.join("xess").is_dir() {
+        copy_dir_recursive(&source_root.join("xess"), &larp_dir.join("xess"))?;
     }
     // Se options.ini não existia antes, copia o padrão; se já existia, preserva o do usuário.
     if !larp_dir.join("options.ini").exists() && source_root.join("options.ini").is_file() {
@@ -746,6 +826,31 @@ mod tests {
         assert_eq!(fs::read(larp.join("bin").join("larp.exe")).unwrap(), b"FRESH_EXE");
         assert!(!larp.join("Nexus-Rollback").exists());
 
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn classifies_larp_amd_release_assets() {
+        let asset = classify_asset_for_edition(
+            "larp-amd-4.6.1.zip",
+            125_000_000,
+            "https://github.com/iceboerg00/larp-amd/releases/download/amd-4.6.1/larp-amd-4.6.1.zip",
+            "AMD",
+            None,
+            "amd",
+        );
+        assert_eq!(asset.platform, "Windows");
+        assert_eq!(asset.gpu_channel, "AMD");
+        assert_eq!(asset.package_kind, "FULL");
+        assert!(asset.compatible_with_host);
+        assert!(asset.compatibility_note.contains("iceboerg00/larp-amd"));
+
+        let base = std::env::temp_dir().join(format!("nexus-amd-root-{}", std::process::id()));
+        let nested = base.join("larp-amd-4.6.1").join("bin");
+        fs::create_dir_all(&nested).unwrap();
+        fs::write(nested.join("larp.exe"), b"MZ").unwrap();
+        let resolved = find_larp_source_root(&base).expect("deve encontrar raiz aninhada larp-amd");
+        assert_eq!(resolved, base.join("larp-amd-4.6.1"));
         let _ = fs::remove_dir_all(&base);
     }
 }

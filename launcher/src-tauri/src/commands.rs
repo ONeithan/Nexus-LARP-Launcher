@@ -120,7 +120,11 @@ fn effective_paths(cfg: &LauncherConfig) -> (String, String, String, bool) {
 
 #[tauri::command]
 pub fn get_app_state(state: State<'_, AppState>) -> AppResult<AppSnapshot> {
-    let cfg = state.config.lock().unwrap().clone();
+    let mut cfg = state.config.lock().unwrap().clone();
+    if crate::config::recover_game_dir_from_larp_dir(&mut cfg) {
+        let _ = save_config(&cfg);
+        *state.config.lock().unwrap() = cfg.clone();
+    }
     let hardware = detect_hardware(&cfg.larp_dir, &cfg.game_dir);
     let larp_validation = validate_larp_dir(
         &cfg.larp_dir,
@@ -860,10 +864,95 @@ pub fn set_nv_shader_heap_cmd(
 }
 
 #[tauri::command]
-pub async fn fetch_releases_cmd(state: State<'_, AppState>) -> AppResult<Vec<ReleaseInfo>> {
+pub async fn fetch_releases_cmd(
+    state: State<'_, AppState>,
+    edition: Option<String>,
+) -> AppResult<Vec<ReleaseInfo>> {
     let cfg = state.config.lock().unwrap().clone();
     let hw = detect_hardware(&cfg.larp_dir, &cfg.game_dir);
-    fetch_releases(&hw.gpu.vendor).await
+    let chosen = edition
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| {
+            if s.eq_ignore_ascii_case("amd") {
+                "amd"
+            } else {
+                "nvidia"
+            }
+        })
+        .unwrap_or_else(|| crate::config::effective_larp_edition(&cfg, &hw.gpu.vendor));
+    fetch_releases(&hw.gpu.vendor, chosen).await
+}
+
+#[tauri::command]
+pub fn switch_larp_edition_cmd(
+    state: State<'_, AppState>,
+    edition: String,
+) -> AppResult<AppSnapshot> {
+    let normalized = if edition.trim().eq_ignore_ascii_case("amd") {
+        "amd".to_string()
+    } else {
+        "nvidia".to_string()
+    };
+
+    let mut cfg = state.config.lock().unwrap().clone();
+    cfg.larp_edition = normalized.clone();
+    save_config(&cfg)?;
+    *state.config.lock().unwrap() = cfg.clone();
+
+    // Pré-configura upscaler/FG no settings.ini para evitar conflitos DLSS <-> FSR ao trocar edição.
+    if !cfg.larp_dir.trim().is_empty() && !cfg.game_dir.trim().is_empty() {
+        let val = validate_larp_dir(
+            &cfg.larp_dir,
+            cfg.persistent_data_dir.as_deref(),
+            cfg.persistent_cache_dir.as_deref(),
+        );
+        let title_id = read_title_id_from_game_dir(Path::new(cfg.game_dir.trim()));
+        let title_data = Path::new(&val.effective_data_dir).join(&title_id);
+        if fs::create_dir_all(&title_data).is_ok() {
+            let set_path = title_data.join("settings.ini");
+            let mut set_doc = crate::ini::load_ini(&set_path);
+            let cur_up = set_doc
+                .get("picture", "upscaler")
+                .unwrap_or("default")
+                .trim()
+                .to_ascii_lowercase();
+            let cur_fg = set_doc
+                .get("picture", "frame_generator")
+                .unwrap_or("default")
+                .trim()
+                .to_ascii_lowercase();
+            if normalized == "amd" {
+                if matches!(cur_up.as_str(), "dlss" | "default" | "") {
+                    set_doc.set("picture", "upscaler", "fsr");
+                }
+                if matches!(cur_fg.as_str(), "dlss" | "default" | "") {
+                    set_doc.set("picture", "frame_generator", "fsr");
+                }
+            } else {
+                if matches!(cur_up.as_str(), "fsr" | "default" | "") {
+                    set_doc.set("picture", "upscaler", "dlss");
+                }
+                if matches!(cur_fg.as_str(), "fsr" | "default" | "") {
+                    set_doc.set("picture", "frame_generator", "dlss");
+                }
+            }
+            let _ = crate::ini::save_ini(&set_path, &set_doc);
+        }
+    }
+
+    append_launcher_log(
+        "INFO",
+        &format!("Edição LARP alternada para '{}'.", normalized.to_uppercase()),
+    );
+    append_operation_history(
+        "config",
+        &format!("Canal LARP alterado para {}", normalized.to_uppercase()),
+        "Repositório GitHub e flags pré-carregadas atualizados.",
+        true,
+    );
+    get_app_state(state)
 }
 
 #[tauri::command]
@@ -954,6 +1043,7 @@ pub async fn apply_prepared_update_cmd(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     extracted_dir: String,
+    tag_name: Option<String>,
 ) -> AppResult<RollbackSnapshot> {
     ensure_not_running(&state.process)?;
     let cfg = state.config.lock().unwrap().clone();
@@ -971,6 +1061,7 @@ pub async fn apply_prepared_update_cmd(
             .as_ref()
             .map_or("desconhecida", |b| b.version.as_str())
             .to_string();
+        let extracted_path = Path::new(&extracted_dir);
         let res = apply_prepared_update_with_progress(
             Some(&app_c),
             Path::new(cfg_clone.larp_dir.trim()),
@@ -979,8 +1070,32 @@ pub async fn apply_prepared_update_cmd(
             cfg_clone.backup_before_update,
             &title_id,
             &ver,
-            Path::new(&extracted_dir),
+            extracted_path,
         )?;
+        let resolved_tag = tag_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .or_else(|| {
+                extracted_path
+                    .parent()
+                    .and_then(|p| p.file_name())
+                    .map(|n| n.to_string_lossy().to_string())
+                    .filter(|s| !s.is_empty() && !s.starts_with("nexus-"))
+            });
+        if let Some(tag) = resolved_tag {
+            let is_amd = cfg_clone.larp_edition.eq_ignore_ascii_case("amd")
+                || tag.to_ascii_lowercase().contains("amd");
+            let marker = serde_json::json!({
+                "version": tag,
+                "channel": if is_amd { "AMD (larp-amd)" } else { "Windows NVIDIA" }
+            });
+            let _ = fs::write(
+                Path::new(cfg_clone.larp_dir.trim()).join(".nexus-larp-release.json"),
+                marker.to_string(),
+            );
+        }
         let g = Path::new(cfg_clone.game_dir.trim());
         if g.is_dir() {
             let _ = write_game_dir_txt(Path::new(cfg_clone.larp_dir.trim()), g);

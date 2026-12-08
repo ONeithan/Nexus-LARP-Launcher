@@ -29,7 +29,7 @@ interface FirstRunWizardProps {
   snapshot: AppSnapshot;
   updateState: UpdateMonitorState;
   onRefresh: () => Promise<void>;
-  onCheckUpdates: () => Promise<void>;
+  onCheckUpdates: (edition?: 'nvidia' | 'amd') => Promise<void>;
   onClose: () => void;
   onGoManualSettings: () => void;
   onToast: (kind: 'success' | 'error' | 'info', text: string) => void;
@@ -116,9 +116,18 @@ export function FirstRunWizard({
 
   const previewRoot = normalizeNexusRootDisplay(workspaceRoot);
 
+  const wizardEdition: 'nvidia' | 'amd' =
+    snapshot.config.larp_edition === 'amd'
+      ? 'amd'
+      : snapshot.config.larp_edition === 'nvidia'
+      ? 'nvidia'
+      : snapshot.hardware.gpu.vendor === 'AMD'
+      ? 'amd'
+      : 'nvidia';
+
   const installableReleases = useMemo(() => {
     return [...updateState.releases]
-      .filter((r) => (includePrereleases ? true : !r.prerelease))
+      .filter((r) => (includePrereleases || wizardEdition === 'amd' ? true : !r.prerelease))
       .sort((a, b) => compareSemver(b.tag_name, a.tag_name))
       .map((r) => {
         const compatFull = r.assets.filter(
@@ -129,12 +138,17 @@ export function FirstRunWizard({
         );
         return {
           release: r,
-          assets: compatFull.length > 0 ? compatFull : includePrereleases ? fallbackFull : [],
+          assets:
+            compatFull.length > 0
+              ? compatFull
+              : includePrereleases || wizardEdition === 'amd'
+              ? fallbackFull
+              : [],
         };
       })
       .filter((item) => item.assets.length > 0)
       .slice(0, 6);
-  }, [updateState.releases, includePrereleases]);
+  }, [updateState.releases, includePrereleases, wizardEdition]);
 
   async function handlePickGameDir() {
     const dir = await api.pickDirectory(
@@ -201,7 +215,7 @@ export function FirstRunWizard({
         message: tr(`Baixando ${asset.name}...`, `Downloading ${asset.name}...`),
       });
       const prepared = await api.downloadPrepareUpdate(rel.tag_name, asset);
-      await api.applyPreparedUpdate(prepared.extracted_dir);
+      await api.applyPreparedUpdate(prepared.extracted_dir, rel.tag_name);
       await onRefresh();
       setInstalledNow(true);
       setProgress(null);
@@ -394,7 +408,53 @@ export function FirstRunWizard({
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {(() => {
+                const wizardEdition: 'nvidia' | 'amd' =
+                  snapshot.config.larp_edition === 'amd'
+                    ? 'amd'
+                    : snapshot.config.larp_edition === 'nvidia'
+                    ? 'nvidia'
+                    : snapshot.hardware.gpu.vendor === 'AMD'
+                    ? 'amd'
+                    : 'nvidia';
+                return (
+                  <div className="inline-flex items-center rounded-lg bg-[#191927] border border-white/10 p-0.5 text-[11px] font-semibold">
+                    {(['nvidia', 'amd'] as const).map((ed) => {
+                      const selected = wizardEdition === ed;
+                      return (
+                        <button
+                          key={ed}
+                          type="button"
+                          disabled={busy || updateState.checking}
+                          onClick={async () => {
+                            if (selected) return;
+                            try {
+                              setBusy(true);
+                              await api.switchLarpEdition(ed);
+                              await onRefresh();
+                              await onCheckUpdates(ed);
+                            } catch (e) {
+                              onToast('error', formatError(e));
+                            } finally {
+                              setBusy(false);
+                            }
+                          }}
+                          className={`px-2 py-1 rounded-md cursor-pointer disabled:opacity-40 ${
+                            selected
+                              ? ed === 'amd'
+                                ? 'bg-rose-500/25 text-rose-200 border border-rose-500/40'
+                                : 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/40'
+                              : 'text-[#A1A1AA] hover:text-white'
+                          }`}
+                        >
+                          {ed === 'amd' ? 'AMD (larp-amd)' : 'NVIDIA'}
+                        </button>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
               <button
                 type="button"
                 onClick={() => setIncludePrereleases((v) => !v)}

@@ -47,7 +47,7 @@ export function TitleBar({
           NEXUS LARP LAUNCHER
         </span>
         <span className="text-xs font-semibold px-2 py-0.5 rounded-md bg-white/5 text-[#A1A1AA] border border-white/10 shrink-0">
-          v1.0.1
+          v1.0.2
         </span>
         {launcherUpdateVersion && onApplyLauncherUpdate && (
           <button
