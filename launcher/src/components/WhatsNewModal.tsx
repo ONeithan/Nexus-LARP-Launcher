@@ -9,7 +9,7 @@ interface WhatsNewModalProps {
   onClose: () => void;
 }
 
-export const CURRENT_LAUNCHER_VERSION = '1.0.4';
+export const CURRENT_LAUNCHER_VERSION = '1.0.5';
 
 export function WhatsNewModal({ open, onClose }: WhatsNewModalProps) {
   const { tr } = useI18n();
@@ -17,47 +17,25 @@ export function WhatsNewModal({ open, onClose }: WhatsNewModalProps) {
 
   const itemsV103 = [
     {
-      badge: 'v1.0.4 · 30–45+ FPS (8 GB)',
+      badge: 'v1.0.5 · Zero Flicker',
       title: tr(
-        'Fim do gargalo de VRAM 8 GB (PCIe Spill -> 0 MB)',
-        '8 GB VRAM Bottleneck Fix (Zero PCIe Shared Spill)',
+        'Fim do pisca-pisca de texturas, sombras e tela (stream_budget = default)',
+        'Zero Texture / Shadow / Screen Flicker Fix (stream_budget = default)',
       ),
       desc: tr(
-        'O modo "40+ FPS" agora calibra GPUs <= 8.5 GB com texture_detail = 2 levels down + stream_budget = 2048 MB + FG inicial Off (sem estourar 1.1 GB para RAM compartilhada), liberando 30–45+ FPS reais; Cache & Shaders também destaca 1024 MiB como recomendado oficial para 8 GB.',
-        '"40+ FPS" now sets 2 levels down textures + 2048 MB stream_budget + initial FG Off on <= 8.5 GB GPUs to stop 1.1 GB PCIe shared-RAM thrashing and unlock 30–45+ real base FPS, with 1024 MiB nv-profile highlighted for 8 GB cards.',
+        'Em GPUs 8 GB+, stream_budget volta para default (eliminando 60M+ recusas/min de streaming) com texturas 1 level down; removidas flags experimentais (LARP_COPY_MEMO, LARP_QUAD_PREWARM, LARP_WAIT_SPIN_US, LARP_PIPELINE_WAIT_MS, LARP_NO_TEARING) e 7 chaves [untested] agressivas (vrs_enabled, async_compute, small_cull, world_height_shadow etc.).',
+        'Restores stream_budget = default on 8 GB+ GPUs with 1 level down textures (eliminating 60M+/min stream refusals), removes unstable experimental env flags and aggressive [untested] keys, and automatically resets them to default when applying presets.',
       ),
     },
     {
-      badge: 'v1.2.6-rc.2 & Doomsday',
+      badge: 'Doomsday na Home · 30–45+ FPS',
       title: tr(
-        'Novas flags LARP v1.2.6-rc.2 + Paralelismo Máximo no Doomsday NVIDIA',
-        'LARP v1.2.6-rc.2 Performance Flags + Full Doomsday NVIDIA Parallelism',
+        'Importação 1-clique do Doomsday na Home + suporte a doomsday.exe nvprofile',
+        '1-Click Doomsday Import on Home + doomsday.exe nvprofile Support',
       ),
       desc: tr(
-        'Booster atualizado com LARP_DSP_REVERB=0 (menos CPU), LARP_NO_TEARING=1, LARP_PIPELINE_WAIT_MS=8 e LARP_WAIT_SPIN_US=50; no Doomsday NVIDIA, DOOMSDAY_ONE_QUEUE e DOOMSDAY_RECORD_SIDE=off agora são opt-in (automáticos apenas onde necessários) preservando 30–45 FPS nativos.',
-        'Booster now injects LARP_DSP_REVERB=0, LARP_NO_TEARING=1, LARP_PIPELINE_WAIT_MS=8, and LARP_WAIT_SPIN_US=50; on Doomsday NVIDIA, DOOMSDAY_ONE_QUEUE and DOOMSDAY_RECORD_SIDE=off are opt-in so multi-queue and recording priority stay fast.',
-      ),
-    },
-    {
-      badge: 'AMD & Bug Fixes',
-      title: tr(
-        'Fix FSR vs XeSS na AMD (`Az0uss`) + Escudo 0x887A0005 / 0x887A0006',
-        'AMD FSR vs XeSS Override Fix + 0x887A0005 / 0x887A0006 Shield',
-      ),
-      desc: tr(
-        'Corrigido bug onde selecionar FSR como Frame Gen em larp-amd caía para XeSS (`libxess_fg.dll`); padrão AMD agora é FSR (mais rápido em 8 GB), `save_graphics_settings` grava no runtime ativo e Diagnóstico detecta `no list for the copy queue` / `amdxc64.dll`.',
-        'Fixed AMD bug where choosing FSR Frame Gen still loaded XeSS (`libxess_fg.dll`); AMD defaults to FSR, `save_graphics_settings` targets the active runtime, and Diagnostics detects `no list for the copy queue` & `amdxc64.dll`.',
-      ),
-    },
-    {
-      badge: '4-in-1 & EN UI',
-      title: tr(
-        '4 Runtimes Unificados (LARP + Doomsday), Perfis S/X e Inglês Completo',
-        'Unified 4-Runtime Switcher, Series S/X Profiles & Full EN UI',
-      ),
-      desc: tr(
-        'Alternância rápida LARP/Doomsday x NVIDIA/AMD na Home compartilhando saves/cache, tradução 100% EN, Anti-Lag 2, XeSS, Motion Blur, Ray Tracing em lote, presets separados S/X e botão live de rechecagem de controle.',
-        'Quick LARP/Doomsday x NVIDIA/AMD switching on Home sharing saves/cache, 100% EN UI, Anti-Lag 2, XeSS, Motion Blur, Ray Tracing toggles, S/X presets, and live controller re-check.',
+        'Alterne para Doomsday na Tela Inicial e importe sua pasta ou .zip direto acima do botão JOGAR para sair do teto de ~21 FPS de CPU do LARP v1.2.4 e alcançar 30–45+ FPS base; Cache & Shaders agora também suporta doomsday.exe nvprofile.',
+        'Switch to Doomsday directly on Home and import its folder or .zip right above PLAY to unlock 30–45+ real base FPS; Cache & Shaders also supports doomsday.exe nvprofile.',
       ),
     },
   ];
@@ -66,7 +44,7 @@ export function WhatsNewModal({ open, onClose }: WhatsNewModalProps) {
     <Modal
       open={open}
       onClose={onClose}
-      title={tr('O que há de novo — Nexus LARP Launcher v1.0.4', "What's New — Nexus LARP Launcher v1.0.4")}
+      title={tr('O que há de novo — Nexus LARP Launcher v1.0.5', "What's New — Nexus LARP Launcher v1.0.5")}
       footer={
         <button
           type="button"
@@ -82,8 +60,8 @@ export function WhatsNewModal({ open, onClose }: WhatsNewModalProps) {
           <Sparkles className="w-4 h-4 text-[#A78BFA] shrink-0" />
           <span>
             {tr(
-              'Resumo rápido das novidades instaladas nesta atualização. Você pode reabrir esta janela clicando em v1.0.4 na barra superior ou em Configurações.',
-              'Quick summary of new improvements in this update. Reopen anytime by clicking v1.0.4 in the title bar or Settings.',
+              'Resumo rápido das novidades instaladas nesta atualização. Você pode reabrir esta janela clicando em v1.0.5 na barra superior ou em Configurações.',
+              'Quick summary of new improvements in this update. Reopen anytime by clicking v1.0.5 in the title bar or Settings.',
             )}
           </span>
         </div>
@@ -113,10 +91,17 @@ export function WhatsNewModal({ open, onClose }: WhatsNewModalProps) {
             className="text-xs text-[#A78BFA] hover:underline flex items-center gap-1"
           >
             {showPrevious ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-            {tr('Ver novidades anteriores (v1.0.3, v1.0.2 e v1.0.1)', 'View earlier highlights (v1.0.3, v1.0.2 & v1.0.1)')}
+            {tr('Ver novidades anteriores (v1.0.4, v1.0.3, v1.0.2 e v1.0.1)', 'View earlier highlights (v1.0.4, v1.0.3, v1.0.2 & v1.0.1)')}
           </button>
           {showPrevious && (
             <div className="mt-2 space-y-1.5 text-[11px] text-[#A1A1AA] bg-[#09090F] rounded-xl p-3 border border-white/10">
+              <div>
+                <strong className="text-white">v1.0.4:</strong>{' '}
+                {tr(
+                  'Fix AMD FSR vs XeSS, 1024 MiB recomendado para 8 GB, LARP_DSP_REVERB=0 e paralelismo Doomsday NVIDIA.',
+                  'AMD FSR vs XeSS fix, 1024 MiB 8 GB Shader Heap tip, LARP_DSP_REVERB=0, and Doomsday NVIDIA parallelism.',
+                )}
+              </div>
               <div>
                 <strong className="text-white">v1.0.3:</strong>{' '}
                 {tr(

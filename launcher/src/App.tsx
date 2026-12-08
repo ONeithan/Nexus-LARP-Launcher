@@ -425,7 +425,7 @@ export default function App() {
             onGoControls={() => {}}
           />
           <div className="flex-1 flex items-center justify-center text-sm text-[#A1A1AA]">
-            Inicializando Nexus LARP Launcher v1.0.4...
+            Inicializando Nexus LARP Launcher v1.0.5...
           </div>
         </div>
       </I18nProvider>

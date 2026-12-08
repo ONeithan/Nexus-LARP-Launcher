@@ -2,6 +2,13 @@
 
 Todas as alterações relevantes deste projeto estão documentadas em ordem cronológica reversa.
 
+## [1.0.5] (Zero Flicker: `stream_budget = default`, Remoção de Flags/Chaves Instáveis, Import Doomsday na Home & `doomsday.exe nvprofile`) - 2026-12-08
+
+### Adicionado / Corrigido
+- **Correção Zero-Flicker de Texturas, Sombras e Tela (`effective_settings.rs`, `mods.rs`)**: removidas `LARP_COPY_MEMO`, `LARP_QUAD_PREWARM`, `LARP_WAIT_SPIN_US`, `LARP_PIPELINE_WAIT_MS` e `LARP_NO_TEARING` do Booster LARP mantendo apenas `LARP_AUDIO_LOCK=1`, `LARP_OPT_RELEASE_HELD=1`, `LARP_CORES=fast`, `LARP_DSP_REVERB=0`, `LARP_XMA_PRIORITY=1`, `LARP_HELPER_PRIORITY=1`, `LARP_DSTORAGE_STAGING_MB=64`; `safe_stream_budget_for_vram` e `ultra_40fps` restauram `stream_budget = "default"` em GPUs `>= 7.5 GB` (`texture_detail = "1 level down"` em 8 GB), removem as 7 chaves `[untested]` instáveis (`vrs_enabled`, `small_cull_threshold`, `async_compute_enabled`, `world_height_shadow_quality`, `shadow_alpha_*`, `shadow_soft_shadows`) dos presets e as resetam para `"default"`.
+- **Doomsday 1-Clique na Home & `nvprofile` (`HomePage.tsx`, `ModsPage.tsx`, `cache.rs`)**: banner inline acima de `JOGAR` para importar pasta/`.zip` do Doomsday quando selecionado na Home sem instalação prévia; `cache.rs` suporta `doomsday.exe nvprofile` ao inspecionar/aplicar Shader Heap.
+- **Empacotamento `dist's/v1.0.5/`**: `Nexus-LARP-Launcher.exe` (`8.668.672` bytes · SHA-256 `415b078acf19c595f636c0f301f99606f5c676d700a73df33ffb76c58583f70f`) + `SHA256SUMS.txt`.
+
 ## [1.0.4] (Fix 8 GB VRAM Spill 30–45+ FPS, Flags `v1.2.6-rc.2` / `larp-amd 4.6.1`, Doomsday NVIDIA Paralelo & Fix FSR/XeSS AMD) - 2026-12-08
 
 ### Adicionado / Corrigido

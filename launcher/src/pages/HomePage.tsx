@@ -500,6 +500,92 @@ export function HomePage({
             </button>
           </div>
 
+          {config.runtime_engine === 'doomsday' &&
+            (() => {
+              const activeEdition: 'nvidia' | 'amd' =
+                config.larp_edition === 'amd'
+                  ? 'amd'
+                  : config.larp_edition === 'nvidia'
+                  ? 'nvidia'
+                  : /amd/i.test(hardware.gpu.vendor)
+                  ? 'amd'
+                  : 'nvidia';
+              const hasDoomsdayDir = Boolean(
+                activeEdition === 'amd' ? config.doomsday_amd_dir.trim() : config.doomsday_nvidia_dir.trim(),
+              );
+              if (hasDoomsdayDir) return null;
+              return (
+                <div className="rounded-xl border border-cyan-400/45 bg-cyan-500/10 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="text-cyan-100 min-w-0 flex-1">
+                    {tr(
+                      `Doomsday (${activeEdition.toUpperCase()}) ainda não importado (desbloqueia 30–45+ FPS base). Selecione a pasta ou .zip do pacote Doomsday:`,
+                      `Doomsday (${activeEdition.toUpperCase()}) not imported yet (unlocks 30–45+ base FPS). Pick the Doomsday folder or .zip:`,
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={async () => {
+                        try {
+                          const dir = await api.pickDirectory(
+                            tr('Selecionar pasta do Doomsday (ex.: doomsday-0.7.1-nvidia)', 'Select Doomsday folder'),
+                          );
+                          if (!dir) return;
+                          setBusy(true);
+                          const [, info] = await api.importDoomsdayPackage(dir, activeEdition);
+                          await onEditionChanged();
+                          onToast(
+                            'success',
+                            tr(
+                              `Doomsday ${info.version} (${activeEdition.toUpperCase()}) importado! Clique em JOGAR.`,
+                              `Doomsday ${info.version} (${activeEdition.toUpperCase()}) imported! Click PLAY.`,
+                            ),
+                          );
+                        } catch (e) {
+                          onToast('error', formatError(e));
+                        } finally {
+                          setBusy(false);
+                        }
+                      }}
+                      className="nexus-play-glow px-3 py-1.5 rounded-lg text-[11px] font-bold text-white cursor-pointer disabled:opacity-40"
+                    >
+                      {tr('Importar Pasta do Doomsday (30–45+ FPS)', 'Import Doomsday Folder (30–45+ FPS)')}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={async () => {
+                        try {
+                          const zip = await api.pickFile(tr('Selecionar .zip do Doomsday', 'Select Doomsday .zip'), [
+                            { name: 'Zip', extensions: ['zip'] },
+                          ]);
+                          if (!zip) return;
+                          setBusy(true);
+                          const [, info] = await api.importDoomsdayPackage(zip, activeEdition);
+                          await onEditionChanged();
+                          onToast(
+                            'success',
+                            tr(
+                              `Doomsday ${info.version} (${activeEdition.toUpperCase()}) importado!`,
+                              `Doomsday ${info.version} (${activeEdition.toUpperCase()}) imported!`,
+                            ),
+                          );
+                        } catch (e) {
+                          onToast('error', formatError(e));
+                        } finally {
+                          setBusy(false);
+                        }
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-[#09090F] border border-cyan-400/40 text-cyan-200 hover:bg-cyan-500/20 cursor-pointer disabled:opacity-40"
+                    >
+                      {tr('Importar .zip', 'Import .zip')}
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
+
           {(!larp_validation.valid || !game_validation.valid) && (
             <div className="rounded-xl border border-[#FBBF24]/40 bg-[#FBBF24]/10 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex items-start gap-2 text-[#FDE68A] min-w-0 flex-1">
@@ -689,8 +775,8 @@ export function HomePage({
                             'success',
                             is8Gb
                               ? tr(
-                                  'Modo Ultra 40+ FPS (8 GB VRAM) aplicado: texturas 2 levels down + stream 2048 MB + FG Off + Booster para zerar spill PCIe!',
-                                  'Ultra 40+ FPS (8 GB VRAM) applied: 2 levels down textures + 2048 MB stream + FG Off + Booster to eliminate PCIe spill!',
+                                  'Modo Ultra 40+ FPS (sem pisca) aplicado: stream_budget=default + texturas 1 level down + alívio GPU/RT. Para 30–45+ FPS base reais, mude para Doomsday no topo!',
+                                  'Ultra 40+ FPS (flicker-free) applied: stream_budget=default + 1 level down + GPU/RT relief. Switch to Doomsday above for 30–45+ real base FPS!',
                                 )
                               : tr(
                                   'Modo Ultra 40+ FPS + Nexus Turbo Booster aplicados!',

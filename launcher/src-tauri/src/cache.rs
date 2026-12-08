@@ -56,10 +56,14 @@ pub fn query_nv_shader_heap(larp_exe: &Path) -> Option<NvidiaShaderHeapStatus> {
     if !larp_exe.is_file() {
         return None;
     }
+    let is_doomsday = larp_exe
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.eq_ignore_ascii_case("doomsday.exe"));
     let mut cmd = Command::new(larp_exe);
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
-    cmd.arg("nv-profile");
+    cmd.arg(if is_doomsday { "nvprofile" } else { "nv-profile" });
     let out = cmd.output().ok()?;
     let raw = format!(
         "{}{}",
@@ -111,14 +115,23 @@ pub fn apply_nv_shader_heap_elevated(larp_exe: &Path, mb: Option<u32>) -> AppRes
         )));
     }
 
-    let args = match mb {
-        Some(1024) => "nv-profile --mb 1024".to_string(),
-        Some(2048) => "nv-profile --mb 2048".to_string(),
-        None => "nv-profile --remove".to_string(),
-        Some(other) => {
-            return Err(AppError::Validation(format!(
-                "Tamanho de Shader Heap não suportado: {other} MiB (use 1024 ou 2048)"
-            )))
+    let is_doomsday = larp_exe
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.eq_ignore_ascii_case("doomsday.exe"));
+
+    let args = if is_doomsday {
+        "nvprofile".to_string()
+    } else {
+        match mb {
+            Some(1024) => "nv-profile --mb 1024".to_string(),
+            Some(2048) => "nv-profile --mb 2048".to_string(),
+            None => "nv-profile --remove".to_string(),
+            Some(other) => {
+                return Err(AppError::Validation(format!(
+                    "Tamanho de Shader Heap não suportado: {other} MiB (use 1024 ou 2048)"
+                )))
+            }
         }
     };
 

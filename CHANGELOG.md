@@ -2,6 +2,16 @@
 
 Consulte o histórico técnico detalhado em [`docs/CHANGELOG.md`](docs/CHANGELOG.md).
 
+## [1.0.5] (Fim do Pisca-Pisca de Texturas/Sombras, `stream_budget = default`, Doomsday 1-Clique na Home & `doomsday.exe nvprofile`) - 2026-12-08
+- **Eliminação Completa de Texturas/Sombras Piscando (`mods.rs`, `effective_settings.rs`):**
+  - Diagnosticado via `play.log.err` que `stream_budget = 2048` em 8 GB causava **60,3 milhões de recusas/min** de streaming com ~2.77 GB de VRAM ociosa, e que 5 flags experimentais (`LARP_COPY_MEMO`, `LARP_QUAD_PREWARM`, `LARP_WAIT_SPIN_US`, `LARP_PIPELINE_WAIT_MS`, `LARP_NO_TEARING`) + 7 chaves `[untested]` agressivas (`vrs_enabled`, `small_cull_threshold`, `async_compute_enabled`, `world_height_shadow_quality`, `shadow_alpha_shadow_quality`, `shadow_alpha_tinted_shadows`, `shadow_soft_shadows`) causavam flicker de texturas, sombras e tela.
+  - Agora `safe_stream_budget_for_vram` e `Ultra 40+ FPS` usam **`stream_budget = default`** em GPUs `>= 7.5 GB` (`1 level down` em 8 GB), removem todas as flags/chaves causadoras de flicker e resetam as 7 chaves antigas automaticamente para `"default"` ao ativar/trocar preset.
+  - Booster mantém apenas as flags seguras sem flicker (`LARP_CORES=fast`, `LARP_DSP_REVERB=0`, `LARP_AUDIO_LOCK=1`, `LARP_OPT_RELEASE_HELD=1`, `LARP_XMA_PRIORITY=1`, `LARP_HELPER_PRIORITY=1`, `LARP_DSTORAGE_STAGING_MB=64`).
+- **Doomsday 1-Clique na Home + `doomsday.exe nvprofile` (`HomePage.tsx`, `cache.rs`):**
+  - Ao alternar para **Doomsday** na Tela Inicial sem pasta importada, um banner inline exibe botões diretos **"Importar Pasta do Doomsday (30–45+ FPS)"** e **"Importar .zip"** logo acima de `JOGAR`.
+  - `cache.rs` passa a detectar `doomsday.exe` e invocar `nvprofile` (em vez de `nv-profile`).
+- **Entrega final em `dist's/v1.0.5/`**: **`Nexus-LARP-Launcher.exe`** (`8.668.672` bytes · SHA-256 `415b078acf19c595f636c0f301f99606f5c676d700a73df33ffb76c58583f70f`) + **`SHA256SUMS.txt`**.
+
 ## [1.0.4] (Fim do Gargalo 8 GB VRAM / 30–45+ FPS Reais, Flags `v1.2.6-rc.2` / `larp-amd 4.6.1`, Doomsday NVIDIA Paralelo & Fix FSR/XeSS AMD) - 2026-12-08
 - **Fim do Gargalo de 8 GB VRAM (PCIe Shared Spill -> 0 MB — `mods.rs`, `HomePage.tsx`, `CachePage.tsx`):**
   - Diagnosticado via `play.log.err` (em GPU NVIDIA de 8 GB VRAM) que `15 (45) fps` (`10.8–12.8 fps`) ocorria por spill de **1.073 MB** para RAM compartilhada via PCIe + `43.9M/min` recusas de streaming com `nv-profile 2048 MiB` + `1 level down` + `3x FG`.

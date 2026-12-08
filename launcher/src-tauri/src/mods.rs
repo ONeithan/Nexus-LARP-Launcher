@@ -41,8 +41,6 @@ const FPS_BOOST_PICTURE_KEYS: &[(&str, &str)] = &[
 ];
 
 const FPS_BOOST_UNTESTED_KEYS: &[(&str, &str)] = &[
-    ("rt_local_shadows", "low"),
-    ("rt_directional_shadows", "low"),
     ("rt_lod_light_shadows", "off"),
     ("rt_dynamic_shadows", "off"),
     ("shadow_grass_shadows", "low"),
@@ -54,7 +52,6 @@ const FPS_BOOST_UNTESTED_KEYS: &[(&str, &str)] = &[
     ("water_reflection_ssr", "off"),
     ("volumetrics_lighting_quality", "low"),
     ("pom_quality", "low"),
-    ("vrs_enabled", "on"),
     ("object_detail_distance", "0.75"),
 ];
 
@@ -68,12 +65,10 @@ const QUALITY_FPS_PICTURE_STATIC_KEYS: &[(&str, &str)] = &[
     ("frame_rate", "60"),
 ];
 
-/// Em GPUs de 8 GB ou menos, reduz `stream_budget` para `2560` (~1.4 GB abaixo de Series S `3977 MB`)
-/// evitando o efeito "pisca-pisca" (texturas carregando e sumindo) e mantendo fôlego contra eviction do WDDM.
+/// Em GPUs de 8 GB+ usa `"default"` (3977 MB no Series S) para evitar milhões de recusas de streaming e texturas piscando;
+/// só reduz para `"2560"` em GPUs abaixo de 7.5 GB (ex.: 6 GB VRAM).
 pub fn safe_stream_budget_for_vram(gpu_vram_mb: u64) -> &'static str {
-    if gpu_vram_mb >= 10_000 {
-        "3072"
-    } else if gpu_vram_mb > 0 {
+    if gpu_vram_mb > 0 && gpu_vram_mb < 7_500 {
         "2560"
     } else {
         "default"
@@ -109,12 +104,9 @@ const QUALITY_FPS_TIER_QUALITY_UNTESTED: &[(&str, &str)] = &[
     ("water_reflection_ssr", "off"),
     ("bvh_quality", "medium"),
     ("volumetrics_quality", "medium"),
-    ("vrs_enabled", "on"),
 ];
 
 const QUALITY_FPS_TIER_HIGH_FPS_UNTESTED: &[(&str, &str)] = &[
-    ("rt_local_shadows", "low"),
-    ("rt_directional_shadows", "low"),
     ("rt_lod_light_shadows", "off"),
     ("rt_dynamic_shadows", "off"),
     ("shadow_grass_shadows", "low"),
@@ -134,8 +126,6 @@ const QUALITY_FPS_TIER_HIGH_FPS_UNTESTED: &[(&str, &str)] = &[
     ("water_reflection_ssr", "off"),
     ("pom_quality", "low"),
     ("ssro_sample_count", "1"),
-    ("small_cull_threshold", "1"),
-    ("vrs_enabled", "on"),
     ("object_detail_distance", "0.85"),
 ];
 
@@ -184,9 +174,6 @@ const QUALITY_FPS_ALL_UNTESTED_KEYS: &[&str] = &[
 ];
 
 const QUALITY_FPS_TIER_ULTRA_40FPS_UNTESTED: &[(&str, &str)] = &[
-    ("async_compute_enabled", "off"),
-    ("rt_local_shadows", "low"),
-    ("rt_directional_shadows", "low"),
     ("rt_lod_light_shadows", "off"),
     ("rt_dynamic_shadows", "off"),
     ("global_illumination_quality", "low"),
@@ -207,10 +194,6 @@ const QUALITY_FPS_TIER_ULTRA_40FPS_UNTESTED: &[(&str, &str)] = &[
     ("shadow_grass_shadows", "low"),
     ("shadow_particle_shadows", "off"),
     ("shadow_long_shadows", "off"),
-    ("shadow_alpha_shadow_quality", "low"),
-    ("shadow_alpha_tinted_shadows", "off"),
-    ("shadow_soft_shadows", "low"),
-    ("world_height_shadow_quality", "0"),
     ("grass_quality", "low"),
     ("tree_quality", "low"),
     ("tree_tessellation_enabled", "off"),
@@ -221,9 +204,6 @@ const QUALITY_FPS_TIER_ULTRA_40FPS_UNTESTED: &[(&str, &str)] = &[
     ("water_simulation_quality", "low"),
     ("water_surface_wave_sim_quality", "low"),
     ("pom_quality", "low"),
-    ("ssro_sample_count", "1"),
-    ("small_cull_threshold", "2"),
-    ("vrs_enabled", "on"),
     ("object_detail_distance", "0.75"),
 ];
 
@@ -459,10 +439,8 @@ pub fn toggle_fps_boost_mod_at(
         }
         let is_ultra40 = cfg.mod_quality_fps_tier == "ultra_40fps";
         let sb = if is_ultra40 {
-            if gpu_vram_mb > 0 && gpu_vram_mb <= 8_500 {
-                "2048"
-            } else if gpu_vram_mb > 8_500 {
-                "3072"
+            if gpu_vram_mb > 0 && gpu_vram_mb < 7_500 {
+                "2560"
             } else {
                 "default"
             }
@@ -721,10 +699,8 @@ pub fn toggle_quality_fps_boost_mod_at(
         }
         let is_ultra40 = cfg.mod_quality_fps_tier == "ultra_40fps";
         let sb = if is_ultra40 {
-            if gpu_vram_mb > 0 && gpu_vram_mb <= 8_500 {
-                "2048"
-            } else if gpu_vram_mb > 8_500 {
-                "3072"
+            if gpu_vram_mb > 0 && gpu_vram_mb < 7_500 {
+                "2560"
             } else {
                 "default"
             }
@@ -786,7 +762,7 @@ pub fn toggle_quality_fps_boost_mod_at(
             "dlss"
         };
         let safe_tex = if is_ultra40 {
-            if gpu_vram_mb > 0 && gpu_vram_mb <= 8_500 {
+            if gpu_vram_mb > 0 && gpu_vram_mb <= 6_500 {
                 "2 levels down"
             } else if gpu_vram_mb > 12_500 {
                 "full"
@@ -1005,7 +981,7 @@ mod tests {
         assert!(cfg.mod_fps_boost);
         let ms = load_ini(&title_data.join("menu_style.ini"));
         assert_eq!(ms.get("", "console"), Some("series-s"));
-        assert_eq!(ms.get("", "stream_budget"), Some("2560"));
+        assert_eq!(ms.get("", "stream_budget"), Some("default"));
         assert_eq!(ms.get("", "card_budget"), Some("6144"));
         let st = load_ini(&title_data.join("settings.ini"));
         assert_eq!(st.get("picture", "resolution"), Some("1280x720"));
@@ -1074,7 +1050,7 @@ mod tests {
         assert!(cfg.mod_quality_fps_boost);
         let ms = load_ini(&title_data.join("menu_style.ini"));
         assert_eq!(ms.get("", "console"), Some("series-s"));
-        assert_eq!(ms.get("", "stream_budget"), Some("2560"));
+        assert_eq!(ms.get("", "stream_budget"), Some("default"));
         assert_eq!(ms.get("", "card_budget"), Some("6144"));
         assert_eq!(ms.get("", "mfg_unlocker"), Some("1"));
         let st = load_ini(&title_data.join("settings.ini"));
@@ -1087,7 +1063,7 @@ mod tests {
         assert_eq!(st.get("untested", "global_illumination_quality"), Some("low"));
         assert_eq!(st.get("untested", "bvh_quality"), Some("low"));
 
-        // Caso 2: GPU >= 10 GB -> permite stream_budget=3072 e texture_detail=full
+        // Caso 2: GPU >= 10 GB -> mantém stream_budget=default e texture_detail=full
         toggle_quality_fps_boost_mod_at(
             &mut cfg,
             &larp,
@@ -1103,7 +1079,7 @@ mod tests {
         )
         .unwrap();
         let ms_hi = load_ini(&title_data.join("menu_style.ini"));
-        assert_eq!(ms_hi.get("", "stream_budget"), Some("3072"));
+        assert_eq!(ms_hi.get("", "stream_budget"), Some("default"));
         assert_eq!(ms_hi.get("", "card_budget"), None);
         let st_hi = load_ini(&title_data.join("settings.ini"));
         assert_eq!(st_hi.get("picture", "texture_detail"), Some("full"));
@@ -1246,14 +1222,17 @@ mod tests {
         assert_eq!(cfg.mod_quality_fps_tier, "ultra_40fps");
         assert!(cfg.nexus_booster_enabled);
         let ms = load_ini(&title_data.join("menu_style.ini"));
-        assert_eq!(ms.get("", "stream_budget"), Some("2048"));
+        assert_eq!(ms.get("", "stream_budget"), Some("default"));
         let opt = load_ini(&larp.join("options.ini"));
-        assert_eq!(opt.get("", "stream_budget"), Some("2048"));
+        assert_eq!(opt.get("", "stream_budget"), Some("default"));
         let st = load_ini(&title_data.join("settings.ini"));
-        assert_eq!(st.get("picture", "texture_detail"), Some("2 levels down"));
+        assert_eq!(st.get("picture", "texture_detail"), Some("1 level down"));
         assert_eq!(st.get("picture", "upscaler_mode"), Some("performance"));
         assert_eq!(st.get("picture", "motion_blur"), Some("off"));
-        assert_eq!(st.get("untested", "async_compute_enabled"), Some("off"));
+        assert_eq!(st.get("untested", "vrs_enabled"), Some("default"));
+        assert_eq!(st.get("untested", "small_cull_threshold"), Some("default"));
+        assert_eq!(st.get("untested", "async_compute_enabled"), Some("default"));
+        assert_eq!(st.get("untested", "world_height_shadow_quality"), Some("default"));
         assert_eq!(st.get("untested", "mirror_quality"), Some("low"));
         assert_eq!(st.get("untested", "water_simulation_quality"), Some("low"));
 

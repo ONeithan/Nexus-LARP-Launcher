@@ -1,12 +1,21 @@
 # Relatório de Testes e Validação — Nexus LARP Launcher (`docs/TEST-REPORT.md`)
 
 **Data:** 2026-12-08  
-**Versão testada:** `1.0.4` (`Fix 8 GB VRAM Spill 30–45+ FPS`, `LARP v1.2.6-rc.2 / larp-amd 4.6.1 Flags`, `Doomsday NVIDIA Multi-Queue`, `AMD FSR vs XeSS Fix`)  
+**Versão testada:** `1.0.5` (`Zero Flicker stream_budget=default`, `Remoção Flags/Chaves Instáveis`, `Import Doomsday 1-Clique na Home`, `doomsday.exe nvprofile`)  
 **Toolchain:** `rustc 1.100.1` (`stable-x86_64-pc-windows-gnu`), `w64devkit GCC`, `Node v24.18.0`, `npm 11.16.0`
 
 ---
 
-## 1. Resumo dos Resultados Executados na v1.0.4
+## 1. Resumo dos Resultados Executados na v1.0.5
+
+| Suíte / Verificação | Comando / Método | Resultado Real Observado |
+|---|---|---|
+| Backend Rust (`cargo test`) | `cargo test -- --nocapture` (`launcher/src-tauri`) | **43 passed / 0 failed** (`1 ignored` — `live_discord_ipc_handshake_and_set_activity`, zero warnings) — inclui validação de que nenhuma das 5 flags experimentais (`LARP_COPY_MEMO`, `LARP_QUAD_PREWARM`, `LARP_WAIT_SPIN_US`, `LARP_PIPELINE_WAIT_MS`, `LARP_NO_TEARING`) é injetada e de que `stream_budget = default` + reset de `vrs_enabled`/`async_compute_enabled`/`small_cull_threshold`/`world_height_shadow_quality` passam |
+| TypeScript + Vite Build (`v1.0.5`) | `npx tsc --noEmit && npm run build` | **PASSOU** (`exit 0`, `1633` módulos transformados, `2.96s`) |
+| Build Standalone `v1.0.5` | `npm run tauri build -- --no-bundle` + `cargo build --release` (`launcher/standalone-exe`) | **PASSOU** — gerado único **`Nexus-LARP-Launcher.exe`** (`8.668.672` bytes · `ProductVersion='1.0.5'`, `SHA256='415b078acf19c595f636c0f301f99606f5c676d700a73df33ffb76c58583f70f'`) |
+| Smoke Test Isolado Zero-AppData (`v1.0.5`) | Execução de `dist's/v1.0.5/Nexus-LARP-Launcher.exe --root <tmp>\TestDrive` em pasta vazia | **PASSOU** — **`PRODUCT_VERSION=1.0.5`**, **`WORKSPACE_CREATED=True`**, **`PORTABLE_WEBVIEW2=True`**, **`APPDATA_NEW_WEBVIEW2_COUNT=0`**, log `[2026-12-08 20:51:20] [INFO] Nexus LARP Launcher v1.0.5 iniciado.` |
+
+## Histórico Anterior — v1.0.4
 
 | Suíte / Verificação | Comando / Método | Resultado Real Observado |
 |---|---|---|

@@ -309,7 +309,7 @@ export function UpdatesPage({
         <div className="space-y-0.5 text-xs">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-bold text-sm text-white">Nexus LARP Launcher</span>
-            <StatusBadge tone="purple">v{launcherUpdate?.current_version ?? '1.0.4'}</StatusBadge>
+            <StatusBadge tone="purple">v{launcherUpdate?.current_version ?? '1.0.5'}</StatusBadge>
             <StatusBadge tone={launcherUpdate?.update_available ? 'warning' : 'success'}>
               {launcherUpdate?.update_available
                 ? tr(`Nova versão ${launcherUpdate.latest_version}`, `New version ${launcherUpdate.latest_version}`)

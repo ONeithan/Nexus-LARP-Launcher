@@ -294,9 +294,9 @@ export function ModsPage({ snapshot, diagnostics, onRefresh, onToast }: ModsPage
           </div>
           <div className="rounded-xl bg-[#09090F] border border-white/10 p-3 text-[#A1A1AA] space-y-1">
             <div className="font-semibold text-white">
-              {tr('Flags verificados injetados automaticamente:', 'Verified Booster flags injected:')}
+              {tr('Flags verificados sem flicker injetados automaticamente:', 'Zero-flicker Booster flags injected:')}
             </div>
-            <div>• LARP: <code>LARP_CORES=fast</code>, <code>LARP_WAIT_SPIN_US=50</code>, <code>LARP_PIPELINE_WAIT_MS=8</code>, <code>LARP_DSP_REVERB=0</code>, <code>LARP_NO_TEARING=1</code>, <code>LARP_COPY_MEMO=1</code>, <code>LARP_QUAD_PREWARM=1</code>, <code>LARP_AUDIO_LOCK=1</code></div>
+            <div>• LARP: <code>LARP_CORES=fast</code>, <code>LARP_DSP_REVERB=0</code>, <code>LARP_AUDIO_LOCK=1</code>, <code>LARP_OPT_RELEASE_HELD=1</code>, <code>LARP_XMA_PRIORITY=1</code>, <code>LARP_DSTORAGE_STAGING_MB=64</code></div>
             <div>• Doomsday: <code>DOOMSDAY_CORES=fast</code>, <code>DOOMSDAY_FEED_MERGE=1</code>, <code>DOOMSDAY_SEND_ONCE=1</code>, <code>DOOMSDAY_WC_KEEP_MB</code>, <code>DOOMSDAY_DSTORAGE_CACHE_GB=8</code>, <code>DOOMSDAY_STREAMLINE_DIR</code></div>
           </div>
         </div>

@@ -1,5 +1,15 @@
 # PROGRESS — Nexus LARP Launcher
 
+## 2026-12-08 — v1.0.5 (Zero Flicker `stream_budget = default`, Import Doomsday na Home & `doomsday.exe nvprofile` em `dist's/v1.0.5/` — Concluída)
+
+### Entregas e Verificações Reais
+- **Causa raiz real do pisca-pisca (`play.log.err` + `larp-main`):** `stream_budget=2048` gerou `60.359.725` recusas/min (~9 TB acumulados) mesmo com 2.77 GB livres, somado a 5 flags experimentais e 7 chaves `[untested]` agressivas.
+- **Correções (`effective_settings.rs`, `mods.rs`, `cache.rs`, `HomePage.tsx`, `ModsPage.tsx`):** restaurado `stream_budget=default` (`1 level down` em 8 GB), removidas as 5 flags instáveis e as 7 chaves agressivas (resetadas para `"default"`), adicionado `doomsday.exe nvprofile` e banner 1-clique para importar Doomsday direto na Tela Inicial.
+- **Artefato em `dist's/v1.0.5/`:** `Nexus-LARP-Launcher.exe` (`8.668.672` bytes · SHA-256 `415b078acf19c595f636c0f301f99606f5c676d700a73df33ffb76c58583f70f`) + `SHA256SUMS.txt`.
+- **Verificações:** `cargo test` (`43 passed / 0 failed / 1 ignored`), `tsc && vite build` (`1633` módulos, `exit 0`), smoke test isolado Zero-AppData (`PRODUCT_VERSION=1.0.5`, `WORKSPACE_CREATED=True`, `PORTABLE_WEBVIEW2=True`, `APPDATA_NEW_WEBVIEW2_COUNT=0`).
+
+---
+
 ## 2026-12-08 — v1.0.4 (Fix 8 GB VRAM Spill 30–45+ FPS Reais, Flags `v1.2.6-rc.2`, Doomsday NVIDIA Paralelo & Fix FSR/XeSS AMD em `dist's/v1.0.4/` — Concluída)
 
 ### Entregas e Verificações Reais

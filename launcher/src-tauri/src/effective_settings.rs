@@ -540,12 +540,7 @@ pub fn build_launch_preview(cfg: &LauncherConfig, execute: bool) -> LaunchPrevie
                 ("LARP_AUDIO_LOCK", "1"),
                 ("LARP_OPT_RELEASE_HELD", "1"),
                 ("LARP_CORES", "fast"),
-                ("LARP_COPY_MEMO", "1"),
-                ("LARP_QUAD_PREWARM", "1"),
-                ("LARP_WAIT_SPIN_US", "50"),
-                ("LARP_PIPELINE_WAIT_MS", "8"),
                 ("LARP_DSP_REVERB", "0"),
-                ("LARP_NO_TEARING", "1"),
                 ("LARP_XMA_PRIORITY", "1"),
                 ("LARP_HELPER_PRIORITY", "1"),
                 ("LARP_DSTORAGE_STAGING_MB", "64"),
@@ -1042,25 +1037,28 @@ mod tests {
             .contains(&("LARP_CORES".to_string(), "fast".to_string())));
         assert!(p_larp
             .env_vars
-            .contains(&("LARP_COPY_MEMO".to_string(), "1".to_string())));
-        assert!(p_larp
-            .env_vars
-            .contains(&("LARP_QUAD_PREWARM".to_string(), "1".to_string())));
-        assert!(p_larp
-            .env_vars
-            .contains(&("LARP_WAIT_SPIN_US".to_string(), "50".to_string())));
-        assert!(p_larp
-            .env_vars
-            .contains(&("LARP_PIPELINE_WAIT_MS".to_string(), "8".to_string())));
-        assert!(p_larp
-            .env_vars
             .contains(&("LARP_DSP_REVERB".to_string(), "0".to_string())));
         assert!(p_larp
             .env_vars
-            .contains(&("LARP_NO_TEARING".to_string(), "1".to_string())));
+            .contains(&("LARP_XMA_PRIORITY".to_string(), "1".to_string())));
+        assert!(p_larp
+            .env_vars
+            .contains(&("LARP_HELPER_PRIORITY".to_string(), "1".to_string())));
         assert!(p_larp
             .env_vars
             .contains(&("LARP_DSTORAGE_STAGING_MB".to_string(), "64".to_string())));
+        for unsafe_key in [
+            "LARP_COPY_MEMO",
+            "LARP_QUAD_PREWARM",
+            "LARP_WAIT_SPIN_US",
+            "LARP_PIPELINE_WAIT_MS",
+            "LARP_NO_TEARING",
+        ] {
+            assert!(
+                !p_larp.env_vars.iter().any(|(k, _)| k == unsafe_key),
+                "Flag experimental instável não deve ser injetada: {unsafe_key}"
+            );
+        }
 
         // Safety override: GPU AMD com settings.ini ainda em `dlss` redireciona para `fsr`
         let dd_data = dd_amd.join("data").join("7952987A");
