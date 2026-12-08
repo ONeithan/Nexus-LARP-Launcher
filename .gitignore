@@ -1,0 +1,25 @@
+# Binaries, packaged distributions & third-party references
+dist's/
+dist/
+larp-main/
+larp-v*/
+v3.0.0/
+.remote-code-express/
+
+# Frontend & Rust build outputs
+launcher/dist/
+launcher/node_modules/
+launcher/src-tauri/target/
+launcher/src-tauri/gen/
+launcher/standalone-exe/target/
+launcher/standalone-exe/payload.zip
+**/.cargo/config.toml
+
+# Logs, backups, local archives & OS metadata
+docs/REGRAS.md
+docs/planejamentos/
+docs/SAVE-RECOVERY.md
+*.log
+*.zip
+Thumbs.db
+.DS_Store

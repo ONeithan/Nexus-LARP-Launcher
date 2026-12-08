@@ -1,0 +1,914 @@
+import { useEffect, useState } from 'react';
+import { convertFileSrc } from '@tauri-apps/api/core';
+import {
+  AlertCircle,
+  AlertTriangle,
+  CheckCircle2,
+  Cpu,
+  Download,
+  FolderCog,
+  Gamepad2,
+  HardDrive,
+  Image as ImageIcon,
+  Layers,
+  Play,
+  RefreshCw,
+  Save,
+  ShieldCheck,
+  Sparkles,
+  Square,
+  Terminal,
+  X,
+} from 'lucide-react';
+import heroAssetUrl from '../assets/game/gta-vi-hero.jpg';
+import { Modal } from '../components/Modal';
+import { ChoiceButtons } from '../components/ui/ChoiceButtons';
+import { SegmentedControl } from '../components/ui/SegmentedControl';
+import { StatusBadge } from '../components/ui/StatusBadge';
+import { ToggleSwitch } from '../components/ui/ToggleSwitch';
+import { useI18n } from '../i18n';
+import { translateValue } from '../lib/labels';
+import { api, formatError } from '../lib/tauri';
+import type {
+  AllIniSettings,
+  AppSnapshot,
+  ControllersStatusReport,
+  DiagnosticsReport,
+  DryRunResult,
+  LaunchPreview,
+  NavRoute,
+  NvidiaShaderHeapStatus,
+  SaveScanResult,
+  UpdateMonitorState,
+} from '../types/api';
+
+interface HomePageProps {
+  snapshot: AppSnapshot;
+  ini: AllIniSettings | null;
+  nvHeap: NvidiaShaderHeapStatus | null;
+  controllers: ControllersStatusReport | null;
+  saves: SaveScanResult | null;
+  diagnostics: DiagnosticsReport | null;
+  updateState: UpdateMonitorState;
+  onCheckUpdates: () => Promise<void>;
+  onRefresh: () => Promise<void>;
+  onNavigate: (r: NavRoute) => void;
+  onToast: (kind: 'success' | 'error' | 'info', text: string) => void;
+  onOpenMigration: () => void;
+}
+
+export function HomePage({
+  snapshot,
+  nvHeap,
+  controllers,
+  saves,
+  diagnostics,
+  updateState,
+  onCheckUpdates,
+  onRefresh,
+  onNavigate,
+  onToast,
+  onOpenMigration,
+}: HomePageProps) {
+  const { lang, tr } = useI18n();
+  const {
+    config,
+    hardware,
+    larp_validation,
+    game_validation,
+    running_status,
+    profiles,
+    effective_settings: eff,
+  } = snapshot;
+
+  const activeProfile =
+    profiles.find((p) => p.id === config.active_profile_id) ?? profiles[0] ?? null;
+
+  const [busy, setBusy] = useState(false);
+  const [dryRun, setDryRun] = useState<DryRunResult | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [launchPreview, setLaunchPreview] = useState<LaunchPreview | null>(null);
+  const [noControllerModalOpen, setNoControllerModalOpen] = useState(false);
+
+  const heroSrc = config.custom_cover_path
+    ? convertFileSrc(config.custom_cover_path)
+    : heroAssetUrl;
+
+  const primarySave =
+    saves?.containers.find((c) => c.valid && c.is_manual_slot) ??
+    saves?.containers.find((c) => c.valid) ??
+    null;
+
+  useEffect(() => {
+    if (previewOpen) {
+      api.getLaunchPreview(true).then(setLaunchPreview).catch(() => {});
+    }
+  }, [previewOpen, snapshot]);
+
+  async function applyQuickField(patch: {
+    picture?: Record<string, string>;
+    options?: Record<string, string>;
+    menu?: Record<string, string>;
+  }) {
+    if (running_status.running) {
+      onToast('error', tr('Feche o jogo antes de gravar alterações nos INIs.', 'Close the game before writing INI changes.'));
+      return;
+    }
+    try {
+      setBusy(true);
+      await api.saveGraphicsSettings({
+        settings_picture: patch.picture ?? {},
+        settings_untested: {},
+        settings_layer: {},
+        options_ini: patch.options ?? {},
+        menu_style_ini: patch.menu ?? {},
+      });
+      await onRefresh();
+      onToast('success', tr('Ajuste salvo com sucesso.', 'Setting saved successfully.'));
+    } catch (e) {
+      onToast('error', formatError(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function executeLaunchNow() {
+    try {
+      setBusy(true);
+      setNoControllerModalOpen(false);
+      await api.launchGame();
+      await onRefresh();
+      onToast('info', tr('Jogo iniciado via bin\\larp.exe --execute.', 'Game launched via bin\\larp.exe --execute.'));
+    } catch (e) {
+      onToast('error', formatError(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handlePlayClick() {
+    if (running_status.running) return;
+    if (config.warn_no_controller && controllers && !controllers.any_connected) {
+      setNoControllerModalOpen(true);
+      return;
+    }
+    await executeLaunchNow();
+  }
+
+  async function handleForceXboxAndLaunch() {
+    try {
+      setBusy(true);
+      await api.saveControlsSettings({}, { prompts: 'xbox' });
+      await onRefresh();
+      await executeLaunchNow();
+    } catch (e) {
+      onToast('error', formatError(e));
+      setBusy(false);
+    }
+  }
+
+  async function handleDryRun() {
+    try {
+      setBusy(true);
+      const res = await api.dryRunLarp();
+      setDryRun(res);
+      onToast(
+        res.success ? 'success' : 'error',
+        res.success
+          ? 'Dry-run concluído sem iniciar a janela do jogo (código 0).'
+          : `Dry-run retornou código ${res.exit_code ?? '—'}.`,
+      );
+    } catch (e) {
+      onToast('error', formatError(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function pickCoverImage() {
+    const picked = await api.pickFile('Selecionar imagem de capa local', [
+      { name: 'Imagens', extensions: ['png', 'jpg', 'jpeg', 'webp'] },
+    ]);
+    if (!picked) return;
+    try {
+      await api.saveLauncherConfig({ ...config, custom_cover_path: picked });
+      await onRefresh();
+      onToast('success', 'Capa atualizada.');
+    } catch (e) {
+      onToast('error', formatError(e));
+    }
+  }
+
+  async function dismissMigrationBanner() {
+    try {
+      await api.saveLauncherConfig({ ...config, migration_banner_dismissed: true });
+      await onRefresh();
+    } catch {
+      // ignora
+    }
+  }
+
+  const showMigrationBanner =
+    (!config.persistent_data_dir || !config.persistent_cache_dir) &&
+    !config.migration_banner_dismissed;
+
+  return (
+    <div className="space-y-3.5 w-full">
+      {/* Linha 1: Poster 4:3 exato sem cortes à esquerda + Painel JOGAR & Mods à direita */}
+      <section className="flex flex-col lg:flex-row gap-4 items-stretch">
+        {/* Arte 4:3 completa sem corte, texto ou gradiente por cima */}
+        <div className="w-full lg:w-[356px] xl:w-[384px] shrink-0 aspect-[4/3] rounded-2xl overflow-hidden border border-white/10 shadow-2xl bg-[#09090F] flex items-center justify-center">
+          <img
+            src={heroSrc}
+            alt="Grand Theft Auto VI"
+            className="w-full h-full object-contain select-none"
+          />
+        </div>
+
+        {/* Painel de Ação ao lado da imagem */}
+        <div className="flex-1 min-w-0 nexus-panel rounded-2xl p-4 flex flex-col justify-between gap-2.5">
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <StatusBadge tone="purple">
+                LARP {larp_validation.build_info?.version ?? '—'}
+              </StatusBadge>
+              <StatusBadge tone="info">ID {game_validation.title_id}</StatusBadge>
+              <StatusBadge tone={eff.profile_in_sync ? 'success' : 'warning'}>
+                {eff.profile_in_sync
+                  ? activeProfile?.name ?? tr('Sincronizado', 'Synced')
+                  : tr('Personalizado', 'Custom')}
+              </StatusBadge>
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <h1 className="text-2xl font-extrabold tracking-tight text-white">
+                Grand Theft Auto VI
+              </h1>
+              {!eff.profile_in_sync && activeProfile && !running_status.running && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={async () => {
+                    try {
+                      setBusy(true);
+                      await api.activateProfile(activeProfile.id);
+                      await onRefresh();
+                      onToast(
+                        'success',
+                        tr(
+                          `Perfil "${activeProfile.name}" sincronizado.`,
+                          `Profile "${activeProfile.name}" synced.`,
+                        ),
+                      );
+                    } catch (e) {
+                      onToast('error', formatError(e));
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                  className="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-[#8B5CF6]/20 border border-[#8B5CF6]/45 text-[#A78BFA] hover:bg-[#8B5CF6]/35 shrink-0"
+                >
+                  {tr('Sincronizar INI', 'Sync INI')}
+                </button>
+              )}
+            </div>
+
+            <div className="text-xs text-[#A1A1AA] truncate">
+              {translateValue('console', eff.console.value, lang)} ·{' '}
+              {translateValue('resolution', eff.resolution.value, lang)} ·{' '}
+              {translateValue('frame_rate', eff.frame_rate.value, lang)} ·{' '}
+              {translateValue('upscaler', eff.upscaler.value, lang)} (
+              {translateValue('upscaler_mode', eff.upscaler_mode.value, lang)})
+            </div>
+          </div>
+
+          {/* Botões de Lançamento */}
+          <div className="flex items-center gap-2">
+            {running_status.running ? (
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await api.terminateRunningGame();
+                    await onRefresh();
+                    onToast('info', tr('Sessão encerrada.', 'Session stopped.'));
+                  } catch (e) {
+                    onToast('error', formatError(e));
+                  }
+                }}
+                className="flex-1 py-3 rounded-xl text-sm font-bold bg-rose-600 hover:bg-rose-500 text-white shadow-lg flex items-center justify-center gap-2"
+              >
+                <Square className="w-4 h-4 fill-current" />
+                {tr('Encerrar sessão', 'Stop Session')}
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={busy || !larp_validation.valid || !game_validation.valid}
+                onClick={handlePlayClick}
+                className="nexus-play-glow flex-1 py-3 rounded-xl text-base font-extrabold tracking-wide text-white flex items-center justify-center gap-2 disabled:opacity-40 cursor-pointer"
+              >
+                <Play className="w-5 h-5 fill-current" />
+                {tr('JOGAR', 'PLAY')}
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setPreviewOpen((v) => !v)}
+              title={tr('Prévia técnica de linha de comando e env vars', 'Command line & env vars preview')}
+              className="p-3 rounded-xl bg-[#09090F] border border-white/15 hover:border-[#8B5CF6] text-[#D4D4D8]"
+            >
+              <Terminal className="w-4 h-4 text-[#A78BFA]" />
+            </button>
+            <button
+              type="button"
+              disabled={busy || running_status.running}
+              onClick={handleDryRun}
+              title={tr('Testar inicialização (Dry-run)', 'Test startup (Dry-run)')}
+              className="p-3 rounded-xl bg-[#09090F] border border-white/15 hover:border-white/30 text-[#34D399] disabled:opacity-40"
+            >
+              <ShieldCheck className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={pickCoverImage}
+              title={tr('Trocar imagem de capa', 'Change cover image')}
+              className="p-3 rounded-xl bg-[#09090F] border border-white/15 hover:border-white/30 text-[#A1A1AA] hover:text-white"
+            >
+              <ImageIcon className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* Switches Rápidos de Mods Nexus: Shaders (independente) + Seletor de Perfil FPS (Off | FPS 30+ | Qual.+FPS) */}
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 pt-0.5">
+            <div className="rounded-xl bg-[#09090F] border border-white/10 px-2.5 py-1 flex items-center justify-between gap-1.5 shrink-0">
+              <div className="text-[11px] font-semibold text-[#F4F4F5] flex items-center gap-1">
+                <Sparkles className="w-3 h-3 text-[#A78BFA] shrink-0" />
+                <span>{tr('Shaders', 'Shaders')}</span>
+              </div>
+              <div className="shrink-0 scale-90 origin-right">
+                <ToggleSwitch
+                  checked={config.mod_shader_turbo_cache}
+                  disabled={busy}
+                  onChange={async (v) => {
+                    try {
+                      setBusy(true);
+                      await api.setShaderTurboMod(v);
+                      await onRefresh();
+                      onToast(
+                        'success',
+                        v
+                          ? tr('Mod Turbo Shaders ativado.', 'Turbo Shaders Mod enabled.')
+                          : tr('Mod Turbo Shaders desativado.', 'Turbo Shaders Mod disabled.'),
+                      );
+                    } catch (e) {
+                      onToast('error', formatError(e));
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                />
+              </div>
+            </div>
+
+            <div
+              className="flex-1 min-w-0 rounded-xl bg-[#09090F] border border-white/10 p-1 flex items-center gap-1"
+              title={tr(
+                'FPS 30+ e Qual.+FPS são presets exclusivos entre si (resolução e texturas diferentes).',
+                'FPS 30+ and Qual.+FPS are mutually exclusive presets (different resolution & texture targets).',
+              )}
+            >
+              {(
+                [
+                  { id: 'off', label: tr('FPS Mod: Off', 'FPS Mod: Off'), activeClass: 'bg-white/10 text-white' },
+                  { id: 'fps30', label: 'FPS 30+', activeClass: 'bg-[#34D399]/20 text-[#34D399] border border-[#34D399]/40' },
+                  { id: 'quality', label: 'Qual.+FPS', activeClass: 'bg-[#38BDF8]/20 text-[#38BDF8] border border-[#38BDF8]/40' },
+                ] as const
+              ).map((mode) => {
+                const currentMode = config.mod_quality_fps_boost
+                  ? 'quality'
+                  : config.mod_fps_boost
+                  ? 'fps30'
+                  : 'off';
+                const active = currentMode === mode.id;
+                return (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    disabled={busy}
+                    onClick={async () => {
+                      if (active) return;
+                      try {
+                        setBusy(true);
+                        if (mode.id === 'off') {
+                          if (config.mod_quality_fps_boost) await api.setQualityFpsBoostMod(false);
+                          if (config.mod_fps_boost) await api.setFpsBoostMod(false);
+                          onToast('success', tr('Mods FPS desativados e INIs restaurados.', 'FPS Mods disabled and INIs restored.'));
+                        } else if (mode.id === 'fps30') {
+                          await api.setFpsBoostMod(true);
+                          onToast('success', tr('Mod FPS Boost 30+ aplicado (snapshot salvo).', 'FPS Boost 30+ applied (snapshot saved).'));
+                        } else {
+                          await api.setQualityFpsBoostMod(true);
+                          onToast('success', tr('Mod Qualidade + Alto FPS aplicado mantendo sua resolução.', 'Quality + High FPS Mod applied keeping your resolution.'));
+                        }
+                        await onRefresh();
+                      } catch (e) {
+                        onToast('error', formatError(e));
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                    className={`flex-1 py-1 px-2 rounded-lg text-[11px] font-semibold transition-colors truncate disabled:opacity-40 cursor-pointer ${
+                      active ? mode.activeClass : 'text-[#A1A1AA] hover:text-white'
+                    }`}
+                  >
+                    {mode.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Prévia Técnica Expansível */}
+      {previewOpen && launchPreview && (
+        <section className="nexus-panel rounded-2xl p-4 space-y-2.5">
+          <div className="flex items-center justify-between text-xs font-semibold text-[#F4F4F5]">
+            <span className="flex items-center gap-2">
+              <Terminal className="w-4 h-4 text-[#A78BFA]" /> Prévia Técnica Exata de Inicialização
+            </span>
+            <button type="button" onClick={() => setPreviewOpen(false)} className="text-[#A1A1AA] hover:text-white">
+              Fechar
+            </button>
+          </div>
+          <div className="bg-[#09090F] border border-white/10 rounded-xl p-2.5 font-mono text-xs text-emerald-300 overflow-x-auto">
+            {launchPreview.full_command_line}
+          </div>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5 text-[11px]">
+            <div className="bg-[#09090F] border border-white/10 rounded-xl p-2.5 max-h-28 overflow-y-auto font-mono text-[#D4D4D8]">
+              {launchPreview.env_vars.map(([k, v]) => (
+                <div key={k} className="truncate">
+                  <span className="text-[#A1A1AA]">{k}=</span>
+                  {v}
+                </div>
+              ))}
+            </div>
+            <div className="bg-[#09090F] border border-white/10 rounded-xl p-2.5 font-mono text-[#A1A1AA] space-y-0.5">
+              <div>Data: {launchPreview.effective_data_dir}</div>
+              <div>Cache: {launchPreview.effective_cache_dir}</div>
+              <div>Pipelines: {launchPreview.effective_pipeline_cache_dir}</div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Linha 2: 4 Chips Compactos de Status Real */}
+      <section className="grid grid-cols-2 xl:grid-cols-4 gap-3">
+        <button
+          type="button"
+          onClick={() => onNavigate('cache')}
+          className="nexus-surface rounded-xl px-3.5 py-2.5 text-left hover:border-[#8B5CF6]/40 transition-colors"
+        >
+          <div className="flex items-center justify-between text-[11px] text-[#A1A1AA]">
+            <span className="flex items-center gap-1.5 font-medium">
+              <Cpu className="w-3.5 h-3.5 text-[#A78BFA]" /> GPU & Shader Heap
+            </span>
+            <StatusBadge tone={nvHeap?.heap_mb === 2048 ? 'success' : 'warning'}>
+              {nvHeap?.heap_mb ? `${nvHeap.heap_mb} MiB` : tr('Padrão', 'Default')}
+            </StatusBadge>
+          </div>
+          <div className="text-xs font-semibold text-[#F4F4F5] mt-1 truncate">{hardware.gpu.name}</div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('controls')}
+          className="nexus-surface rounded-xl px-3.5 py-2.5 text-left hover:border-[#8B5CF6]/40 transition-colors"
+        >
+          <div className="flex items-center justify-between text-[11px] text-[#A1A1AA]">
+            <span className="flex items-center gap-1.5 font-medium">
+              <Gamepad2 className="w-3.5 h-3.5 text-[#A78BFA]" /> {tr('Controle', 'Controller')}
+            </span>
+            <StatusBadge tone={controllers?.any_connected ? 'success' : 'neutral'}>
+              {controllers?.any_connected ? tr('Conectado', 'Connected') : tr('Desconectado', 'Disconnected')}
+            </StatusBadge>
+          </div>
+          <div className="text-xs font-semibold text-[#F4F4F5] mt-1 truncate">
+            {controllers?.controllers[0]?.display_name ?? tr('Nenhum controle XInput', 'No XInput controller')}
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('saves')}
+          className="nexus-surface rounded-xl px-3.5 py-2.5 text-left hover:border-[#8B5CF6]/40 transition-colors"
+        >
+          <div className="flex items-center justify-between text-[11px] text-[#A1A1AA]">
+            <span className="flex items-center gap-1.5 font-medium">
+              <Save className="w-3.5 h-3.5 text-[#A78BFA]" /> {tr('Save Principal', 'Primary Save')}
+            </span>
+            <StatusBadge tone={saves?.conflict_warning ? 'warning' : primarySave?.valid ? 'success' : 'neutral'}>
+              {primarySave?.progress_percent !== null && primarySave?.progress_percent !== undefined
+                ? `${primarySave.progress_percent.toFixed(2)}%`
+                : primarySave ? tr('Válido', 'Valid') : tr('Sem slot', 'No slot')}
+            </StatusBadge>
+          </div>
+          <div className="text-xs font-semibold text-[#F4F4F5] mt-1 truncate">
+            {primarySave?.mission_title ?? primarySave?.container_name ?? tr('Nenhum slot', 'No slot')}
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('diagnostics')}
+          className="nexus-surface rounded-xl px-3.5 py-2.5 text-left hover:border-[#8B5CF6]/40 transition-colors"
+        >
+          <div className="flex items-center justify-between text-[11px] text-[#A1A1AA]">
+            <span className="flex items-center gap-1.5 font-medium">
+              <HardDrive className="w-3.5 h-3.5 text-[#A78BFA]" /> {tr('Saúde & Disco', 'Health & Disk')}
+            </span>
+            <StatusBadge
+              tone={
+                larp_validation.valid && game_validation.valid && (diagnostics?.active_issue_count ?? 0) === 0
+                  ? 'success'
+                  : 'warning'
+              }
+            >
+              {larp_validation.valid && game_validation.valid
+                ? tr('Operacional', 'Operational')
+                : tr('Verificar', 'Check')}
+            </StatusBadge>
+          </div>
+          <div className="text-xs font-semibold text-[#F4F4F5] mt-1 truncate">
+            {hardware.larp_storage
+              ? `${hardware.larp_storage.drive} ${hardware.larp_storage.bus_type} (${hardware.larp_storage.free_gb.toFixed(0)} GB ${tr('livres', 'free')})`
+              : config.larp_dir || tr('Configure nas Configurações', 'Configure in Settings')}
+          </div>
+        </button>
+      </section>
+
+      {/* Campo Dedicado na Tela Inicial: Monitoramento Contínuo de Atualizações do LARP */}
+      <section
+        className={`rounded-xl border px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs ${
+          updateState.availableUpdate
+            ? 'bg-gradient-to-r from-amber-500/15 via-[#8B5CF6]/15 to-[#11111B] border-amber-400/45 shadow-[0_0_20px_rgba(245,158,11,0.12)]'
+            : 'nexus-surface'
+        }`}
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          {updateState.checking ? (
+            <RefreshCw className="w-4 h-4 text-[#A78BFA] animate-spin shrink-0" />
+          ) : updateState.availableUpdate ? (
+            <Download className="w-4 h-4 text-amber-300 shrink-0" />
+          ) : (
+            <CheckCircle2 className="w-4 h-4 text-[#34D399] shrink-0" />
+          )}
+          <div className="min-w-0 truncate">
+            <span className="font-semibold text-[#F4F4F5]">
+              {tr('Atualizações do LARP', 'LARP Updates')}:
+            </span>{' '}
+            {updateState.checking ? (
+              <span className="text-[#D4D4D8]">
+                {tr('Verificando novas versões no GitHub...', 'Checking GitHub for new releases...')}
+              </span>
+            ) : updateState.availableUpdate ? (
+              <span className="text-amber-200 font-medium">
+                {tr(
+                  `Nova versão disponível (${larp_validation.build_info?.version ?? '—'} → ${updateState.availableUpdate.tag_name})`,
+                  `New version available (${larp_validation.build_info?.version ?? '—'} → ${updateState.availableUpdate.tag_name})`,
+                )}
+              </span>
+            ) : updateState.error ? (
+              <span className="text-[#A1A1AA]">
+                {tr('Sem conexão no momento para checar updates.', 'Unable to reach GitHub right now.')}
+              </span>
+            ) : (
+              <span className="text-[#D4D4D8]">
+                {tr(
+                  `Atualizado (${larp_validation.build_info?.version ?? '—'})`,
+                  `Up to date (${larp_validation.build_info?.version ?? '—'})`,
+                )}
+                {updateState.lastCheckedAt && (
+                  <span className="text-[#A1A1AA]">
+                    {' '}
+                    · {tr('Última verificação:', 'Last check:')}{' '}
+                    {new Date(updateState.lastCheckedAt).toLocaleTimeString(lang === 'en-US' ? 'en-US' : 'pt-BR', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </span>
+                )}
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {updateState.availableUpdate && (
+            <button
+              type="button"
+              onClick={() => onNavigate('updates')}
+              className="nexus-play-glow px-3.5 py-1.5 rounded-lg font-semibold text-white flex items-center gap-1.5"
+            >
+              <Download className="w-3.5 h-3.5" />
+              {tr('Atualizar agora', 'Update now')}
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={updateState.checking}
+            onClick={() => onCheckUpdates()}
+            className="px-3 py-1.5 rounded-lg bg-[#09090F] border border-white/15 hover:border-[#8B5CF6] text-[#F4F4F5] font-medium flex items-center gap-1.5 disabled:opacity-40"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${updateState.checking ? 'animate-spin' : ''}`} />
+            {tr('Verificar', 'Check')}
+          </button>
+        </div>
+      </section>
+
+      {/* Linha 3: Ajustes Rápidos + Perfis Compactados para caber sem scroll */}
+      <section className="grid grid-cols-1 xl:grid-cols-12 gap-3.5">
+        <div className="xl:col-span-8 nexus-panel rounded-2xl p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-bold text-[#F4F4F5]">{tr('Ajustes Rápidos', 'Quick Settings')}</h2>
+            <div className="flex items-center gap-3 text-xs">
+              <button
+                type="button"
+                onClick={() => onNavigate('mods')}
+                className="text-[#34D399] hover:underline font-medium"
+              >
+                {tr('Configurar Mods & Boost →', 'Configure Mods & Boost →')}
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('graphics')}
+                className="text-[#A78BFA] hover:underline font-medium"
+              >
+                {tr('Gráficos avançados →', 'Advanced graphics →')}
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <div className="text-[11px] font-semibold text-[#A1A1AA]">Console</div>
+              <SegmentedControl
+                size="sm"
+                value={eff.console.value}
+                disabled={busy || running_status.running}
+                onChange={(v) => applyQuickField({ menu: { console: v } })}
+                options={[
+                  { value: 'series-s', label: 'Series S' },
+                  { value: 'series-x', label: 'Series X' },
+                ]}
+              />
+            </div>
+
+            <div className="space-y-1">
+              <div className="text-[11px] font-semibold text-[#A1A1AA]">{tr('Modo de Tela & Limite FPS', 'Display Mode & FPS Limit')}</div>
+              <div className="flex flex-wrap gap-1.5">
+                <SegmentedControl
+                  size="sm"
+                  value={eff.display_mode.value}
+                  disabled={busy || running_status.running}
+                  onChange={(v) => applyQuickField({ menu: { display_mode: v } })}
+                  options={[
+                    { value: 'borderless', label: tr('Sem bordas', 'Borderless') },
+                    { value: 'windowed', label: tr('Janela', 'Windowed') },
+                  ]}
+                />
+                <SegmentedControl
+                  size="sm"
+                  value={eff.frame_rate.value}
+                  disabled={busy || running_status.running}
+                  onChange={(v) =>
+                    applyQuickField({ options: { frame_rate: v }, picture: { frame_rate: v } })
+                  }
+                  options={[
+                    { value: '30', label: '30' },
+                    { value: '40', label: '40' },
+                    { value: '60', label: '60' },
+                  ]}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <div className="text-[11px] font-semibold text-[#A1A1AA]">{tr('Resolução de saída', 'Output Resolution')}</div>
+              <ChoiceButtons
+                compact
+                value={eff.resolution.value}
+                disabled={busy || running_status.running}
+                onChange={(v) => applyQuickField({ picture: { resolution: v } })}
+                options={[
+                  { value: 'default', label: tr('Padrão', 'Default') },
+                  { value: '1280x720', label: '720p' },
+                  { value: '1664x936', label: '936p' },
+                  { value: '1920x1080', label: '1080p' },
+                  { value: '2560x1440', label: '1440p' },
+                ]}
+              />
+            </div>
+
+            <div className="space-y-1">
+              <div className="text-[11px] font-semibold text-[#A1A1AA]">Upscaler, Frame Gen & F9</div>
+              <div className="flex flex-wrap gap-1.5">
+                <SegmentedControl
+                  size="sm"
+                  value={eff.upscaler.value}
+                  disabled={busy || running_status.running}
+                  onChange={(v) => applyQuickField({ picture: { upscaler: v } })}
+                  options={[
+                    { value: 'dlss', label: 'DLSS' },
+                    { value: 'fsr', label: 'FSR' },
+                    { value: 'dittosr', label: 'DittoSR' },
+                    { value: 'off', label: 'Off' },
+                  ]}
+                />
+                <SegmentedControl
+                  size="sm"
+                  value={eff.frame_generation.value}
+                  disabled={busy || running_status.running}
+                  onChange={(v) => applyQuickField({ picture: { frame_generation: v } })}
+                  options={[
+                    { value: 'off', label: 'FG Off' },
+                    { value: '2x', label: 'FG 2×' },
+                  ]}
+                />
+                <SegmentedControl
+                  size="sm"
+                  value={eff.perf_overlay.value}
+                  disabled={busy || running_status.running}
+                  onChange={(v) => applyQuickField({ menu: { perf_overlay: v } })}
+                  options={[
+                    { value: '0', label: 'F9 Off' },
+                    { value: 'mini', label: 'Mini' },
+                    { value: '1', label: 'Full' },
+                  ]}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Perfis compactos */}
+        <div className="xl:col-span-4 nexus-panel rounded-2xl p-4 space-y-2">
+          <div className="flex items-center justify-between">
+            <div className="text-sm font-bold text-[#F4F4F5] flex items-center gap-1.5">
+              <Layers className="w-4 h-4 text-[#A78BFA]" /> {tr('Perfis', 'Profiles')}
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('profiles')}
+              className="text-xs text-[#A78BFA] hover:underline"
+            >
+              {tr('Comparar / Editar', 'Compare / Edit')}
+            </button>
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {profiles.slice(0, 6).map((p) => {
+              const isSelected = p.id === config.active_profile_id;
+              const isSynced = isSelected && eff.profile_in_sync;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  disabled={busy || running_status.running}
+                  onClick={async () => {
+                    try {
+                      setBusy(true);
+                      await api.activateProfile(p.id);
+                      await onRefresh();
+                      onToast('success', `Perfil "${p.name}" ativado.`);
+                    } catch (e) {
+                      onToast('error', formatError(e));
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                  className={`text-left px-2.5 py-2 rounded-xl border text-xs transition-all ${
+                    isSynced
+                      ? 'bg-[#8B5CF6]/20 border-[#8B5CF6] text-white'
+                      : isSelected
+                      ? 'bg-[#FBBF24]/10 border-[#FBBF24]/45 text-white'
+                      : 'bg-[#09090F] border-white/10 text-[#A1A1AA] hover:text-white'
+                  }`}
+                >
+                  <div className="font-semibold truncate">{p.name}</div>
+                  <div className="text-[10px] opacity-80">
+                    {p.console === 'series-s' ? 'Series S' : 'Series X'} · {p.frame_rate} FPS
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {dryRun && (
+        <section
+          className={`rounded-xl border p-3 text-xs ${
+            dryRun.success
+              ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
+              : 'bg-rose-500/10 border-rose-500/30 text-rose-200'
+          }`}
+        >
+          <div className="flex items-center justify-between font-semibold">
+            <span className="flex items-center gap-1.5">
+              {dryRun.success ? <CheckCircle2 className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />}
+              Dry-run LARP (exit {dryRun.exit_code ?? '—'})
+            </span>
+            <button type="button" onClick={() => setDryRun(null)} className="underline">
+              Fechar
+            </button>
+          </div>
+          <pre className="whitespace-pre-wrap font-mono text-[11px] max-h-24 overflow-y-auto mt-1">
+            {dryRun.output || '(sem saída)'}
+          </pre>
+        </section>
+      )}
+
+      {/* Mensagem de Migração movida para o RODAPÉ e ocultada após configurar ou dispensar */}
+      {showMigrationBanner && (
+        <div className="rounded-xl bg-[#11111B] border border-[#8B5CF6]/30 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-2 min-w-0">
+            <FolderCog className="w-4 h-4 text-[#A78BFA] shrink-0" />
+            <span className="text-[#D4D4D8] truncate">
+              {tr(
+                'Dica: separe saves e caches em pastas persistentes fora da pasta do LARP para proteger contra futuras atualizações.',
+                'Tip: move saves and shader caches to persistent folders outside the LARP folder to protect them across future updates.',
+              )}
+            </span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={onOpenMigration}
+              className="px-3 py-1.5 rounded-lg font-semibold bg-[#8B5CF6] hover:bg-[#7c4dff] text-white"
+            >
+              {tr('Migrar agora', 'Migrate now')}
+            </button>
+            <button
+              type="button"
+              onClick={dismissMigrationBanner}
+              title={tr('Não mostrar novamente', 'Do not show again')}
+              className="p-1.5 rounded-lg text-[#A1A1AA] hover:text-white hover:bg-white/10"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Modal aviso controle desconectado */}
+      <Modal
+        open={noControllerModalOpen}
+        onClose={() => setNoControllerModalOpen(false)}
+        title="Nenhum controle XInput detectado neste momento"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setNoControllerModalOpen(false)}
+              className="px-4 py-2 rounded-xl text-sm text-[#A1A1AA] hover:text-white"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              onClick={onRefresh}
+              className="px-4 py-2 rounded-xl text-sm bg-[#191927] border border-white/15 text-white flex items-center gap-1.5"
+            >
+              <RefreshCw className="w-4 h-4" /> Verificar novamente
+            </button>
+            <button
+              type="button"
+              onClick={executeLaunchNow}
+              className="px-4 py-2 rounded-xl text-sm bg-white/10 hover:bg-white/15 text-white"
+            >
+              Continuar sem controle
+            </button>
+            <button
+              type="button"
+              onClick={handleForceXboxAndLaunch}
+              className="nexus-play-glow px-5 py-2 rounded-xl text-sm font-semibold text-white"
+            >
+              Forçar ícones Xbox e Jogar
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <div className="flex items-start gap-3 rounded-xl bg-[#FBBF24]/10 border border-[#FBBF24]/30 p-3.5 text-sm text-[#FDE68A]">
+            <AlertTriangle className="w-5 h-5 text-[#FBBF24] shrink-0 mt-0.5" />
+            <div>
+              Com <code>LARP_PROMPTS=auto</code>, se você ligar o controle só depois que o jogo abrir, o controle funcionará, mas os ícones na tela podem ficar presos em teclas de teclado.
+            </div>
+          </div>
+        </div>
+      </Modal>
+    </div>
+  );
+}

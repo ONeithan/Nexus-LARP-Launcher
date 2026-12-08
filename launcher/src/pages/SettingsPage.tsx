@@ -1,0 +1,431 @@
+import { useEffect, useState } from 'react';
+import {
+  FolderCog,
+  FolderOpen,
+  History,
+  RotateCcw,
+  Save,
+  Settings,
+  Terminal,
+} from 'lucide-react';
+import { SegmentedControl } from '../components/ui/SegmentedControl';
+import { ToggleSwitch } from '../components/ui/ToggleSwitch';
+import { useI18n, type AppLang } from '../i18n';
+import { api, formatError } from '../lib/tauri';
+import type {
+  AppSnapshot,
+  LauncherConfig,
+  OnLaunchAction,
+  OperationHistoryEntry,
+} from '../types/api';
+
+interface SettingsPageProps {
+  snapshot: AppSnapshot;
+  onRefresh: () => Promise<void>;
+  onToast: (kind: 'success' | 'error' | 'info', text: string) => void;
+  onAskModal: (opts: { title: string; body: string; onConfirm?: () => Promise<void> }) => void;
+  onOpenMigration: () => void;
+  onOpenFirstRunWizard: () => void;
+}
+
+type SettingsTab = 'geral' | 'instalacoes' | 'armazenamento' | 'backups' | 'avancado';
+
+export function SettingsPage({
+  snapshot,
+  onRefresh,
+  onToast,
+  onAskModal,
+  onOpenMigration,
+  onOpenFirstRunWizard,
+}: SettingsPageProps) {
+  const { setLang, tr } = useI18n();
+  const [tab, setTab] = useState<SettingsTab>('geral');
+  const [cfg, setCfg] = useState<LauncherConfig>(snapshot.config);
+  const [logs, setLogs] = useState<string[]>([]);
+  const [ops, setOps] = useState<OperationHistoryEntry[]>([]);
+
+  useEffect(() => {
+    setCfg(snapshot.config);
+  }, [snapshot.config]);
+
+  useEffect(() => {
+    api.readLauncherLog().then(setLogs).catch(() => {});
+    api.listOperationHistory().then(setOps).catch(() => {});
+  }, [snapshot]);
+
+  async function save(next: LauncherConfig) {
+    try {
+      await api.saveLauncherConfig(next);
+      await onRefresh();
+      onToast('success', tr('Preferências salvas.', 'Settings saved.'));
+    } catch (e) {
+      onToast('error', formatError(e));
+    }
+  }
+
+  return (
+    <div className="space-y-6 w-full">
+      <div className="nexus-panel rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 className="text-xl font-bold text-[#F4F4F5] flex items-center gap-2">
+            <Settings className="w-5 h-5 text-[#A78BFA]" />
+            {tr('Configurações do Nexus Launcher', 'Nexus Launcher Settings')}
+          </h2>
+          <p className="text-xs text-[#A1A1AA]">
+            {tr(
+              'Organizado por seções — preferências salvas dentro de Nexus-LARP\\launcher\\.',
+              'Organized by sections — preferences stored inside Nexus-LARP\\launcher\\.',
+            )}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => save(cfg)}
+          className="nexus-play-glow px-5 py-2.5 rounded-xl text-sm font-semibold text-white flex items-center gap-2"
+        >
+          <Save className="w-4 h-4" />
+          {tr('Salvar alterações', 'Save changes')}
+        </button>
+      </div>
+
+      <SegmentedControl
+        value={tab}
+        onChange={(v) => setTab(v as SettingsTab)}
+        options={[
+          { value: 'geral', label: tr('Geral e Interface', 'General & UI') },
+          { value: 'instalacoes', label: tr('Instalações (LARP & Jogo)', 'Installations (LARP & Game)') },
+          { value: 'armazenamento', label: tr('Armazenamento Persistente', 'Persistent Storage') },
+          { value: 'backups', label: tr('Política de Backups', 'Backup Policy') },
+          { value: 'avancado', label: tr('Avançado e Logs', 'Advanced & Logs') },
+        ]}
+      />
+
+      {tab === 'geral' && (
+        <div className="nexus-panel rounded-2xl p-5 space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <label className="block space-y-1.5 text-xs">
+              <span className="font-semibold text-[#A1A1AA]">
+                {tr('Ação ao iniciar o jogo', 'Action when launching game')}
+              </span>
+              <select
+                value={cfg.on_launch_action}
+                onChange={(e) =>
+                  setCfg({ ...cfg, on_launch_action: e.target.value as OnLaunchAction })
+                }
+                className="w-full bg-[#09090F] border border-white/15 rounded-xl px-3 py-2.5 text-sm text-white"
+              >
+                <option value="minimize">{tr('Minimizar o Nexus Launcher', 'Minimize Nexus Launcher')}</option>
+                <option value="keep_open">{tr('Manter janela aberta', 'Keep window open')}</option>
+                <option value="close">{tr('Fechar o Nexus Launcher após iniciar', 'Close launcher after game starts')}</option>
+              </select>
+            </label>
+
+            <label className="block space-y-1.5 text-xs">
+              <span className="font-semibold text-[#A1A1AA]">
+                {tr('Idioma da interface', 'Interface Language')}
+              </span>
+              <select
+                value={cfg.language}
+                onChange={(e) => {
+                  const nextLang = (e.target.value === 'en-US' ? 'en-US' : 'pt-BR') as AppLang;
+                  setCfg({ ...cfg, language: nextLang });
+                  setLang(nextLang);
+                }}
+                className="w-full bg-[#09090F] border border-white/15 rounded-xl px-3 py-2.5 text-sm text-white"
+              >
+                <option value="pt-BR">Português (Brasil)</option>
+                <option value="en-US">English</option>
+              </select>
+            </label>
+          </div>
+
+          <ToggleSwitch
+            checked={cfg.apply_game_taskbar_icon}
+            onChange={(checked) => setCfg({ ...cfg, apply_game_taskbar_icon: checked })}
+            label={tr(
+              'Aplicar ícone GTA VI na barra de tarefas da janela do jogo',
+              'Apply GTA VI icon to the game window taskbar button',
+            )}
+            description={tr(
+              'Aplica em memória (via Win32 WM_SETICON) o emblema neon VI na janela aberta do jogo, sem modificar os binários do LARP.',
+              'Applies the neon VI icon in-memory (via Win32 WM_SETICON) to the running game window without modifying LARP binaries.',
+            )}
+          />
+
+          <ToggleSwitch
+            checked={!cfg.play_intro_video}
+            onChange={(checked) => setCfg({ ...cfg, play_intro_video: !checked })}
+            label={tr('Pular vídeo inicial de boot (`-skipToIIS`)', 'Skip startup intro video (`-skipToIIS`)')}
+            description={tr('Quando ativo, vai direto para a tela inicial / carregamento do jogo.', 'Jumps straight to the game loading/landing screen.')}
+          />
+
+          <ToggleSwitch
+            checked={cfg.animations_enabled}
+            onChange={(checked) => setCfg({ ...cfg, animations_enabled: checked })}
+            label={tr('Animações e transições suaves da interface', 'Smooth UI animations and transitions')}
+            description={tr('Desative para resposta instantânea sem transições.', 'Disable for instant transitions.')}
+          />
+
+          <ToggleSwitch
+            checked={cfg.auto_check_updates}
+            onChange={(checked) => setCfg({ ...cfg, auto_check_updates: checked })}
+            label={tr(
+              'Verificar automaticamente novas atualizações do LARP em segundo plano',
+              'Automatically check for new LARP updates in the background',
+            )}
+            description={tr(
+              'Consulta o repositório oficial ao abrir, ao focar na janela e a cada 5 minutos, exibindo aviso na Tela Inicial apenas quando existir versão mais nova.',
+              'Checks the official repository on launch, on window focus, and every 5 minutes, showing a Home alert only when a newer version is available.',
+            )}
+          />
+
+          <ToggleSwitch
+            checked={cfg.warn_no_controller}
+            onChange={(checked) => setCfg({ ...cfg, warn_no_controller: checked })}
+            label={tr(
+              'Avisar ao iniciar caso nenhum controle XInput esteja conectado',
+              'Warn on launch if no XInput controller is connected',
+            )}
+          />
+
+          <div className="pt-3 border-t border-white/10 flex items-center justify-between">
+            <div className="text-xs text-[#A1A1AA]">
+              Restaurar preferências visuais do Nexus (não altera saves, caches nem arquivos do LARP).
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                onAskModal({
+                  title: 'Restaurar preferências visuais do launcher?',
+                  body: 'Redefine apenas preferências visuais (sidebar, animações, perfil visual de controle). Nenhum save, cache ou INI do LARP será modificado.',
+                  onConfirm: async () => {
+                    await api.resetLauncherUiPreferences();
+                    await onRefresh();
+                    onToast('info', 'Preferências visuais restauradas.');
+                  },
+                })
+              }
+              className="px-3.5 py-2 rounded-xl text-xs font-medium bg-[#191927] border border-white/15 hover:border-[#8B5CF6] text-white flex items-center gap-1.5"
+            >
+              <RotateCcw className="w-3.5 h-3.5" /> Restaurar preferências visuais
+            </button>
+          </div>
+        </div>
+      )}
+
+      {tab === 'instalacoes' && (
+        <div className="nexus-panel rounded-2xl p-5 space-y-4 text-xs">
+          <div className="rounded-xl bg-[#8B5CF6]/10 border border-[#8B5CF6]/35 p-3.5 flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <div className="font-semibold text-white">
+                {tr('Assistente de Pasta Unificada Nexus-LARP', 'Unified Nexus-LARP Folder Wizard')}
+              </div>
+              <div className="text-[#D4D4D8]">
+                {tr(
+                  'Cria automaticamente <Disco>\\Nexus-LARP\\{larp, data, cache, backups} e permite baixar o LARP em 1 clique.',
+                  'Automatically creates <Drive>\\Nexus-LARP\\{larp, data, cache, backups} and lets you download LARP in 1 click.',
+                )}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenFirstRunWizard}
+              className="px-4 py-2 rounded-xl text-xs font-semibold bg-[#8B5CF6]/25 border border-[#8B5CF6] text-white hover:bg-[#8B5CF6]/40"
+            >
+              {tr('Abrir Assistente Nexus-LARP', 'Open Nexus-LARP Wizard')}
+            </button>
+          </div>
+
+          <div>
+            <label className="block font-semibold text-[#A1A1AA] mb-1.5">
+              Pasta da instalação ativa do LARP (`bin\larp.exe`)
+            </label>
+            <div className="flex gap-2">
+              <input
+                value={cfg.larp_dir}
+                onChange={(e) => setCfg({ ...cfg, larp_dir: e.target.value })}
+                className="flex-1 bg-[#09090F] border border-white/15 rounded-xl px-3 py-2.5 text-sm text-white font-mono"
+              />
+              <button
+                type="button"
+                onClick={async () => {
+                  const p = await api.pickDirectory('Selecionar pasta do LARP');
+                  if (p) setCfg({ ...cfg, larp_dir: p });
+                }}
+                className="px-3.5 py-2 rounded-xl bg-[#191927] border border-white/15 hover:border-white/30 text-white flex items-center gap-1.5"
+              >
+                <FolderOpen className="w-4 h-4" /> Escolher
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <label className="block font-semibold text-[#A1A1AA] mb-1.5">
+              Pasta dos arquivos do jogo (`game_scarlett_master.exe`)
+            </label>
+            <div className="flex gap-2">
+              <input
+                value={cfg.game_dir}
+                onChange={(e) => setCfg({ ...cfg, game_dir: e.target.value })}
+                className="flex-1 bg-[#09090F] border border-white/15 rounded-xl px-3 py-2.5 text-sm text-white font-mono"
+              />
+              <button
+                type="button"
+                onClick={async () => {
+                  const p = await api.pickDirectory('Selecionar pasta do jogo');
+                  if (p) setCfg({ ...cfg, game_dir: p });
+                }}
+                className="px-3.5 py-2 rounded-xl bg-[#191927] border border-white/15 hover:border-white/30 text-white flex items-center gap-1.5"
+              >
+                <FolderOpen className="w-4 h-4" /> Escolher
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tab === 'armazenamento' && (
+        <div className="nexus-panel rounded-2xl p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl bg-[#8B5CF6]/10 border border-[#8B5CF6]/35 p-4">
+            <div className="text-sm text-[#D4D4D8]">
+              Use o <strong>Assistente de Migração Guiado</strong> para mover saves, caches e backups com backup prévio automático, verificação SHA-256 e confirmação real via <code>larp.exe config</code>.
+            </div>
+            <button
+              type="button"
+              onClick={onOpenMigration}
+              className="nexus-play-glow px-4 py-2 rounded-xl text-xs font-semibold text-white flex items-center gap-1.5 shrink-0"
+            >
+              <FolderCog className="w-4 h-4" /> Abrir Assistente de Migração
+            </button>
+          </div>
+
+          <div className="space-y-3 text-xs">
+            <label className="block space-y-1">
+              <span className="text-[#A1A1AA]">Diretório persistente de dados (`LARP_DATA_DIR`)</span>
+              <input
+                value={cfg.persistent_data_dir ?? ''}
+                onChange={(e) =>
+                  setCfg({ ...cfg, persistent_data_dir: e.target.value.trim() || null })
+                }
+                placeholder={`Padrão (${snapshot.larp_validation.effective_data_dir})`}
+                className="w-full bg-[#09090F] border border-white/15 rounded-xl px-3 py-2.5 text-sm text-white font-mono"
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-[#A1A1AA]">Diretório persistente de cache (`LARP_CACHE_DIR`)</span>
+              <input
+                value={cfg.persistent_cache_dir ?? ''}
+                onChange={(e) =>
+                  setCfg({ ...cfg, persistent_cache_dir: e.target.value.trim() || null })
+                }
+                placeholder={`Padrão (${snapshot.larp_validation.effective_cache_dir})`}
+                className="w-full bg-[#09090F] border border-white/15 rounded-xl px-3 py-2.5 text-sm text-white font-mono"
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-[#A1A1AA]">Pasta dedicada para backups versionados</span>
+              <input
+                value={cfg.backups_dir ?? ''}
+                onChange={(e) =>
+                  setCfg({ ...cfg, backups_dir: e.target.value.trim() || null })
+                }
+                placeholder="Ex.: C:\Nexus-LARP-Backups"
+                className="w-full bg-[#09090F] border border-white/15 rounded-xl px-3 py-2.5 text-sm text-white font-mono"
+              />
+            </label>
+          </div>
+        </div>
+      )}
+
+      {tab === 'backups' && (
+        <div className="nexus-panel rounded-2xl p-5 space-y-3">
+          <ToggleSwitch
+            checked={cfg.auto_backup_on_launch}
+            onChange={(v) => setCfg({ ...cfg, auto_backup_on_launch: v })}
+            label="Criar backup completo antes de iniciar o jogo"
+          />
+          <ToggleSwitch
+            checked={cfg.backup_after_exit}
+            onChange={(v) => setCfg({ ...cfg, backup_after_exit: v })}
+            label="Criar backup completo após o término da sessão"
+          />
+          <ToggleSwitch
+            checked={cfg.backup_before_update}
+            onChange={(v) => setCfg({ ...cfg, backup_before_update: v })}
+            label="Criar backup completo antes de aplicar atualização do LARP"
+          />
+          <ToggleSwitch
+            checked={cfg.backup_on_change}
+            onChange={(v) => setCfg({ ...cfg, backup_on_change: v })}
+            label="Monitorar alterações de saves em segundo plano"
+          />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 text-xs">
+            <label className="space-y-1">
+              <span className="text-[#A1A1AA]">Intervalo de verificação (segundos)</span>
+              <input
+                type="number"
+                min={15}
+                max={3600}
+                value={cfg.backup_check_interval_sec}
+                onChange={(e) =>
+                  setCfg({ ...cfg, backup_check_interval_sec: Math.max(15, Number(e.target.value) || 60) })
+                }
+                className="w-full bg-[#09090F] border border-white/15 rounded-xl px-3 py-2.5 text-sm text-white"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="text-[#A1A1AA]">Limite de retenção de backups gerenciados</span>
+              <input
+                type="number"
+                min={3}
+                max={100}
+                value={cfg.backup_retention_count}
+                onChange={(e) =>
+                  setCfg({ ...cfg, backup_retention_count: Math.max(3, Number(e.target.value) || 20) })
+                }
+                className="w-full bg-[#09090F] border border-white/15 rounded-xl px-3 py-2.5 text-sm text-white"
+              />
+            </label>
+          </div>
+        </div>
+      )}
+
+      {tab === 'avancado' && (
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
+          <div className="nexus-surface rounded-2xl p-5 space-y-3">
+            <div className="text-sm font-bold text-white flex items-center gap-2">
+              <Terminal className="w-4 h-4 text-[#A78BFA]" />
+              Log do Nexus Launcher (`launcher.log`)
+            </div>
+            <pre className="bg-[#09090F] border border-white/10 rounded-xl p-3 font-mono text-[11px] text-[#D4D4D8] max-h-72 overflow-y-auto whitespace-pre-wrap">
+              {logs.length ? logs.join('\n') : '(sem registros ainda)'}
+            </pre>
+          </div>
+
+          <div className="nexus-surface rounded-2xl p-5 space-y-3">
+            <div className="text-sm font-bold text-white flex items-center gap-2">
+              <History className="w-4 h-4 text-[#A78BFA]" />
+              Histórico de Operações ({ops.length})
+            </div>
+            <div className="space-y-2 max-h-72 overflow-y-auto pr-1 text-xs">
+              {ops.length === 0 ? (
+                <div className="text-[#A1A1AA]">Nenhuma operação registrada ainda.</div>
+              ) : (
+                ops.map((o) => (
+                  <div key={o.id} className="bg-[#09090F] border border-white/10 rounded-xl p-2.5">
+                    <div className="font-semibold text-white">{o.title}</div>
+                    <div className="text-[#A1A1AA]">{o.details}</div>
+                    <div className="text-[11px] text-[#71717A] mt-0.5">
+                      {new Date(o.timestamp).toLocaleString('pt-BR')}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

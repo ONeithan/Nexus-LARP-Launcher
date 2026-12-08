@@ -1,0 +1,650 @@
+export type NavRoute =
+  | 'home'
+  | 'graphics'
+  | 'controls'
+  | 'mods'
+  | 'profiles'
+  | 'saves'
+  | 'cache'
+  | 'updates'
+  | 'diagnostics'
+  | 'settings';
+
+export type OnLaunchAction = 'keep_open' | 'minimize' | 'close';
+
+export interface LauncherConfig {
+  larp_dir: string;
+  game_dir: string;
+  active_profile_id: string;
+  persistent_data_dir: string | null;
+  persistent_cache_dir: string | null;
+  persistent_pipeline_cache_dir: string | null;
+  backups_dir: string | null;
+  auto_backup_on_launch: boolean;
+  backup_after_exit: boolean;
+  backup_before_update: boolean;
+  backup_on_change: boolean;
+  backup_check_interval_sec: number;
+  backup_retention_count: number;
+  play_intro_video: boolean;
+  on_launch_action: OnLaunchAction;
+  language: string;
+  custom_cover_path: string | null;
+  diag_dred: boolean;
+  diag_byte_views_off: boolean;
+  diag_shader_replace_off: boolean;
+  warn_no_controller: boolean;
+  controller_visual_profile: string;
+  sidebar_collapsed: boolean;
+  room_mode_enabled: boolean;
+  animations_enabled: boolean;
+  custom_larp_env: Record<string, string>;
+  migration_banner_dismissed: boolean;
+  mod_shader_turbo_cache: boolean;
+  mod_shader_preload_threads: string;
+  mod_shader_kept_mips_mb: number;
+  mod_shader_preload_all_pso: boolean;
+  mod_shader_isolate_cache_by_version: boolean;
+  mod_fps_boost: boolean;
+  mod_fps_boost_fg: boolean;
+  mod_fps_boost_lock_30: boolean;
+  mod_quality_fps_boost: boolean;
+  mod_quality_fps_tier: string;
+  mod_quality_fps_fg: string;
+  mod_quality_fps_mfg_unlocker: boolean;
+  apply_game_taskbar_icon: boolean;
+  auto_check_updates: boolean;
+}
+
+export interface BackgroundJobProgress {
+  job_id: string;
+  kind: 'backup' | 'migration' | 'cache_pack' | string;
+  stage: string;
+  current: number;
+  total: number;
+  percent: number;
+  message: string;
+  done: boolean;
+}
+
+export interface OperationHistoryEntry {
+  id: string;
+  timestamp: string;
+  kind: string;
+  title: string;
+  details: string;
+  success: boolean;
+}
+
+export interface GpuInfo {
+  name: string;
+  vendor: string;
+  vendor_id: number;
+  vram_mb: number;
+  driver_version: string | null;
+}
+
+export interface StorageInfo {
+  drive: string;
+  bus_type: string;
+  media_type: string;
+  model: string;
+  is_nvme: boolean;
+  is_ssd: boolean;
+  free_gb: number;
+  total_gb: number;
+}
+
+export interface HardwareInfo {
+  cpu_name: string;
+  physical_cores: number;
+  logical_cores: number;
+  total_ram_mb: number;
+  available_ram_mb: number;
+  gpu: GpuInfo;
+  monitor_width: number;
+  monitor_height: number;
+  larp_storage: StorageInfo | null;
+  game_storage: StorageInfo | null;
+}
+
+export interface BuildInfo {
+  raw_header: string;
+  version: string;
+  package_kind: string;
+  channel: string;
+  branch: string;
+  commit: string;
+  shader_cache_impact: string;
+  expected_sha256: string | null;
+  actual_sha256: string | null;
+  sha256_matches: boolean | null;
+  built_utc: string;
+}
+
+export interface LarpValidation {
+  valid: boolean;
+  larp_dir: string;
+  larp_exe_exists: boolean;
+  shader_replace_exists: boolean;
+  dlss_exists: boolean;
+  fsr_exists: boolean;
+  agility_d3d12_exists: boolean;
+  sdl3_exists: boolean;
+  streamline_exists: boolean;
+  game_dir_txt: string | null;
+  build_info: BuildInfo | null;
+  uses_legacy_untested_keys: boolean;
+  effective_data_dir: string;
+  effective_cache_dir: string;
+  issues: string[];
+  warnings: string[];
+}
+
+export interface GameValidation {
+  valid: boolean;
+  game_dir: string;
+  exe_exists: boolean;
+  appdata_rpf_exists: boolean;
+  ttdb_graphics_exists: boolean;
+  ttdb_graphics_size: number | null;
+  microsoft_game_config_exists: boolean;
+  title_id: string;
+  issues: string[];
+  warnings: string[];
+}
+
+export interface RunningGameStatus {
+  running: boolean;
+  pid: number | null;
+  elapsed_seconds: number | null;
+  launched_by_nexus: boolean;
+}
+
+export interface LaunchProfile {
+  id: string;
+  name: string;
+  description: string;
+  builtin: boolean;
+  console: string;
+  resolution: string;
+  frame_rate: string;
+  upscaler: string;
+  upscaler_mode: string;
+  upscaler_sharpening: string;
+  frame_generation: string;
+  frame_generator: string;
+  reflex: string;
+  texture_detail: string;
+  display_mode: string;
+  perf_overlay: string;
+  stream_budget: string;
+  card_budget: string;
+  nvapi_cvv: string;
+  extra_picture: Record<string, string>;
+}
+
+export interface EffectiveValue {
+  value: string;
+  source: 'cli' | 'env' | 'ini' | 'default' | string;
+}
+
+export interface EffectiveSettings {
+  console: EffectiveValue;
+  resolution: EffectiveValue;
+  frame_rate: EffectiveValue;
+  upscaler: EffectiveValue;
+  upscaler_mode: EffectiveValue;
+  upscaler_sharpening: EffectiveValue;
+  frame_generation: EffectiveValue;
+  frame_generator: EffectiveValue;
+  reflex: EffectiveValue;
+  texture_detail: EffectiveValue;
+  display_mode: EffectiveValue;
+  perf_overlay: EffectiveValue;
+  stream_budget: EffectiveValue;
+  card_budget: EffectiveValue;
+  nvapi_cvv: EffectiveValue;
+  controls_mode: EffectiveValue;
+  prompts_mode: EffectiveValue;
+  ds_triggers: EffectiveValue;
+  active_profile_id: string;
+  matched_profile_id: string | null;
+  profile_in_sync: boolean;
+  profile_drift_fields: string[];
+}
+
+export interface LaunchPreview {
+  larp_exe: string;
+  game_exe: string;
+  args: string[];
+  env_vars: [string, string][];
+  effective_data_dir: string;
+  effective_cache_dir: string;
+  effective_pipeline_cache_dir: string;
+  title_id: string;
+  ini_paths: string[];
+  full_command_line: string;
+  warnings: string[];
+}
+
+export interface AppSnapshot {
+  config: LauncherConfig;
+  hardware: HardwareInfo;
+  larp_validation: LarpValidation;
+  game_validation: GameValidation;
+  running_status: RunningGameStatus;
+  profiles: LaunchProfile[];
+  effective_settings: EffectiveSettings;
+}
+
+export interface SettingOptionMeta {
+  key: string;
+  legacy_key: string | null;
+  section: string;
+  file: string;
+  env_var: string | null;
+  category: string;
+  label_pt: string;
+  description_pt: string;
+  value_type: string;
+  choices: string[];
+  default_value: string;
+  requires_restart: boolean;
+  apply_mode_pt: string;
+  is_experimental: boolean;
+  risk_note_pt: string | null;
+  perf_impact_pt: string;
+  min_version: string;
+  runtime_only: boolean;
+}
+
+export interface AllIniSettings {
+  settings_ini: Record<string, Record<string, string>>;
+  options_ini: Record<string, string>;
+  menu_style_ini: Record<string, string>;
+  controls_ini: Record<string, string>;
+  controls_source: string;
+  uses_legacy_untested_keys: boolean;
+}
+
+export interface SaveVerificationBreakdown {
+  structure_valid: boolean;
+  ids_compatible: boolean;
+  schema_compatible: boolean;
+  game_recognition_verified: boolean;
+  gameplay_load_verified: boolean;
+}
+
+export interface SaveContainerSummary {
+  folder_name: string;
+  container_name: string;
+  display_name: string;
+  scid: string;
+  xuid: string;
+  active_version: string;
+  blob_count: number;
+  blob_names: string[];
+  total_size_bytes: number;
+  manifest_modified_unix: number;
+  header_timestamp_unix: number | null;
+  mission_title: string | null;
+  progress_percent: number | null;
+  slot_index: number | null;
+  schema_guid_hex: string | null;
+  asav_version: number | null;
+  valid: boolean;
+  verification: SaveVerificationBreakdown;
+  issues: string[];
+  is_autosave: boolean;
+  is_manual_slot: boolean;
+}
+
+export interface SaveConflictWarning {
+  autosave_folder: string;
+  autosave_title: string;
+  autosave_mtime: number;
+  manual_folder: string;
+  manual_title: string;
+  manual_mtime: number;
+  message: string;
+}
+
+export interface SaveScanResult {
+  effective_data_dir: string;
+  title_id: string;
+  xuid: string;
+  xuid_compatible: boolean;
+  storage_exists: boolean;
+  storage_has_settings: boolean;
+  total_quota_used_bytes: number;
+  quota_limit_bytes: number;
+  containers: SaveContainerSummary[];
+  conflict_warning: SaveConflictWarning | null;
+  issues: string[];
+}
+
+export interface SaveBackupMetadata {
+  id: string;
+  created_at: string;
+  reason: string;
+  title_id: string;
+  larp_version: string;
+  source_data_dir: string;
+  total_size_bytes: number;
+  file_count: number;
+}
+
+export interface CacheCategoryStats {
+  id: string;
+  label: string;
+  path: string;
+  exists: boolean;
+  size_bytes: number;
+  file_count: number;
+  description: string;
+}
+
+export interface PipelineBlobGroup {
+  folder_name: string;
+  path: string;
+  size_bytes: number;
+  file_count: number;
+  is_legacy: boolean;
+}
+
+export interface NvidiaShaderHeapStatus {
+  profile_name: string | null;
+  heap_mb: number | null;
+  raw_output: string;
+  is_default_512: boolean;
+}
+
+export interface CacheOverview {
+  effective_cache_dir: string;
+  effective_pipeline_dir: string;
+  categories: CacheCategoryStats[];
+  total_size_bytes: number;
+  pipeline_blob_groups: PipelineBlobGroup[];
+  shader_replace_count: number;
+  nv_heap: NvidiaShaderHeapStatus | null;
+}
+
+export interface ReleaseAssetInfo {
+  name: string;
+  size: number;
+  download_url: string;
+  package_kind: string;
+  platform: string;
+  gpu_channel: string;
+  expected_sha256: string | null;
+  compatible_with_host: boolean;
+  compatibility_note: string;
+}
+
+export interface ReleaseInfo {
+  tag_name: string;
+  name: string;
+  published_at: string;
+  prerelease: boolean;
+  html_url: string;
+  body: string;
+  assets: ReleaseAssetInfo[];
+}
+
+export interface UpdateProgressEvent {
+  stage: string;
+  downloaded_bytes: number;
+  total_bytes: number | null;
+  percent: number;
+  message: string;
+}
+
+export interface PreparedUpdate {
+  tag_name: string;
+  asset_name: string;
+  zip_path: string;
+  extracted_dir: string;
+  computed_sha256: string;
+  expected_sha256: string | null;
+  sha256_verified: boolean | null;
+  package_kind: string;
+}
+
+export interface RollbackSnapshot {
+  id: string;
+  created_at: string;
+  previous_version: string;
+  path: string;
+}
+
+export interface DiagnosticFinding {
+  id: string;
+  severity: 'critical' | 'warning' | 'info' | string;
+  status: 'active_confirmed' | 'historical' | 'mitigation_applied' | 'awaiting_validation' | 'info' | string;
+  status_label: string;
+  category: string;
+  title: string;
+  observed_facts: string[];
+  hypotheses: string[];
+  recommendations: string[];
+}
+
+export interface TelemetrySample {
+  index: number;
+  timestamp: string | null;
+  elapsed_sec: number;
+  fps: number;
+  frametime_ms: number;
+  gpu_busy_pct: number | null;
+  pipelines_being_made: number | null;
+  vram_used_mb: number | null;
+  vram_budget_mb: number | null;
+  shared_ram_mb: number | null;
+}
+
+export interface TelemetryAggregates {
+  sample_count: number;
+  session_duration_sec: number | null;
+  avg_fps: number | null;
+  min_fps: number | null;
+  max_fps: number | null;
+  p95_frametime_ms: number | null;
+  peak_vram_mb: number | null;
+  peak_shared_ram_mb: number | null;
+  avg_gpu_busy_pct: number | null;
+}
+
+export interface PipelineCacheMetrics {
+  on_disk_blob_files: number | null;
+  listed: number | null;
+  queued: number | null;
+  quad_mask_variants: number | null;
+  without_stored_shader: number | null;
+  queue_ms: number | null;
+  made: number | null;
+  resident_graphics: number | null;
+  loaded_with_blob: number | null;
+  skipped_with_blob: number | null;
+  created_without_blob: number | null;
+  being_made_last_frame: number | null;
+}
+
+export interface StreamedMemoryMetrics {
+  original_budget_mb: number | null;
+  active_budget_mb: number | null;
+  is_auto_budget: boolean;
+  refusals_count: number | null;
+  refused_mb: number | null;
+  in_use_mb: number | null;
+  refusals_per_minute: number | null;
+}
+
+export interface LogTelemetrySummary {
+  last_fps: number | null;
+  last_frametime_ms: number | null;
+  vram_used_mb: number | null;
+  vram_budget_mb: number | null;
+  shared_ram_used_mb: number | null;
+  process_private_mb: number | null;
+  streamed_refusals_count: number | null;
+  dstorage_entries: number | null;
+  dstorage_mb: number | null;
+  shader_replacements_loaded: number | null;
+  pipelines_cached_count: number;
+  pipelines_rebuilt_count: number;
+  pipelines_building_pending: number | null;
+  pipeline_metrics: PipelineCacheMetrics;
+  streamed_metrics: StreamedMemoryMetrics;
+  aggregates: TelemetryAggregates;
+  samples: TelemetrySample[];
+}
+
+export interface AudioDeviceInfo {
+  name: string;
+  status: string;
+  manufacturer: string;
+}
+
+export interface TimelineEvent {
+  timestamp: string;
+  unix_ts: number | null;
+  kind: string;
+  title: string;
+  details: string;
+}
+
+export interface DiagnosticsReport {
+  analyzed_at: string;
+  play_log_exists: boolean;
+  play_err_exists: boolean;
+  crashes_log_exists: boolean;
+  last_session_started_at: string | null;
+  last_session_ended_at: string | null;
+  last_crash_unix: number | null;
+  nv_heap_mb: number | null;
+  active_issue_count: number;
+  historical_crash_count: number;
+  audio_devices: AudioDeviceInfo[];
+  telemetry: LogTelemetrySummary;
+  findings: DiagnosticFinding[];
+  crash_entries: string[];
+  timeline: TimelineEvent[];
+}
+
+export interface DryRunResult {
+  success: boolean;
+  exit_code: number | null;
+  output: string;
+}
+
+export interface UpdateMonitorState {
+  checking: boolean;
+  lastCheckedAt: number | null;
+  latestStable: ReleaseInfo | null;
+  availableUpdate: ReleaseInfo | null;
+  releases: ReleaseInfo[];
+  error: string | null;
+}
+
+export interface GameExitedEvent {
+  exit_code: number | null;
+  duration_seconds: number;
+  log_path: string;
+  post_exit_backup_id: string | null;
+}
+
+export interface ConnectedControllerInfo {
+  slot: number;
+  connected: boolean;
+  display_name: string;
+  vendor_hint: '8bitdo' | 'xbox' | 'playstation' | 'xinput' | string;
+  xinput_compatible: boolean;
+  connection_type: string;
+  battery_type: string;
+  battery_level: string;
+  supports_vibration: boolean;
+}
+
+export interface ControllersStatusReport {
+  checked_at: string;
+  any_connected: boolean;
+  controllers: ConnectedControllerInfo[];
+  pnp_device_names: string[];
+  sdl3_present: boolean;
+  sdl3_note: string;
+}
+
+export interface ControllerLiveState {
+  slot: number;
+  connected: boolean;
+  packet_number: number;
+  a: boolean;
+  b: boolean;
+  x: boolean;
+  y: boolean;
+  lb: boolean;
+  rb: boolean;
+  back: boolean;
+  start: boolean;
+  ls: boolean;
+  rs: boolean;
+  dpad_up: boolean;
+  dpad_down: boolean;
+  dpad_left: boolean;
+  dpad_right: boolean;
+  lt: number;
+  rt: number;
+  lx: number;
+  ly: number;
+  rx: number;
+  ry: number;
+}
+
+export interface MigrationTargetCheck {
+  label: string;
+  source_dir: string;
+  target_dir: string;
+  same_path: boolean;
+  source_exists: boolean;
+  source_size_bytes: number;
+  source_file_count: number;
+  target_has_existing_files: boolean;
+  target_existing_count: number;
+  volume_mount: string;
+  volume_free_bytes: number;
+  has_enough_space: boolean;
+}
+
+export interface MigrationPlan {
+  can_proceed: boolean;
+  blocking_reasons: string[];
+  warnings: string[];
+  data_check: MigrationTargetCheck;
+  cache_check: MigrationTargetCheck;
+  backups_dir: string;
+  backups_volume_free_bytes: number;
+  recommended_commands: string[];
+}
+
+export interface MigrationExecuteRequest {
+  target_data_dir: string;
+  target_cache_dir: string;
+  target_backups_dir: string;
+  migrate_data: boolean;
+  migrate_cache: boolean;
+  conflict_strategy: 'keep_destination' | 'merge_preserve_newer' | 'backup_and_overwrite';
+}
+
+export interface MigrationResult {
+  success: boolean;
+  backup_created_id: string | null;
+  data_files_copied: number;
+  cache_files_copied: number;
+  skipped_locked_files: number;
+  restart_required: boolean;
+  verified_critical_hashes: number;
+  confirmed_effective_data_dir: string;
+  confirmed_effective_cache_dir: string;
+  message: string;
+}

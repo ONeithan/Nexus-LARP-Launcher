@@ -1,0 +1,571 @@
+import { useState } from 'react';
+import {
+  Check,
+  Columns2,
+  Copy,
+  Download,
+  Edit3,
+  Flame,
+  Gauge,
+  MonitorPlay,
+  Plus,
+  RotateCcw,
+  ShieldCheck,
+  Sliders,
+  Sparkles,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import { Modal } from '../components/Modal';
+import { ChoiceButtons } from '../components/ui/ChoiceButtons';
+import { StatusBadge } from '../components/ui/StatusBadge';
+import { useI18n } from '../i18n';
+import { translateValue } from '../lib/labels';
+import { api, formatError } from '../lib/tauri';
+import type { EffectiveSettings, LaunchProfile } from '../types/api';
+
+interface ProfilesPageProps {
+  profiles: LaunchProfile[];
+  activeProfileId: string;
+  effective: EffectiveSettings;
+  running: boolean;
+  onRefresh: () => Promise<void>;
+  onToast: (kind: 'success' | 'error' | 'info', text: string) => void;
+  onAskModal: (opts: { title: string; body: string; onConfirm?: () => Promise<void> }) => void;
+}
+
+function getProfileVisual(id: string) {
+  switch (id) {
+    case 'series-s-padrao':
+      return {
+        icon: MonitorPlay,
+        tag: 'Series S',
+        accent: 'from-[#8B5CF6]/25 to-[#6366F1]/10 border-[#8B5CF6]/45',
+      };
+    case 'estabilidade':
+      return {
+        icon: ShieldCheck,
+        tag: 'Máxima Estabilidade',
+        accent: 'from-emerald-500/20 to-teal-500/5 border-emerald-500/35',
+      };
+    case 'desempenho-maximo':
+      return {
+        icon: Flame,
+        tag: 'FPS Máximo',
+        accent: 'from-amber-500/20 to-orange-500/5 border-amber-500/35',
+      };
+    case 'equilibrado':
+      return {
+        icon: Gauge,
+        tag: 'Equilibrado',
+        accent: 'from-sky-500/20 to-indigo-500/5 border-sky-500/35',
+      };
+    case 'qualidade-grafica':
+      return {
+        icon: Sparkles,
+        tag: '12 GB+ VRAM',
+        accent: 'from-fuchsia-500/20 to-violet-500/5 border-fuchsia-500/35',
+      };
+    default:
+      return {
+        icon: Sliders,
+        tag: 'Personalizado',
+        accent: 'from-white/10 to-white/[0.02] border-white/15',
+      };
+  }
+}
+
+export function ProfilesPage({
+  profiles,
+  activeProfileId,
+  effective,
+  running,
+  onRefresh,
+  onToast,
+  onAskModal,
+}: ProfilesPageProps) {
+  const { lang, tr } = useI18n();
+  const [editing, setEditing] = useState<LaunchProfile | null>(null);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [cmpA, setCmpA] = useState<string>(activeProfileId || profiles[0]?.id || '');
+  const [cmpB, setCmpB] = useState<string>(
+    profiles.find((p) => p.id !== activeProfileId)?.id ?? profiles[0]?.id ?? '',
+  );
+  const [busy, setBusy] = useState(false);
+
+  async function handleActivate(id: string) {
+    try {
+      setBusy(true);
+      await api.activateProfile(id);
+      await onRefresh();
+      onToast('success', 'Perfil aplicado aos arquivos do LARP.');
+    } catch (e) {
+      onToast('error', formatError(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDuplicate(p: LaunchProfile) {
+    const copy: LaunchProfile = {
+      ...p,
+      id: `custom-${Date.now()}`,
+      name: `${p.name} (Cópia)`,
+      builtin: false,
+    };
+    try {
+      await api.saveProfile(copy);
+      await onRefresh();
+      onToast('success', 'Perfil duplicado.');
+    } catch (e) {
+      onToast('error', formatError(e));
+    }
+  }
+
+  async function handleSaveEdit() {
+    if (!editing) return;
+    try {
+      await api.saveProfile(editing);
+      setEditing(null);
+      await onRefresh();
+      onToast('success', 'Perfil salvo.');
+    } catch (e) {
+      onToast('error', formatError(e));
+    }
+  }
+
+  async function handleExport(p: LaunchProfile) {
+    const dest = await api.saveFile('Exportar perfil JSON', `${p.id}.json`, [
+      { name: 'JSON', extensions: ['json'] },
+    ]);
+    if (!dest) return;
+    try {
+      await api.exportProfile(p, dest);
+      onToast('success', 'Perfil exportado.');
+    } catch (e) {
+      onToast('error', formatError(e));
+    }
+  }
+
+  async function handleImport() {
+    const src = await api.pickFile('Importar perfil JSON', [{ name: 'JSON', extensions: ['json'] }]);
+    if (!src) return;
+    try {
+      await api.importProfile(src);
+      await onRefresh();
+      onToast('success', 'Perfil importado com sucesso.');
+    } catch (e) {
+      onToast('error', formatError(e));
+    }
+  }
+
+  const profA = profiles.find((p) => p.id === cmpA) ?? profiles[0];
+  const profB = profiles.find((p) => p.id === cmpB) ?? profiles[1] ?? profiles[0];
+
+  return (
+    <div className="space-y-6 w-full">
+      <div className="nexus-panel rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 className="text-xl font-bold text-[#F4F4F5]">{tr('Perfis de Execução', 'Launch Profiles')}</h2>
+          <p className="text-xs text-[#A1A1AA]">
+            {tr(
+              'Presets especializados com identidade própria, comparação lado a lado e sincronização garantida nos arquivos INI.',
+              'Tailored presets with side-by-side comparison and guaranteed INI synchronization.',
+            )}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setCompareOpen((v) => !v)}
+            className={`px-3.5 py-2 rounded-xl text-xs font-semibold border flex items-center gap-1.5 ${
+              compareOpen
+                ? 'bg-[#8B5CF6]/20 border-[#8B5CF6] text-white'
+                : 'bg-[#191927] border-white/10 hover:border-white/25 text-[#F4F4F5]'
+            }`}
+          >
+            <Columns2 className="w-3.5 h-3.5" />
+            {compareOpen ? 'Ocultar comparador' : 'Comparar perfis'}
+          </button>
+          <button
+            type="button"
+            onClick={handleImport}
+            className="px-3.5 py-2 rounded-xl text-xs font-medium bg-[#191927] border border-white/10 hover:border-white/25 text-[#F4F4F5] flex items-center gap-1.5"
+          >
+            <Upload className="w-3.5 h-3.5" /> Importar JSON
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              setEditing({
+                id: `custom-${Date.now()}`,
+                name: 'Novo Perfil',
+                description: 'Configuração personalizada criada pelo usuário.',
+                builtin: false,
+                console: 'series-s',
+                resolution: '1280x720',
+                frame_rate: '60',
+                upscaler: 'dlss',
+                upscaler_mode: 'balanced',
+                upscaler_sharpening: 'default',
+                frame_generation: 'off',
+                frame_generator: 'dlss',
+                reflex: 'on',
+                texture_detail: 'full',
+                display_mode: 'borderless',
+                perf_overlay: '0',
+                stream_budget: '2500',
+                card_budget: '',
+                nvapi_cvv: 'default',
+                extra_picture: {},
+              })
+            }
+            className="nexus-play-glow px-4 py-2 rounded-xl text-xs font-semibold text-white flex items-center gap-1.5"
+          >
+            <Plus className="w-4 h-4" /> Novo perfil
+          </button>
+        </div>
+      </div>
+
+      {/* Comparador Lado a Lado */}
+      {compareOpen && profA && profB && (
+        <div className="nexus-panel rounded-2xl p-5 space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
+            <div className="text-sm font-bold text-[#F4F4F5]">Comparação Lado a Lado</div>
+            <ChoiceButtons
+              compact
+              value={profA.id}
+              onChange={setCmpA}
+              options={profiles.map((p) => ({ value: p.id, label: p.name }))}
+            />
+            <ChoiceButtons
+              compact
+              value={profB.id}
+              onChange={setCmpB}
+              options={profiles.map((p) => ({ value: p.id, label: p.name }))}
+            />
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b border-white/10 text-[#A1A1AA]">
+                  <th className="py-2 text-left">Parâmetro</th>
+                  <th className="py-2 text-left text-[#A78BFA]">{profA.name}</th>
+                  <th className="py-2 text-left text-indigo-300">{profB.name}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/[0.06]">
+                {(
+                  [
+                    ['Console', 'console', profA.console, profB.console],
+                    ['Resolução', 'resolution', profA.resolution, profB.resolution],
+                    ['Limite FPS', 'frame_rate', profA.frame_rate, profB.frame_rate],
+                    ['Upscaler', 'upscaler', profA.upscaler, profB.upscaler],
+                    ['Modo Upscaler', 'upscaler_mode', profA.upscaler_mode, profB.upscaler_mode],
+                    ['Frame Gen', 'frame_generation', profA.frame_generation, profB.frame_generation],
+                    ['Texturas', 'texture_detail', profA.texture_detail, profB.texture_detail],
+                    ['Streaming', 'stream_budget', profA.stream_budget, profB.stream_budget],
+                    ['Tela', 'display_mode', profA.display_mode, profB.display_mode],
+                  ] as const
+                ).map(([label, key, va, vb]) => {
+                  const diff = va !== vb;
+                  return (
+                    <tr key={key} className={diff ? 'bg-[#8B5CF6]/[0.06]' : ''}>
+                      <td className="py-2 text-[#A1A1AA]">{label}</td>
+                      <td className="py-2 text-[#F4F4F5] font-medium">{translateValue(key, va, lang)}</td>
+                      <td className="py-2 text-[#F4F4F5] font-medium">{translateValue(key, vb, lang)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Grid de Perfis com identidade individual */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-4">
+        {profiles.map((p) => {
+          const isSelected = p.id === activeProfileId;
+          const isSynced = isSelected && effective.profile_in_sync;
+          const vis = getProfileVisual(p.id);
+          const Icon = vis.icon;
+
+          return (
+            <div
+              key={p.id}
+              className={`rounded-2xl border p-5 flex flex-col justify-between gap-4 bg-gradient-to-br transition-all ${
+                isSelected ? `${vis.accent} shadow-[0_0_24px_rgba(139,92,246,0.18)]` : 'from-[#191927]/75 to-[#11111B]/95 border-white/10'
+              }`}
+            >
+              <div className="space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-[#09090F]/80 border border-white/15 flex items-center justify-center">
+                      <Icon className="w-5 h-5 text-[#A78BFA]" />
+                    </div>
+                    <div>
+                      <h3 className="text-base font-bold text-white">{p.name}</h3>
+                      <div className="text-xs text-[#A1A1AA]">{vis.tag}</div>
+                    </div>
+                  </div>
+                  {isSelected && (
+                    <StatusBadge tone={isSynced ? 'success' : 'warning'}>
+                      {isSynced ? tr('Ativo & sincronizado', 'Active & synced') : tr('Ativo (divergente)', 'Active (diverged)')}
+                    </StatusBadge>
+                  )}
+                </div>
+
+                <p className="text-xs text-[#D4D4D8] leading-relaxed">{p.description}</p>
+
+                <div className="grid grid-cols-2 gap-2 text-xs bg-[#09090F]/80 border border-white/10 rounded-xl p-3">
+                  <div>
+                    <span className="text-[#A1A1AA]">Console:</span>{' '}
+                    <strong className="text-white">{translateValue('console', p.console, lang)}</strong>
+                  </div>
+                  <div>
+                    <span className="text-[#A1A1AA]">FPS:</span>{' '}
+                    <strong className="text-white">{translateValue('frame_rate', p.frame_rate, lang)}</strong>
+                  </div>
+                  <div>
+                    <span className="text-[#A1A1AA]">{tr('Resolução:', 'Resolution:')}</span>{' '}
+                    <strong className="text-white">{translateValue('resolution', p.resolution, lang)}</strong>
+                  </div>
+                  <div>
+                    <span className="text-[#A1A1AA]">Upscaler:</span>{' '}
+                    <strong className="text-white">
+                      {p.upscaler.toUpperCase()} ({translateValue('upscaler_mode', p.upscaler_mode, lang)})
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-[#A1A1AA]">Frame Gen:</span>{' '}
+                    <strong className="text-white">{translateValue('frame_generation', p.frame_generation, lang)}</strong>
+                  </div>
+                  <div>
+                    <span className="text-[#A1A1AA]">Streaming:</span>{' '}
+                    <strong className="text-white">{translateValue('stream_budget', p.stream_budget, lang)}</strong>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
+                <button
+                  type="button"
+                  disabled={busy || running}
+                  onClick={() => handleActivate(p.id)}
+                  className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all disabled:opacity-40 ${
+                    isSynced
+                      ? 'bg-[#34D399]/15 text-[#34D399] border border-[#34D399]/35'
+                      : 'bg-[#8B5CF6] hover:bg-[#7c4dff] text-white'
+                  }`}
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  {isSynced ? 'Sincronizado' : isSelected ? 'Reaplicar nos INIs' : 'Ativar perfil'}
+                </button>
+
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setEditing({ ...p })}
+                    title="Editar"
+                    className="p-2 rounded-lg text-[#A1A1AA] hover:text-white hover:bg-white/10"
+                  >
+                    <Edit3 className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDuplicate(p)}
+                    title="Duplicar"
+                    className="p-2 rounded-lg text-[#A1A1AA] hover:text-white hover:bg-white/10"
+                  >
+                    <Copy className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleExport(p)}
+                    title="Exportar JSON"
+                    className="p-2 rounded-lg text-[#A1A1AA] hover:text-white hover:bg-white/10"
+                  >
+                    <Download className="w-4 h-4" />
+                  </button>
+                  {p.builtin ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onAskModal({
+                          title: `Restaurar "${p.name}"?`,
+                          body: 'Restaura os valores recomendados originais deste perfil.',
+                          onConfirm: async () => {
+                            await api.resetBuiltinProfile(p.id);
+                            await onRefresh();
+                            onToast('info', 'Predefinição restaurada.');
+                          },
+                        })
+                      }
+                      title="Restaurar original"
+                      className="p-2 rounded-lg text-[#A1A1AA] hover:text-amber-300 hover:bg-white/10"
+                    >
+                      <RotateCcw className="w-4 h-4" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onAskModal({
+                          title: `Excluir "${p.name}"?`,
+                          body: 'Remove este perfil personalizado da lista.',
+                          onConfirm: async () => {
+                            await api.deleteProfile(p.id);
+                            await onRefresh();
+                            onToast('info', 'Perfil excluído.');
+                          },
+                        })
+                      }
+                      title="Excluir"
+                      className="p-2 rounded-lg text-[#A1A1AA] hover:text-rose-400 hover:bg-white/10"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Modal de edição */}
+      <Modal
+        open={Boolean(editing)}
+        title={editing ? `Editar Perfil: ${editing.name}` : ''}
+        onClose={() => setEditing(null)}
+        maxWidthClass="max-w-2xl"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setEditing(null)}
+              className="px-4 py-2 rounded-xl text-sm text-[#A1A1AA]"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              onClick={handleSaveEdit}
+              className="nexus-play-glow px-5 py-2 rounded-xl text-sm font-semibold text-white"
+            >
+              Salvar perfil
+            </button>
+          </>
+        }
+      >
+        {editing && (
+          <div className="space-y-4 text-xs">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <label className="space-y-1">
+                <span className="text-[#A1A1AA]">Nome</span>
+                <input
+                  value={editing.name}
+                  onChange={(e) => setEditing({ ...editing, name: e.target.value })}
+                  className="w-full bg-[#09090F] border border-white/15 rounded-xl px-3 py-2 text-sm text-white"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[#A1A1AA]">Console</span>
+                <select
+                  value={editing.console}
+                  onChange={(e) => setEditing({ ...editing, console: e.target.value })}
+                  className="w-full bg-[#09090F] border border-white/15 rounded-xl px-3 py-2 text-sm text-white"
+                >
+                  <option value="series-s">Xbox Series S</option>
+                  <option value="series-x">Xbox Series X</option>
+                </select>
+              </label>
+              <label className="space-y-1">
+                <span className="text-[#A1A1AA]">Resolução</span>
+                <select
+                  value={editing.resolution}
+                  onChange={(e) => setEditing({ ...editing, resolution: e.target.value })}
+                  className="w-full bg-[#09090F] border border-white/15 rounded-xl px-3 py-2 text-sm text-white"
+                >
+                  {['default', '1280x720', '1664x936', '1920x1080', '2560x1440', '3440x1440', '3840x2160'].map((r) => (
+                    <option key={r} value={r}>
+                      {translateValue('resolution', r, lang)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="space-y-1">
+                <span className="text-[#A1A1AA]">Limite de FPS</span>
+                <select
+                  value={editing.frame_rate}
+                  onChange={(e) => setEditing({ ...editing, frame_rate: e.target.value })}
+                  className="w-full bg-[#09090F] border border-white/15 rounded-xl px-3 py-2 text-sm text-white"
+                >
+                  <option value="30">30 FPS</option>
+                  <option value="40">40 FPS</option>
+                  <option value="60">60 FPS</option>
+                </select>
+              </label>
+              <label className="space-y-1">
+                <span className="text-[#A1A1AA]">Upscaler</span>
+                <select
+                  value={editing.upscaler}
+                  onChange={(e) => setEditing({ ...editing, upscaler: e.target.value })}
+                  className="w-full bg-[#09090F] border border-white/15 rounded-xl px-3 py-2 text-sm text-white"
+                >
+                  <option value="dlss">NVIDIA DLSS</option>
+                  <option value="fsr3">AMD FSR 3</option>
+                  <option value="xess">Intel XeSS</option>
+                  <option value="taau">TAAU Nativo</option>
+                </select>
+              </label>
+              <label className="space-y-1">
+                <span className="text-[#A1A1AA]">Modo Upscaler</span>
+                <select
+                  value={editing.upscaler_mode}
+                  onChange={(e) => setEditing({ ...editing, upscaler_mode: e.target.value })}
+                  className="w-full bg-[#09090F] border border-white/15 rounded-xl px-3 py-2 text-sm text-white"
+                >
+                  <option value="quality">Qualidade</option>
+                  <option value="balanced">Equilibrado</option>
+                  <option value="performance">Desempenho</option>
+                </select>
+              </label>
+              <label className="space-y-1">
+                <span className="text-[#A1A1AA]">Geração de quadros</span>
+                <select
+                  value={editing.frame_generation}
+                  onChange={(e) => setEditing({ ...editing, frame_generation: e.target.value })}
+                  className="w-full bg-[#09090F] border border-white/15 rounded-xl px-3 py-2 text-sm text-white"
+                >
+                  <option value="off">Desativado</option>
+                  <option value="2x">2× (DLSS FG / FSR 3 FG)</option>
+                </select>
+              </label>
+              <label className="space-y-1">
+                <span className="text-[#A1A1AA]">Stream Budget (MB ou default)</span>
+                <input
+                  value={editing.stream_budget}
+                  onChange={(e) => setEditing({ ...editing, stream_budget: e.target.value })}
+                  className="w-full bg-[#09090F] border border-white/15 rounded-xl px-3 py-2 text-sm text-white"
+                />
+              </label>
+            </div>
+            <label className="block space-y-1">
+              <span className="text-[#A1A1AA]">Descrição</span>
+              <textarea
+                rows={2}
+                value={editing.description}
+                onChange={(e) => setEditing({ ...editing, description: e.target.value })}
+                className="w-full bg-[#09090F] border border-white/15 rounded-xl px-3 py-2 text-sm text-white"
+              />
+            </label>
+          </div>
+        )}
+      </Modal>
+    </div>
+  );
+}

@@ -1,0 +1,311 @@
+import { useEffect, useState } from 'react';
+import {
+  FolderCog,
+  FolderOpen,
+  HardDrive,
+  History,
+  ShieldCheck,
+  Trash2,
+} from 'lucide-react';
+import { StatusBadge } from '../components/ui/StatusBadge';
+import { useI18n } from '../i18n';
+import { api, formatBytes, formatError } from '../lib/tauri';
+import type { AppSnapshot, CacheOverview, OperationHistoryEntry } from '../types/api';
+
+interface CachePageProps {
+  snapshot: AppSnapshot;
+  onRefresh: () => Promise<void>;
+  onToast: (kind: 'success' | 'error' | 'info', text: string) => void;
+  onAskModal: (opts: { title: string; body: string; onConfirm?: () => Promise<void> }) => void;
+  onOpenMigration: () => void;
+}
+
+const CAT_COLORS: Record<string, string> = {
+  shaders: 'bg-[#8B5CF6]',
+  pipelines: 'bg-[#6366F1]',
+  dstorage: 'bg-[#34D399]',
+  images: 'bg-[#FBBF24]',
+};
+
+export function CachePage({
+  snapshot,
+  onRefresh,
+  onToast,
+  onAskModal,
+  onOpenMigration,
+}: CachePageProps) {
+  const { tr } = useI18n();
+  const [overview, setOverview] = useState<CacheOverview | null>(null);
+  const [history, setHistory] = useState<OperationHistoryEntry[]>([]);
+  const [busy, setBusy] = useState(false);
+
+  async function reload() {
+    try {
+      const [ov, hist] = await Promise.all([api.scanCaches(), api.listOperationHistory()]);
+      setOverview(ov);
+      setHistory(hist.filter((h) => h.kind === 'cache' || h.kind === 'migration').slice(0, 8));
+    } catch (e) {
+      onToast('error', formatError(e));
+    }
+  }
+
+  useEffect(() => {
+    reload();
+  }, [snapshot.config.larp_dir, snapshot.config.persistent_cache_dir]);
+
+  function handleNvHeap(mb: number | null) {
+    const label = mb ? `${mb} MiB` : 'remover perfil (voltar ao padrão 512 MiB)';
+    onAskModal({
+      title: 'Autorizar alteração do NVIDIA Shader Heap (UAC)',
+      body: `Executa pontualmente "larp.exe nv-profile ${mb ? `--mb ${mb}` : '--remove'}" como Administrador para configurar ${label}. O Nexus continua rodando sem privilégios administrativos.`,
+      onConfirm: async () => {
+        try {
+          setBusy(true);
+          const res = await api.setNvShaderHeap(mb);
+          await reload();
+          await onRefresh();
+          onToast('success', `NVIDIA Shader Heap confirmado: ${res.raw_output}`);
+        } catch (e) {
+          onToast('error', formatError(e));
+        } finally {
+          setBusy(false);
+        }
+      },
+    });
+  }
+
+  function handleClearCategory(id: string, label: string, sizeBytes: number) {
+    onAskModal({
+      title: `Limpar ${label}?`,
+      body: `Deseja remover "${label}" (${formatBytes(sizeBytes)})? Seus saves não serão tocados, mas shaders/pipelines limpos precisarão ser recompilados ao abrir o jogo.`,
+      onConfirm: async () => {
+        try {
+          setBusy(true);
+          const freed = await api.clearCacheCategory(id);
+          await reload();
+          onToast('success', `${label} limpo (${formatBytes(freed)} liberados).`);
+        } catch (e) {
+          onToast('error', formatError(e));
+        } finally {
+          setBusy(false);
+        }
+      },
+    });
+  }
+
+  const heap = overview?.nv_heap;
+  const totalBytes = Math.max(1, overview?.total_size_bytes ?? 0);
+  const running = snapshot.running_status.running;
+
+  return (
+    <div className="space-y-6 w-full">
+      <div className="nexus-panel rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 className="text-xl font-bold text-[#F4F4F5]">{tr('Caches, Pipelines & Shaders NVIDIA', 'Caches, Pipelines & NVIDIA Shaders')}</h2>
+          <p className="text-xs text-[#A1A1AA]">
+            {tr('Pasta ativa', 'Active folder')} (<code>LARP_CACHE_DIR</code>):{' '}
+            <code className="text-[#A78BFA]">{overview?.effective_cache_dir ?? '—'}</code> ·{' '}
+            {tr('Total em disco', 'Disk total')}: <strong className="text-white">{formatBytes(overview?.total_size_bytes ?? 0)}</strong>
+          </p>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={onOpenMigration}
+            className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#8B5CF6]/15 border border-[#8B5CF6]/40 text-[#A78BFA] hover:bg-[#8B5CF6]/25 flex items-center gap-1.5"
+          >
+            <FolderCog className="w-4 h-4" /> {tr('Separar / Migrar Cache', 'Separate / Migrate Cache')}
+          </button>
+          {overview && (
+            <button
+              type="button"
+              onClick={() => api.openFolder(overview.effective_cache_dir)}
+              className="px-3.5 py-2 rounded-xl text-xs font-medium bg-[#191927] border border-white/10 hover:border-white/25 text-[#F4F4F5] flex items-center gap-1.5"
+            >
+              <FolderOpen className="w-4 h-4" /> {tr('Abrir pasta', 'Open folder')}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Barra visual de distribuição de espaço + espaço livre do disco */}
+      {overview && (
+        <div className="nexus-surface rounded-2xl p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-bold text-[#F4F4F5] uppercase tracking-wider">
+              {tr('Distribuição de Armazenamento de Cache', 'Cache Storage Distribution')}
+            </span>
+            <span className="text-[#A1A1AA]">
+              {tr('Espaço livre no volume', 'Volume free space')} ({snapshot.hardware.larp_storage?.drive ?? '—'}):{' '}
+              <strong className="text-[#34D399]">
+                {snapshot.hardware.larp_storage ? `${snapshot.hardware.larp_storage.free_gb.toFixed(1)} GB` : '—'}
+              </strong>{' '}
+              · {tr('Substituição de shaders', 'Shader replacements')} (<code>shader-replace</code>):{' '}
+              <strong className="text-white">{overview.shader_replace_count} {tr('arquivos', 'files')}</strong>
+            </span>
+          </div>
+
+          <div className="h-4 rounded-full bg-[#09090F] border border-white/10 overflow-hidden flex">
+            {overview.categories.map((cat) => {
+              const pct = (cat.size_bytes / totalBytes) * 100;
+              if (pct <= 0.3) return null;
+              return (
+                <div
+                  key={cat.id}
+                  title={`${cat.label}: ${formatBytes(cat.size_bytes)} (${pct.toFixed(1)}%)`}
+                  className={`h-full ${CAT_COLORS[cat.id] ?? 'bg-slate-500'} transition-all`}
+                  style={{ width: `${pct}%` }}
+                />
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap gap-4 text-xs pt-1">
+            {overview.categories.map((cat) => (
+              <div key={cat.id} className="flex items-center gap-2 text-[#D4D4D8]">
+                <span className={`w-2.5 h-2.5 rounded-full ${CAT_COLORS[cat.id] ?? 'bg-slate-500'}`} />
+                <span>{cat.label}:</span>
+                <strong>{formatBytes(cat.size_bytes)}</strong>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* NVIDIA Shader Heap + Blobs de Pipeline */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+        <div className="xl:col-span-6 nexus-panel rounded-2xl p-5 space-y-4">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <div className="text-sm font-bold text-white flex items-center gap-2">
+                <ShieldCheck className="w-5 h-5 text-[#34D399]" />
+                NVIDIA Shader Heap (`larp.exe nv-profile`)
+              </div>
+              <p className="text-xs text-[#A1A1AA] mt-1">
+                O padrão de 512 MiB do driver NVIDIA pode esgotar durante compilação pesada de shaders (0x887A0005). 2048 MiB é a mitigação recomendada.
+              </p>
+            </div>
+            <StatusBadge tone={heap?.heap_mb === 2048 ? 'success' : 'warning'}>
+              {heap?.heap_mb ? `${heap.heap_mb} MiB ativo` : 'Padrão 512 MiB'}
+            </StatusBadge>
+          </div>
+
+          <div className="bg-[#09090F] border border-white/10 rounded-xl p-3 font-mono text-xs text-[#D4D4D8]">
+            {heap?.raw_output || 'Saída nv-profile indisponível'}
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={busy || running}
+              onClick={() => handleNvHeap(2048)}
+              className="nexus-play-glow px-4 py-2 rounded-xl text-xs font-semibold text-white disabled:opacity-40"
+            >
+              Aplicar 2048 MiB (UAC)
+            </button>
+            <button
+              type="button"
+              disabled={busy || running}
+              onClick={() => handleNvHeap(1024)}
+              className="px-3.5 py-2 rounded-xl text-xs font-medium bg-[#191927] border border-white/10 hover:border-white/25 text-white disabled:opacity-40"
+            >
+              Aplicar 1024 MiB (UAC)
+            </button>
+            <button
+              type="button"
+              disabled={busy || running}
+              onClick={() => handleNvHeap(null)}
+              className="px-3.5 py-2 rounded-xl text-xs font-medium bg-[#191927] border border-white/10 hover:text-rose-300 text-[#A1A1AA] disabled:opacity-40"
+            >
+              Remover perfil (UAC)
+            </button>
+          </div>
+        </div>
+
+        {/* Blobs por driver/adaptador */}
+        <div className="xl:col-span-6 nexus-panel rounded-2xl p-5 space-y-3">
+          <div className="text-sm font-bold text-white flex items-center gap-2">
+            <HardDrive className="w-4 h-4 text-[#A78BFA]" />
+            Blobs de Pipeline por Driver / Adaptador
+          </div>
+          <div className="text-xs text-[#A1A1AA] font-mono truncate">
+            {overview?.effective_pipeline_dir}
+          </div>
+
+          {!overview || overview.pipeline_blob_groups.length === 0 ? (
+            <div className="text-xs text-[#A1A1AA] py-6">Nenhum subdiretório `blobs*` detectado ainda.</div>
+          ) : (
+            <div className="space-y-2 max-h-[190px] overflow-y-auto pr-1">
+              {overview.pipeline_blob_groups.map((bg) => (
+                <div
+                  key={bg.folder_name}
+                  className="bg-[#09090F] border border-white/10 rounded-xl px-3.5 py-2.5 flex items-center justify-between text-xs"
+                >
+                  <div>
+                    <div className="font-mono font-semibold text-white">{bg.folder_name}</div>
+                    <div className="text-[#A1A1AA]">
+                      {bg.file_count} arquivo(s) · {bg.is_legacy ? 'Legado v1.1.0' : 'Escopo adaptador+driver'}
+                    </div>
+                  </div>
+                  <strong className="text-[#A78BFA]">{formatBytes(bg.size_bytes)}</strong>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Categorias individuais */}
+      {overview && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {overview.categories.map((cat) => (
+            <div key={cat.id} className="nexus-surface rounded-2xl p-5 flex flex-col justify-between gap-4">
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <span className={`w-3 h-3 rounded-full ${CAT_COLORS[cat.id] ?? 'bg-slate-400'}`} />
+                    <span className="text-sm font-bold text-white">{cat.label}</span>
+                  </div>
+                  <span className="text-sm font-bold text-[#A78BFA]">{formatBytes(cat.size_bytes)}</span>
+                </div>
+                <div className="text-xs text-[#A1A1AA] font-mono truncate">{cat.path}</div>
+                <p className="text-xs text-[#D4D4D8]">{cat.description}</p>
+              </div>
+
+              <div className="flex items-center justify-between text-xs border-t border-white/10 pt-3">
+                <span className="text-[#A1A1AA]">{cat.file_count} arquivo(s)</span>
+                <button
+                  type="button"
+                  disabled={busy || running || !cat.exists || cat.size_bytes === 0}
+                  onClick={() => handleClearCategory(cat.id, cat.label, cat.size_bytes)}
+                  className="px-3 py-1.5 rounded-lg bg-rose-500/15 border border-rose-500/30 text-rose-300 hover:bg-rose-500/25 disabled:opacity-40 flex items-center gap-1.5"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Limpar categoria
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Histórico recente de operações */}
+      {history.length > 0 && (
+        <div className="nexus-surface rounded-2xl p-4 space-y-2">
+          <div className="text-xs font-bold uppercase tracking-wider text-[#A1A1AA] flex items-center gap-1.5">
+            <History className="w-3.5 h-3.5 text-[#A78BFA]" /> Operações Recentes
+          </div>
+          <div className="space-y-1 text-xs">
+            {history.map((h) => (
+              <div key={h.id} className="flex justify-between gap-4 text-[#D4D4D8]">
+                <span>• {h.title}: {h.details}</span>
+                <span className="text-[#A1A1AA] shrink-0">{new Date(h.timestamp).toLocaleString('pt-BR')}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,623 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { listen } from '@tauri-apps/api/event';
+import { FirstRunWizard } from './components/FirstRunWizard';
+import { Modal } from './components/Modal';
+import { Sidebar } from './components/Sidebar';
+import { StorageMigrationModal } from './components/StorageMigrationModal';
+import { TitleBar } from './components/TitleBar';
+import { ToastContainer, type ToastMessage } from './components/Toast';
+import { I18nProvider, type AppLang } from './i18n';
+import { api, formatError } from './lib/tauri';
+import { compareSemver, isNewerVersion } from './lib/version';
+import { CachePage } from './pages/CachePage';
+import { ControlsPage } from './pages/ControlsPage';
+import { DiagnosticsPage } from './pages/DiagnosticsPage';
+import { GraphicsPage } from './pages/GraphicsPage';
+import { HomePage } from './pages/HomePage';
+import { ModsPage } from './pages/ModsPage';
+import { ProfilesPage } from './pages/ProfilesPage';
+import { RoomMode } from './pages/RoomMode';
+import { SavesPage } from './pages/SavesPage';
+import { SettingsPage } from './pages/SettingsPage';
+import { UpdatesPage } from './pages/UpdatesPage';
+import type {
+  AllIniSettings,
+  AppSnapshot,
+  BackgroundJobProgress,
+  ControllersStatusReport,
+  DiagnosticsReport,
+  GameExitedEvent,
+  NavRoute,
+  NvidiaShaderHeapStatus,
+  SaveScanResult,
+  UpdateMonitorState,
+} from './types/api';
+
+interface ConfirmState {
+  open: boolean;
+  title: string;
+  body: string;
+  onConfirm?: () => Promise<void>;
+}
+
+const ROUTES_ORDER: NavRoute[] = [
+  'home',
+  'graphics',
+  'controls',
+  'mods',
+  'profiles',
+  'saves',
+  'cache',
+  'updates',
+  'diagnostics',
+  'settings',
+];
+
+export default function App() {
+  const [route, setRoute] = useState<NavRoute>('home');
+  const [snapshot, setSnapshot] = useState<AppSnapshot | null>(null);
+  const [ini, setIni] = useState<AllIniSettings | null>(null);
+  const [nvHeap, setNvHeap] = useState<NvidiaShaderHeapStatus | null>(null);
+  const [controllers, setControllers] = useState<ControllersStatusReport | null>(null);
+  const [saves, setSaves] = useState<SaveScanResult | null>(null);
+  const [diagnostics, setDiagnostics] = useState<DiagnosticsReport | null>(null);
+  const [updateState, setUpdateState] = useState<UpdateMonitorState>({
+    checking: false,
+    lastCheckedAt: null,
+    latestStable: null,
+    availableUpdate: null,
+    releases: [],
+    error: null,
+  });
+  const [migrationOpen, setMigrationOpen] = useState(false);
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [wizardDismissed, setWizardDismissed] = useState(false);
+  const [bgJob, setBgJob] = useState<BackgroundJobProgress | null>(null);
+
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [modal, setModal] = useState<ConfirmState>({ open: false, title: '', body: '' });
+  const [modalBusy, setModalBusy] = useState(false);
+  const lastFingerprintRef = useRef<string | null>(null);
+  const notifiedTagRef = useRef<string | null>(null);
+  const installedVerRef = useRef<string>('');
+  const langRef = useRef<string>('pt-BR');
+  const lastCheckAtRef = useRef<number>(0);
+
+  const pushToast = useCallback((kind: 'success' | 'error' | 'info', text: string) => {
+    const id = Date.now() + Math.random();
+    setToasts((prev) => [...prev.slice(-3), { id, kind, text }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 5500);
+  }, []);
+
+  const refreshAll = useCallback(async () => {
+    try {
+      const snap = await api.getAppState();
+      setSnapshot(snap);
+      installedVerRef.current = snap.larp_validation.build_info?.version ?? '';
+      langRef.current = snap.config.language;
+      const [iniData, heap, savesData, diagData, ctrlData] = await Promise.all([
+        api.readAllIniSettings().catch(() => null),
+        api.queryNvHeap().catch(() => null),
+        api.scanSaves().catch(() => null),
+        api.analyzeLogs().catch(() => null),
+        api.getControllersStatus().catch(() => null),
+      ]);
+      if (iniData) setIni(iniData);
+      setNvHeap(heap);
+      if (savesData) setSaves(savesData);
+      if (diagData) setDiagnostics(diagData);
+      if (ctrlData) setControllers(ctrlData);
+    } catch (e) {
+      pushToast('error', formatError(e));
+    }
+  }, [pushToast]);
+
+  const checkForUpdates = useCallback(
+    async (silent = true) => {
+      setUpdateState((prev) => ({ ...prev, checking: true, error: null }));
+      try {
+        const rels = await api.fetchReleases();
+        const stableCandidates = rels
+          .filter((r) => !r.prerelease && r.assets.some((a) => a.compatible_with_host))
+          .sort((a, b) => compareSemver(b.tag_name, a.tag_name));
+        const latestStable = stableCandidates[0] ?? null;
+        const curVer = installedVerRef.current;
+        const availableUpdate =
+          latestStable && isNewerVersion(latestStable.tag_name, curVer)
+            ? latestStable
+            : null;
+        const now = Date.now();
+        lastCheckAtRef.current = now;
+        setUpdateState({
+          checking: false,
+          lastCheckedAt: now,
+          latestStable,
+          availableUpdate,
+          releases: rels,
+          error: null,
+        });
+        if (availableUpdate && notifiedTagRef.current !== availableUpdate.tag_name) {
+          notifiedTagRef.current = availableUpdate.tag_name;
+          const isEnglish = langRef.current === 'en-US';
+          pushToast(
+            'info',
+            isEnglish
+              ? `New LARP update available: ${availableUpdate.tag_name}`
+              : `Nova atualização do LARP disponível: ${availableUpdate.tag_name}`,
+          );
+        }
+      } catch (e) {
+        const msg = formatError(e);
+        setUpdateState((prev) => ({ ...prev, checking: false, error: msg }));
+        if (!silent) {
+          pushToast('error', msg);
+        }
+      }
+    },
+    [pushToast],
+  );
+
+  useEffect(() => {
+    refreshAll().then(() => checkForUpdates(true));
+
+    const unlisten = listen<GameExitedEvent>('game-exited', (ev) => {
+      const code = ev.payload.exit_code;
+      const bakNote = ev.payload.post_exit_backup_id
+        ? ` Backup pós-sessão: ${ev.payload.post_exit_backup_id}.`
+        : '';
+      pushToast(
+        code === 0 ? 'info' : 'error',
+        `Sessão encerrada (${ev.payload.duration_seconds}s, código ${code ?? '—'}).${bakNote}`,
+      );
+      refreshAll();
+    });
+
+    const unlistenBg = listen<BackgroundJobProgress>('background-job-progress', (ev) => {
+      setBgJob(ev.payload);
+      if (ev.payload.done) {
+        setTimeout(() => {
+          setBgJob((cur) => (cur?.job_id === ev.payload.job_id && cur?.done ? null : cur));
+        }, 4200);
+      }
+    });
+
+    const timer = setInterval(() => {
+      api
+        .getRunningStatus()
+        .then((rs) => {
+          setSnapshot((prev) => (prev ? { ...prev, running_status: rs } : prev));
+        })
+        .catch(() => {});
+      api
+        .getControllersStatus()
+        .then(setControllers)
+        .catch(() => {});
+    }, 3500);
+
+    return () => {
+      unlisten.then((u) => u());
+      unlistenBg.then((u) => u());
+      clearInterval(timer);
+    };
+  }, [refreshAll, checkForUpdates, pushToast]);
+
+  // Monitoramento contínuo de atualizações (a cada 5 min e ao focar na janela)
+  useEffect(() => {
+    if (!snapshot?.config.auto_check_updates) return;
+    const intervalId = window.setInterval(() => {
+      checkForUpdates(true);
+    }, 300_000);
+    const onFocus = () => {
+      if (Date.now() - lastCheckAtRef.current > 120_000) {
+        checkForUpdates(true);
+      }
+    };
+    window.addEventListener('focus', onFocus);
+    return () => {
+      clearInterval(intervalId);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [snapshot?.config.auto_check_updates, checkForUpdates]);
+
+  // Recalcula disponibilidade imediatamente sempre que a versão instalada mudar
+  useEffect(() => {
+    const installed = snapshot?.larp_validation.build_info?.version ?? '';
+    installedVerRef.current = installed;
+    const needsSetup =
+      !snapshot?.config.larp_dir.trim() ||
+      (!snapshot?.config.game_dir.trim() && !snapshot?.larp_validation.larp_exe_exists);
+    if (snapshot && needsSetup && !wizardDismissed) {
+      setWizardOpen(true);
+    }
+    setUpdateState((prev) => {
+      if (!prev.latestStable) return prev;
+      const nextAvail = isNewerVersion(prev.latestStable.tag_name, installed)
+        ? prev.latestStable
+        : null;
+      if (prev.availableUpdate?.tag_name === nextAvail?.tag_name) return prev;
+      return { ...prev, availableUpdate: nextAvail };
+    });
+  }, [
+    snapshot?.larp_validation.build_info?.version,
+    snapshot?.config.larp_dir,
+    snapshot?.config.game_dir,
+    snapshot?.larp_validation.larp_exe_exists,
+    wizardDismissed,
+  ]);
+
+  // Monitoramento periódico opcional de alterações nos saves
+  useEffect(() => {
+    if (!snapshot?.config.backup_on_change) return;
+    const ms = Math.max(15, snapshot.config.backup_check_interval_sec || 60) * 1000;
+    const id = window.setInterval(async () => {
+      if (snapshot.running_status.running) return;
+      try {
+        const fp = await api.checkSavesFingerprint();
+        if (lastFingerprintRef.current === null) {
+          lastFingerprintRef.current = fp;
+        } else if (fp && fp !== lastFingerprintRef.current) {
+          lastFingerprintRef.current = fp;
+          const meta = await api.createSaveBackup('auto-on-change');
+          pushToast('info', `Alteração em save detectada — backup automático ${meta.id} criado.`);
+          refreshAll();
+        }
+      } catch {
+        // Silencioso em monitoramento de fundo
+      }
+    }, ms);
+    return () => clearInterval(id);
+  }, [
+    snapshot?.config.backup_on_change,
+    snapshot?.config.backup_check_interval_sec,
+    snapshot?.running_status.running,
+    pushToast,
+    refreshAll,
+  ]);
+
+  // Atalhos globais de teclado (Alt+1..9 e F11 para Modo Sala)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.altKey && e.key >= '1' && e.key <= '9') {
+        e.preventDefault();
+        const idx = Number(e.key) - 1;
+        if (ROUTES_ORDER[idx]) setRoute(ROUTES_ORDER[idx]);
+      } else if (e.altKey && e.key === '0') {
+        e.preventDefault();
+        setRoute('settings');
+      } else if (e.key === 'F11' && snapshot) {
+        e.preventDefault();
+        api
+          .saveLauncherConfig({
+            ...snapshot.config,
+            room_mode_enabled: !snapshot.config.room_mode_enabled,
+          })
+          .then(setSnapshot)
+          .catch(() => {});
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [snapshot]);
+
+  const askModal = useCallback(
+    (opts: { title: string; body: string; onConfirm?: () => Promise<void> }) => {
+      setModal({ open: true, ...opts });
+    },
+    [],
+  );
+
+  if (!snapshot) {
+    return (
+      <I18nProvider language="pt-BR" onChangeLanguage={() => {}}>
+        <div className="h-screen w-screen bg-[#09090F] flex flex-col">
+          <TitleBar
+            larpVersion="..."
+            running={false}
+            controllerConnected={false}
+            roomMode={false}
+            onToggleRoomMode={() => {}}
+            onGoControls={() => {}}
+          />
+          <div className="flex-1 flex items-center justify-center text-sm text-[#A1A1AA]">
+            Inicializando Nexus LARP Launcher v1.0.0...
+          </div>
+        </div>
+      </I18nProvider>
+    );
+  }
+
+  const isEn = snapshot.config.language === 'en-US';
+  async function handleLanguageChange(nextLang: AppLang) {
+    if (!snapshot) return;
+    try {
+      const next = await api.saveLauncherConfig({
+        ...snapshot.config,
+        language: nextLang,
+      });
+      setSnapshot(next);
+    } catch (e) {
+      pushToast('error', formatError(e));
+    }
+  }
+
+  const larpVer = snapshot.larp_validation.build_info?.version ?? '—';
+  const availableUpdateTag = updateState.availableUpdate?.tag_name ?? null;
+  const activeIssueCount = diagnostics?.active_issue_count ?? 0;
+  const hasSaveConflict = Boolean(saves?.conflict_warning);
+
+  async function toggleSidebar() {
+    if (!snapshot) return;
+    try {
+      const next = await api.saveLauncherConfig({
+        ...snapshot.config,
+        sidebar_collapsed: !snapshot.config.sidebar_collapsed,
+      });
+      setSnapshot(next);
+    } catch {
+      // ignora
+    }
+  }
+
+  async function toggleRoomMode(goRoute?: NavRoute) {
+    if (!snapshot) return;
+    try {
+      const next = await api.saveLauncherConfig({
+        ...snapshot.config,
+        room_mode_enabled: !snapshot.config.room_mode_enabled,
+      });
+      setSnapshot(next);
+      if (goRoute) setRoute(goRoute);
+    } catch (e) {
+      pushToast('error', formatError(e));
+    }
+  }
+
+  return (
+    <I18nProvider language={snapshot.config.language} onChangeLanguage={handleLanguageChange}>
+    <div
+      className={`h-screen w-screen bg-[#09090F] text-[#F4F4F5] flex flex-col overflow-hidden ${
+        !snapshot.config.animations_enabled ? 'reduce-motion' : ''
+      }`}
+    >
+      <TitleBar
+        larpVersion={larpVer}
+        availableUpdateTag={availableUpdateTag}
+        onGoUpdates={() => setRoute('updates')}
+        running={snapshot.running_status.running}
+        controllerConnected={Boolean(controllers?.any_connected)}
+        controllerName={controllers?.controllers[0]?.display_name}
+        roomMode={snapshot.config.room_mode_enabled}
+        onToggleRoomMode={() => toggleRoomMode()}
+        onGoControls={() => {
+          if (snapshot.config.room_mode_enabled) {
+            toggleRoomMode('controls');
+          } else {
+            setRoute('controls');
+          }
+        }}
+      />
+
+      {snapshot.config.room_mode_enabled ? (
+        <RoomMode
+          snapshot={snapshot}
+          controllers={controllers}
+          saves={saves}
+          onExitRoomMode={(goRoute) => toggleRoomMode(goRoute)}
+          onRefresh={refreshAll}
+          onToast={pushToast}
+        />
+      ) : (
+        <div className="flex-1 flex min-h-0 overflow-hidden">
+          <Sidebar
+            active={route}
+            onSelect={setRoute}
+            activeIssueCount={activeIssueCount}
+            hasSaveConflict={hasSaveConflict}
+            availableUpdateTag={availableUpdateTag}
+            collapsed={snapshot.config.sidebar_collapsed}
+            onToggleCollapse={toggleSidebar}
+          />
+
+          <main className="flex-1 min-w-0 overflow-y-auto p-5 lg:p-7 bg-[radial-gradient(ellipse_at_top_right,rgba(139,92,246,0.08),transparent_45%),linear-gradient(180deg,#0b0b12_0%,#09090f_100%)]">
+            {route === 'home' && (
+              <HomePage
+                snapshot={snapshot}
+                ini={ini}
+                nvHeap={nvHeap}
+                controllers={controllers}
+                saves={saves}
+                diagnostics={diagnostics}
+                updateState={updateState}
+                onCheckUpdates={() => checkForUpdates(false)}
+                onRefresh={refreshAll}
+                onNavigate={setRoute}
+                onToast={pushToast}
+                onOpenMigration={() => setMigrationOpen(true)}
+              />
+            )}
+            {route === 'graphics' && (
+              <GraphicsPage
+                snapshot={snapshot}
+                ini={ini}
+                diagnostics={diagnostics}
+                running={snapshot.running_status.running}
+                onRefresh={refreshAll}
+                onToast={pushToast}
+                onAskModal={askModal}
+              />
+            )}
+            {route === 'controls' && (
+              <ControlsPage
+                snapshot={snapshot}
+                ini={ini}
+                larpValidation={snapshot.larp_validation}
+                controllers={controllers}
+                running={snapshot.running_status.running}
+                onRefresh={refreshAll}
+                onToast={pushToast}
+              />
+            )}
+            {route === 'mods' && (
+              <ModsPage
+                snapshot={snapshot}
+                diagnostics={diagnostics}
+                onRefresh={refreshAll}
+                onToast={pushToast}
+              />
+            )}
+            {route === 'profiles' && (
+              <ProfilesPage
+                profiles={snapshot.profiles}
+                activeProfileId={snapshot.config.active_profile_id}
+                effective={snapshot.effective_settings}
+                running={snapshot.running_status.running}
+                onRefresh={refreshAll}
+                onToast={pushToast}
+                onAskModal={askModal}
+              />
+            )}
+            {route === 'saves' && (
+              <SavesPage
+                snapshot={snapshot}
+                onRefresh={refreshAll}
+                onToast={pushToast}
+                onAskModal={askModal}
+                onOpenMigration={() => setMigrationOpen(true)}
+              />
+            )}
+            {route === 'cache' && (
+              <CachePage
+                snapshot={snapshot}
+                onRefresh={refreshAll}
+                onToast={pushToast}
+                onAskModal={askModal}
+                onOpenMigration={() => setMigrationOpen(true)}
+              />
+            )}
+            {route === 'updates' && (
+              <UpdatesPage
+                snapshot={snapshot}
+                updateState={updateState}
+                onCheckUpdates={() => checkForUpdates(false)}
+                onRefresh={refreshAll}
+                onToast={pushToast}
+                onAskModal={askModal}
+              />
+            )}
+            {route === 'diagnostics' && (
+              <DiagnosticsPage
+                snapshot={snapshot}
+                onRefresh={refreshAll}
+                onToast={pushToast}
+              />
+            )}
+            {route === 'settings' && (
+              <SettingsPage
+                snapshot={snapshot}
+                onRefresh={refreshAll}
+                onToast={pushToast}
+                onAskModal={askModal}
+                onOpenMigration={() => setMigrationOpen(true)}
+                onOpenFirstRunWizard={() => setWizardOpen(true)}
+              />
+            )}
+          </main>
+        </div>
+      )}
+
+      <FirstRunWizard
+        open={wizardOpen}
+        snapshot={snapshot}
+        updateState={updateState}
+        onRefresh={refreshAll}
+        onCheckUpdates={() => checkForUpdates(false)}
+        onClose={() => {
+          setWizardOpen(false);
+          setWizardDismissed(true);
+        }}
+        onGoManualSettings={() => {
+          setWizardOpen(false);
+          setWizardDismissed(true);
+          setRoute('settings');
+        }}
+        onToast={pushToast}
+      />
+
+      <StorageMigrationModal
+        open={migrationOpen}
+        onClose={() => setMigrationOpen(false)}
+        currentDataDir={snapshot.larp_validation.effective_data_dir}
+        currentCacheDir={snapshot.larp_validation.effective_cache_dir}
+        currentBackupsDir={snapshot.config.backups_dir ?? ''}
+        running={snapshot.running_status.running}
+        jobProgress={bgJob}
+        onMigrated={refreshAll}
+        onToast={pushToast}
+      />
+
+      {/* Indicador flutuante de tarefa pesada rodando em segundo plano (Backup / Migração / Shader Pack) */}
+      {bgJob && (
+        <div className="fixed bottom-4 left-4 z-40 w-80 nexus-panel rounded-2xl p-3.5 border border-[#8B5CF6]/45 shadow-2xl space-y-1.5">
+          <div className="flex items-center justify-between text-xs font-semibold text-white">
+            <span className="truncate">{bgJob.message}</span>
+            <span className="text-[#A78BFA] ml-2 shrink-0">{bgJob.percent.toFixed(0)}%</span>
+          </div>
+          <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+            <div
+              className={`h-full transition-all duration-150 ${
+                bgJob.done ? 'bg-[#34D399]' : 'bg-gradient-to-r from-[#8B5CF6] to-[#6366F1]'
+              }`}
+              style={{ width: `${Math.max(4, bgJob.percent)}%` }}
+            />
+          </div>
+        </div>
+      )}
+
+      <Modal
+        open={modal.open}
+        title={modal.title}
+        onClose={() => !modalBusy && setModal({ open: false, title: '', body: '' })}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setModal({ open: false, title: '', body: '' })}
+              disabled={modalBusy}
+              className="px-4 py-2 rounded-xl text-xs text-[#A1A1AA] hover:text-white hover:bg-white/5"
+            >
+              {isEn ? 'Cancel' : 'Cancelar'}
+            </button>
+            {modal.onConfirm && (
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    setModalBusy(true);
+                    await modal.onConfirm?.();
+                    setModal({ open: false, title: '', body: '' });
+                  } finally {
+                    setModalBusy(false);
+                  }
+                }}
+                disabled={modalBusy}
+                className="nexus-play-glow px-5 py-2 rounded-xl text-xs font-semibold text-white disabled:opacity-40"
+              >
+                {modalBusy ? (isEn ? 'Processing...' : 'Processando...') : isEn ? 'Confirm' : 'Confirmar'}
+              </button>
+            )}
+          </>
+        }
+      >
+        <p className="text-sm leading-relaxed text-[#D4D4D8]">{modal.body}</p>
+      </Modal>
+
+      <ToastContainer
+        toasts={toasts}
+        onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))}
+      />
+    </div>
+    </I18nProvider>
+  );
+}

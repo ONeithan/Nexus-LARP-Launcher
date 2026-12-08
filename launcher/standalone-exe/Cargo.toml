@@ -1,0 +1,31 @@
+[package]
+name = "nexus-larp-standalone"
+version = "1.0.0"
+edition = "2021"
+description = "Single-file standalone bootstrapper for Nexus LARP Launcher"
+
+[[bin]]
+name = "Nexus-LARP-Launcher"
+path = "src/main.rs"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+opt-level = "s"
+
+[dependencies]
+sha2 = "0.10"
+hex = "0.4"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.58", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Com",
+    "Win32_System_Registry",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_WindowsAndMessaging",
+] }

@@ -1,0 +1,53 @@
+[package]
+name = "nexus-larp-launcher"
+version = "1.0.0"
+description = "Launcher moderno e gerenciador integrado para o LARP"
+authors = ["Nexus LARP Launcher Contributors"]
+edition = "2021"
+
+[lib]
+name = "nexus_larp_launcher_lib"
+crate-type = ["rlib"]
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["image-png"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+chrono = { version = "0.4", features = ["serde"] }
+sha2 = "0.10"
+hex = "0.4"
+regex = "1"
+sysinfo = "0.33"
+dirs = "5"
+walkdir = "2"
+thiserror = "2"
+tracing = "0.1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "native-tls"] }
+zip = { version = "2", default-features = false, features = ["deflate", "time"] }
+futures-util = "0.3"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.58", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dxgi",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_PropertiesSystem",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Variant",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_UI_Input_XboxController",
+] }

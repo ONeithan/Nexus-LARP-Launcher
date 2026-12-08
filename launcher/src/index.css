@@ -1,0 +1,72 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    color-scheme: dark;
+    --nexus-bg: #09090f;
+    --nexus-surface: #11111b;
+    --nexus-elevated: #191927;
+    --nexus-accent: #8b5cf6;
+    --nexus-accent-soft: #a78bfa;
+    --nexus-indigo: #6366f1;
+    --nexus-text: #f4f4f5;
+    --nexus-muted: #a1a1aa;
+  }
+
+  body {
+    background-color: var(--nexus-bg);
+    color: var(--nexus-text);
+    font-family: 'Segoe UI Variable', 'Segoe UI', Inter, system-ui, -apple-system, sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  input, textarea, pre, code {
+    user-select: text;
+  }
+
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: #0c0c14;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #27273f;
+    border-radius: 999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #44406e;
+  }
+}
+
+.nexus-panel {
+  background: linear-gradient(180deg, rgba(25, 25, 39, 0.72) 0%, rgba(17, 17, 27, 0.88) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+
+.nexus-surface {
+  background-color: #11111b;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.nexus-play-glow {
+  background: linear-gradient(135deg, #8b5cf6 0%, #6366f1 100%);
+  box-shadow: 0 10px 30px rgba(139, 92, 246, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+
+.nexus-play-glow:hover:not(:disabled) {
+  background: linear-gradient(135deg, #9d74f8 0%, #7478f7 100%);
+  box-shadow: 0 14px 36px rgba(139, 92, 246, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.32);
+}
+
+.reduce-motion *,
+.reduce-motion *::before,
+.reduce-motion *::after {
+  animation-duration: 0.001ms !important;
+  transition-duration: 0.001ms !important;
+}

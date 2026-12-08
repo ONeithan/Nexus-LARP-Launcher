@@ -1,0 +1,89 @@
+# Changelog — Nexus LARP Launcher
+
+Consulte o histórico técnico detalhado em [`docs/CHANGELOG.md`](docs/CHANGELOG.md).
+
+## [1.0.0-r6] (Zero-AppData & Criação Imediata de `Nexus-LARP` no Disco do Jogo) - 2026-12-08
+- **Seletor Nativo na 1ª Abertura (`launcher/standalone-exe/`):**
+  - Ao abrir `Nexus-LARP-Launcher.exe` pela primeira vez, o Windows abre imediatamente o seletor de pastas para o usuário escolher **onde criar a pasta unificada `Nexus-LARP`** (no mesmo HD/SSD do jogo).
+  - **Zero arquivos pesados em `AppData`:** o bootstrapper cria `larp\`, `data\`, `cache\`, `backups\` e `launcher\` (`runtime/`, `logs/`, `config.json`, `WebView2-*`) **100% dentro de `Nexus-LARP\`**.
+  - Nas aberturas seguintes, o `.exe` lembra o caminho escolhido (`HKCU\Software\NexusLARPLauncher\WorkspaceRoot` ou detecção portátil ao lado de `Nexus-LARP\`) e abre direto com 1 clique.
+- **Integração Direta no Backend & Assistente (`config.rs`, `App.tsx`, `FirstRunWizard.tsx`):**
+  - Suporte a `NEXUS_LARP_ROOT` / `NEXUS_LAUNCHER_DATA_DIR`, pré-preenchimento automático de `larp_dir`, `persistent_data_dir`, `persistent_cache_dir` e `backups_dir` apontando para dentro da pasta `Nexus-LARP` escolhida, mantendo apenas a escolha da pasta do jogo + instalação do LARP no assistente.
+- **Entrega final em `dist's/v1.0.0-r6/`**: **`Nexus-LARP-Launcher.exe`** (`8.502.272` bytes) + **`SHA256SUMS.txt`** (`v1.0.0-r2`..`r5` preservadas).
+
+## [1.0.0-r5] (Executável Único Standalone & Limpeza de Marca) - 2026-12-08
+- **Executável Único Standalone (`Nexus-LARP-Launcher.exe` — `launcher/standalone-exe/`):**
+  - Eliminada a necessidade de instalador (`setup.exe`) ou de manter `WebView2Loader.dll` solta ao lado do `.exe`: criado o bootstrapper nativo Windows em Rust (`nexus-larp-standalone`) que embute o runtime comprimido (`8.476.160` bytes no total) com ícone **`N`** e metadados próprios, extrai atomicamente sob demanda em `%LOCALAPPDATA%\NexusLARPLauncher\runtime\<hash>\` e inicia o launcher com apenas **1 clique no único `.exe`**.
+  - Adicionado script reprodutível [`launcher/scripts/build-standalone.ps1`](launcher/scripts/build-standalone.ps1) e atualizado `.gitignore` para não rastrear `.cargo/config.toml`, `payload.zip` nem `standalone-exe/target/`.
+- **Remoção Completa de Marca/Empresa Secundária (`0` ocorrências no repositório):**
+  - Removidas todas as referências de código, UI (`Sidebar.tsx`, `SettingsPage.tsx`), `Cargo.toml`, `process.rs` (AUMID), `config.rs` (`%LOCALAPPDATA%\NexusLARPLauncher`), `LICENSE`, `ARCHITECTURE.md`, `README.md` e `docs/`.
+- **Entrega final em `dist's/v1.0.0-r5/`**: apenas **`Nexus-LARP-Launcher.exe`** + **`SHA256SUMS.txt`** (builds anteriores preservadas).
+
+## [1.0.0-r4] (Public GitHub Release Final) - 2026-12-08
+- **Assistente Guiado de 1ª Abertura (`Nexus-LARP` — `FirstRunWizard.tsx` + `setup_nexus_workspace_cmd`):**
+  - Ao abrir sem configuração prévia, o usuário apenas seleciona a pasta do jogo e onde criar a pasta **`Nexus-LARP`**. O launcher cria automaticamente `larp\`, `data\`, `cache\` e `backups\` organizados e permite baixar/instalar qualquer versão oficial do LARP (pacote `FULL`) em 1 clique — mantendo saves e configurações separados para sempre quando atualizar ou trocar de versão do LARP.
+  - Também suporta instalação limpa direto em `Nexus-LARP\larp\` vazio (`updater.rs`) com vinculação automática de `game-dir.txt`.
+- **Filtro "Mostrar AMD/Linux" Corrigido (`UpdatesPage.tsx`, `version.ts`):**
+  - Releases oficiais AMD e Linux do repositório upstream são marcados como pré-lançamento; agora ativar **Mostrar AMD/Linux** exibe todos esses pacotes imediatamente na lista principal sem depender de outro filtro.
+- **Ícone `N` do Launcher Corrigido (`launcher/src-tauri/icons/`):**
+  - Regenerados `icon.ico`, `icon.png`, `128x128@2x.png`, `128x128.png` e `32x32.png` com o **`N`** orientado corretamente (diagonal topo-esquerda → base-direita).
+- **Galeria de 10 Screenshots no `README.md` & Saneamento 100% (`0` vazamentos):**
+  - Copiados 10 prints limpos em `docs/screenshots/`, adicionado `README.md` com destaque para a Tela Inicial, guia simples para jogadores (`setup.exe` ou `portable.zip`) e versão completa em Inglês no final. Adicionado `docs/REGRAS.md` ao `.gitignore`.
+- Entrega empacotada em `dist's/v1.0.0-r4/` incluindo **`Nexus-LARP-Launcher-v1.0.0-windows-portable.zip`** e **`Nexus LARP Launcher_1.0.0_x64-setup.exe`**.
+
+## [1.0.0-r3] (Public GitHub Release Update) - 2026-12-07
+- **Escudo Anti-Queda 2–3 FPS (WDDM VRAM Protection) para GPUs de 8 GB (`mods.rs`, `effective_settings.rs`, `ModsPage.tsx`):**
+  - Corrigido `LARP_KEPT_MIPS_MB` (`mips.rs` retém mipmaps na **VRAM** da GPU, não na RAM): GPUs `<= 8.5 GB` agora travam automaticamente `LARP_KEPT_MIPS_MB=0` para evitar retenção excessiva em VRAM.
+  - Em GPUs `<= 8.5 GB`, os mods agora aplicam automaticamente `card_budget = 5632` (`--card-budget 5632`, acionando a redução de caches de `cardmem.rs` ~900 MB antes do limite DXGI do Windows) e `stream_budget = 1792` (`--stream-budget 1792`, ~584 MB abaixo do automático) + `texture_detail = 1 level down` com FG, reservando ~1 GB de folga real contra cenas/minigames pesados (ex.: missão do Cal/Carl) sem travar em eviction WDDM de `2 FPS`.
+- **Mod Qualidade + Alto FPS ciente de Resolução & Nitidez Válida (`mods.rs`, `ModsPage.tsx`):**
+  - Corrigido `upscaler_sharpening` de `"0.25"` (valor inválido ignorado pelo parser do LARP) para `"0.4"` em `1280x720` e `"0.3"` nas demais resoluções (`1080p`/`1440p`/`4K`).
+  - Em `1280x720`, o Mod 3 agora usa automaticamente **`DLSS Ultra Quality`** (em `quality`) ou **`DLSS Quality`** (em `high_fps`) em vez de cair para ~480p/418p internos.
+- **Mais FPS Base Real no Perfil `Alto FPS Real` & Frame Gen até `6×`:**
+  - Adicionados ajustes reais em `[untested]` (`global_illumination_quality`, `directional_shadow_quality`, `local_shadow_quality`, `reflection_quality`, `lighting_quality`, `bvh_quality`, `volumetrics_quality`) para aliviar gargalo de GPU mantendo snapshot reversível.
+  - Liberadas opções de **Frame Generation até `5×` e `6×`** no Mod 3 e painel educativo sobre `FPS` base vs `FG` e `720p` vs `1080p` no LARP.
+- Entrega empacotada em `dist's/v1.0.0-r3/` preservando `dist's/v1.0.0-release/`, `dist's/v1.0.0-r2/` e `dist's/v3.0.0/`.
+
+## [1.0.0-r2] (Public GitHub Release Update) - 2026-12-07
+- **Poster 4:3 Sem Cortes (`HomePage.tsx`):** Container superior alterado para largura fixa proporcional `aspect-[4/3]` com `object-contain`, exibindo 100% do poster sem cortar o topo nem distorcer em `1366×768`+.
+- **Mods VRAM-Aware (Correção do Colapso para 3 FPS) & Seletor Único (`mods.rs`, `HomePage.tsx`, `ModsPage.tsx`):**
+  - Detecta VRAM real via DXGI (`detect_gpu_vram_mb`). Em GPUs `<= 8.5 GB`, os mods mantêm `stream_budget = default` (preservando o pager automático do LARP contra spill PCIe para RAM) e em **Qualidade + Alto FPS** com Frame Generation definem `texture_detail = 1 level down` (enquanto GPUs `>= 10 GB` mantêm `stream_budget = 3072` e `texture_detail = full`).
+  - Seletor único na Tela Inicial (`FPS Mod: Off | FPS 30+ | Qual.+FPS`) deixando clara a exclusividade mútua entre os presets de FPS, mantendo **Shaders** combinável com qualquer um deles.
+- **Boot Rápido Real de Shaders & Cofre de Cache por Versão (`effective_settings.rs`, `mods.rs`, `ModsPage.tsx`):**
+  - Corrigido `Mod Turbo Shaders` para deixar `LARP_KEEP_GRAPHICS_PIPELINES=0` por padrão (`keep_graphics_pipelines=default` no INI), permitindo que o LARP pule ~83k blobs já em cache no boot mantendo residentes os pipelines desenhados e os do mundo (`LARP_KEEP_DRAWN_PIPELINES=1`, `LARP_KEEP_WORLD_LOAD=1`). O pré-carregamento completo de ~89k PSOs (`keep_graphics_pipelines=on`) virou opção avançada explícita.
+  - Novo **Cofre de Cache por Versão** (`resolve_versioned_cache_dir`): marca a versão proprietária em `.nexus-cache-version.txt` e isola caches de outras versões em `<cache>/versions/<versao>`, evitando que atualizar ou voltar entre versões (`v1.2.3` <-> `v1.2.4`) destrua ou force reconstrução do cache anterior.
+- **Injetor Multi-Canal do Ícone do Jogo na Barra de Tarefas (`process.rs` + `lib.rs`):**
+  - Adicionado `SHGetPropertyStoreForWindow` (`PKEY_AppUserModel_ID`, `PKEY_AppUserModel_RelaunchIconResource`, `PKEY_AppUserModel_RelaunchDisplayNameResource`), `LoadImageW(..., LR_SHARED)` nos tamanhos do sistema, match por PID + classe `"larp"`, checagem real via `WM_GETICON` antes de pular janelas já processadas e `SWP_FRAMECHANGED`.
+  - Pasta de usuário WebView2 isolada por hash do diretório do executável (`WebView2-<hash>`) para execução side-by-side sem colisão `0x800700AA`.
+- **Saves Automáticos & Botão Priorizar Slot Manual (`config.rs`, `commands.rs`, `SavesPage.tsx`):**
+  - `backup_on_change` ativado por padrão para proteger saves manuais e autosaves em segundo plano mesmo com o jogo aberto.
+  - `prioritize_manual_slot_cmd` e `import_external_save_cmd` convertidos para `async` (`spawn_blocking`) e corrigida a sinalização visual/aviso explícito quando desabilitado durante sessão ativa do jogo.
+- **Compatibilidade LARP v1.2.4 Verificada (`updater.rs`):** Confirmado suporte do atualizador às novas subpastas `bin/shader-replace/heap-2097152/` e `nvidia-od/heap-2097152/` + script `bin/update-from-old-folder.ps1`.
+- Entrega empacotada em `dist's/v1.0.0-r2/` preservando `dist's/v1.0.0-release/` e demais versões anteriores intactas.
+
+## [1.0.0] (Public GitHub Release) - 2026-12-07
+- **Suporte Bilíngue Completo (`PT-BR` / `English`):** Seletor rápido `PT / EN` na barra de título e em **Configurações**, além de `README.md` bilíngue para publicação no GitHub (Português com atalho para a versão em Inglês no final).
+- **Saneamento para GitHub & Padrão Series S:** Removidos todos os caminhos pessoais, referências de hardware específicos e predefinições de TV/monitor; `series-s` definido como padrão global em novas configurações e perfis (`series-s-padrao`). Adicionado `.gitignore` completo na raiz.
+- **Poster 4:3 Completo + Zero Sobreposição:** Home atualizada para o poster Vice City `4:3` (`gta-vi-hero.jpg`) sem corte de imagem nem textos sobrepostos.
+- **Ícone GTA VI Neon `VI` na Barra de Tarefas do Jogo (`game-icon.ico` + Win32 `WM_SETICON`):** Aplicado em tempo real nas janelas do jogo sem modificar os binários do LARP (alternável em **Configurações**).
+- **Novo Mod Qualidade + Alto FPS (Todas as Resoluções):** Mantém o **Mod FPS Boost 30+** anterior intacto e adiciona um preset independente que preserva a resolução do usuário (720p, 1080p, 1440p, 4K, ultrawide) com perfis **Qualidade + Fluidez** / **Alto FPS Real**, **Frame Generation (`off`/`2x`/`3x`/`4x`)** e **`LARP_MFG_UNLOCKER=1`**.
+- **Otimização de Boot de Shaders & Migração com Jogo Aberto:** Adicionado `LARP_PIPELINE_HOLD_PRIORITY=normal` + `LARP_PRELOAD_THREADS=max` (removido `LARP_QUAD_PREWARM`), e liberada a execução do **Assistente de Migração de Armazenamento** mesmo com o jogo em execução (com tolerância a arquivos em uso).
+- **Atualizador Assíncrono & Monitor Contínuo de Versões (`updater.rs`, `commands.rs`, `version.ts`, `HomePage.tsx`):** Aplicação de updates e rollbacks movida para `tokio::task::spawn_blocking` sem congelar a janela, suporte seguro a pacotes `FULL` e incrementais `UPDATE` (preservando `dlss/`/`fsr/`/`D3D12/`), comparação SemVer estrita (alerta aparece somente quando existe versão mais nova que a instalada), verificação automática contínua (a cada 5 min e ao focar a janela) e card dedicado na Tela Inicial.
+- Entrega empacotada em `dist's/v1.0.0-release/` preservando todas as builds anteriores em `dist's/`.
+
+## [3.0.0] - 2026-12-07
+- Home compacta sem scroll com banner `gta-vi-hero.png` limpo ao lado do botão **JOGAR**, barra de migração no rodapé ocultável, e switches rápidos de Mods.
+- Aba **Controles** com as 4 imagens reais transparentes (8BitDo Roxo, Xbox Series, DualSense PS5, DualShock 4) sem corte lateral.
+- Ícone Win32 nativo na barra de tarefas (`ICON_SMALL`/`ICON_BIG`/`GCLP_HICON`), pasta WebView2 isolada (`WebView2-v3`), leitura real `ASAV` (`2.97%`), e **hot-backup/migração assíncronos** em segundo plano mesmo com o jogo aberto.
+- Nova aba **Mods & Boost** com **Mod Turbo Cache de Shaders & Pipelines (Disco + RAM)** e **Mod FPS Boost 30+ reversível**.
+- Entrega empacotada em `dist's/v3.0.0/` preservando `dist's/v1.0.0/` e `dist's/v2.0.0/`.
+
+## [2.0.0] - 2026-12-07 — Premium Experience Update
+- Redesign completo **Dark Cinematic** com layouts distintos por tela, menu gráfico AAA split-pane, inspetor contextual, controles táteis e **Modo Sala / TV (`F11`)** com suporte a `1366×768`+.
+- **Fonte Única de Verdade** (`effective_settings.rs`) + prévia técnica completa antes de iniciar o jogo.
+- **Assistente de Migração de Armazenamento** (`storage_migration.rs`) para `<Disco>\Nexus-LARP-Data`, `<Disco>\Nexus-LARP-Cache` e `<Disco>\Nexus-LARP-Backups`.
+- **Central Interativa de Controles** com imagem oficial do **8BitDo Ultimate 2.4G Roxo**, leitura real Win32 XInput ao vivo, teste de analógicos/gatilhos/vibração e alerta opcional pré-lançamento.
+- **Saves & Diagnóstico Aprimorados:** decodificação `ASAV` (`2.97%`, slot, GUID), 5 dimensões de verificação, gráficos SVG reais de FPS/Frametime/VRAM/GPU, métricas `INFO` corretas de pipeline cache e classificação histórica vs ativa.
+- Entrega empacotada em `dist's/v2.0.0/` (`nexus-larp-launcher.exe`, `WebView2Loader.dll`, `Nexus LARP Launcher_2.0.0_x64-setup.exe`, `SHA256SUMS.txt`), preservando `dist's/v1.0.0/`.
+
+## [1.0.0] - 2026-12-07
+- Entrega inicial completa em `dist's/v1.0.0/` e recuperação documentada do save pós-prólogo (`SARC0000` / `Крупный улов`) em `docs/SAVE-RECOVERY.md`.

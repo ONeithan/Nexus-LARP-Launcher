@@ -1,0 +1,148 @@
+# Nexus LARP Launcher
+
+<p align="center">
+  <img src="docs/screenshots/01-home.png" alt="Nexus LARP Launcher — Tela Inicial" width="100%" />
+</p>
+
+> 🇧🇷 **Guia em Português abaixo** · 🇺🇸 **English version at the bottom of this page** — [Jump to English README](#english-version)
+
+**Nexus LARP Launcher** é um launcher desktop leve e moderno para Windows (Tauri 2 + Rust + React) feito para configurar, otimizar e jogar usando a camada de compatibilidade **LARP** — **sem instalar nada no PC e sem editar `.ini` ou `.cmd` manualmente.**
+
+> **Aviso de propriedade e segurança:** Este repositório contém apenas o código-fonte do Nexus LARP Launcher. Ele **não** inclui binários compilados do LARP nem arquivos proprietários de jogos. O projeto upstream **LARP** pertence aos seus respectivos autores sob licença `GPL-3.0-or-later`.
+
+---
+
+## Como Baixar e Usar (Para Jogadores — Sem Código!)
+
+Você **não precisa compilar nada nem instalar Python/Rust/Node**. Siga os 3 passos:
+
+1. Vá na aba [**Releases**](../../releases) aqui ao lado no GitHub e baixe o único arquivo:
+   - **`Nexus-LARP-Launcher.exe`** — Executável único e independente (**não instala nada e não grava arquivos pesados em `AppData`**).
+2. **Na primeira abertura, escolha onde criar a pasta `Nexus-LARP`:**
+   - Logo ao dar dois cliques no `.exe`, o Windows abre a janela pedindo **em qual disco/pasta** você quer criar **`Nexus-LARP`** (coloque **no mesmo HD/SSD onde está o jogo**!).
+   - Tudo fica guardado ali dentro — zero arquivos espalhados pelo sistema:
+     - `Nexus-LARP\larp\` — Binários da versão do LARP que você escolher
+     - `Nexus-LARP\data\` — Seus **saves** e configurações persistentes (nunca perdidos ao atualizar!)
+     - `Nexus-LARP\cache\` — Shaders e pipelines (isolados por versão do LARP)
+     - `Nexus-LARP\backups\` — Backups automáticos versionados
+     - `Nexus-LARP\launcher\` — Configurações, logs e runtime do próprio launcher
+   - Das próximas vezes, basta clicar em `Nexus-LARP-Launcher.exe` e ele abre direto!
+3. Selecione a **pasta do jogo**, clique em **Baixar e Instalar** para instalar a versão oficial do LARP desejada (com verificação SHA-256 automática), ajuste **FPS/Resolução** se quiser, e clique em **JOGAR**!
+
+> **Dica de Portabilidade:** Se mover a pasta `Nexus-LARP` para outro disco ou PC, basta colocar `Nexus-LARP-Launcher.exe` dentro ou ao lado dela que tudo continua funcionando automaticamente.  
+> **Aviso do Windows SmartScreen:** Como este é um projeto open-source sem certificado pago, o Windows pode exibir *"O Windows protegeu o computador"* na primeira execução. Clique em **Mais informações → Executar assim mesmo**.
+
+---
+
+## Principais Recursos
+
+- **Interface Bilíngue (`PT` / `EN`):** Troque instantaneamente entre Português e Inglês pelo botão no topo ou em **Configurações**.
+- **Padrão Xbox Series S & Escudo VRAM Anti-2 FPS:** Assume `series-s` por padrão e, em GPUs de `<= 8,5 GB` de VRAM, ativa proteção automática (`--card-budget 5632`, `--stream-budget 1792`, `LARP_KEPT_MIPS_MB=0` e redução segura de textura com Frame Generation) para evitar travamentos por estouro de VRAM.
+- **Mods Reais Integrados (`Mods & Boost`):**
+  - **Mod Qualidade + Alto FPS (Todas as Resoluções):** Preserva 720p/1080p/1440p/4K/ultrawide com DLSS otimizado por resolução, **Frame Generation `2×` a `6×`**, `Qualidade + Fluidez` / `Alto FPS Real` e snapshot automático reversível.
+  - **Mod FPS Boost 30+ (720p):** Preset focado em máxima folga de GPU/CPU com snapshot reversível.
+  - **Mod Turbo Shaders & Cofre por Versão:** Boot rápido (`LARP_KEEP_GRAPHICS_PIPELINES=0` por padrão para pular blobs já em cache) combinando `LARP_KEEP_DRAWN_PIPELINES=1`, `LARP_KEEP_WORLD_LOAD=1`, `LARP_PRELOAD_THREADS=max` e **isolamento de cache por versão** (`v1.2.3` vs `v1.2.4`).
+- **Saves & Backups Automáticos em 2º Plano:** Leitura real de slots (`ASAV`), detecção de conflito autosave vs manual, criação/restauração segura e backups em segundo plano mesmo com o jogo rodando.
+- **Controles & Modo TV (`F11`):** Visualização e teste ao vivo via Win32 XInput (8BitDo Ultimate, Xbox Series, DualSense, DualShock 4) + interface estilo console em tela cheia.
+- **Atualizador Completo (NVIDIA, AMD e Linux):** Filtro com suporte aos pacotes AMD/Linux, verificação SHA-256 e rollback automático ao trocar de versão.
+
+---
+
+## Galeria de Telas
+
+| Configurações Gráficas | Controles & XInput |
+| :---: | :---: |
+| ![Gráficos](docs/screenshots/02-graphics.png) | ![Controles](docs/screenshots/03-controls.png) |
+| **Mods & Otimizações Reais** | **Perfis de Execução** |
+| ![Mods](docs/screenshots/04-mods.png) | ![Perfis](docs/screenshots/05-profiles.png) |
+| **Gerenciador de Saves & Backups** | **Cache, Pipelines & Shader Heap** |
+| ![Saves](docs/screenshots/06-saves.png) | ![Cache](docs/screenshots/10-cache.png) |
+| **Central de Atualizações do LARP** | **Diagnóstico & Telemetria Real** |
+| ![Atualizações](docs/screenshots/07-updates.png) | ![Diagnóstico](docs/screenshots/08-diagnostics.png) |
+| **Configurações do Launcher** | **Tela Inicial Compacta** |
+| ![Configurações](docs/screenshots/09-settings.png) | ![Início](docs/screenshots/01-home.png) |
+
+---
+
+<details>
+<summary><strong>Para Desenvolvedores: Como Compilar a partir do Código-Fonte</strong> (jogadores comuns não precisam fazer isso)</summary>
+
+Se você é programador e quer alterar o código-fonte do launcher e gerar seu próprio `.exe` único:
+
+### Pré-requisitos
+- Windows 10/11 (x64)
+- [Node.js](https://nodejs.org/) 20+ e `npm`
+- [Rust toolchain](https://rustup.rs/) (`stable-x86_64-pc-windows-gnu` ou `msvc`) + Microsoft Edge WebView2 Runtime
+
+### Comandos
+```powershell
+cd launcher
+npm install
+powershell -ExecutionPolicy Bypass -File scripts\build-standalone.ps1
+```
+
+Para rodar a suíte de testes unitários do backend Rust:
+```powershell
+cd launcher\src-tauri
+cargo test
+```
+
+</details>
+
+---
+
+## English Version
+
+> 🇧🇷 [Voltar para o topo em Português](#nexus-larp-launcher)
+
+**Nexus LARP Launcher** is a lightweight, modern Windows desktop launcher (Tauri 2 + Rust + React 19 + TypeScript + Tailwind CSS v4) made to configure, optimize, and launch **LARP** — **no installation needed and no manual `.ini` or `.cmd` editing.**
+
+> **Legal & Integrity Notice:** This repository contains launcher source code only. It does **not** distribute LARP binaries or proprietary game files. Upstream **LARP** belongs to its respective authors under `GPL-3.0-or-later`.
+
+### Quick Start (For Players — No Coding Needed)
+
+1. Go to the [**Releases**](../../releases) page on GitHub and download the single file:
+   - **`Nexus-LARP-Launcher.exe`** — Self-contained single executable (**zero installer and zero heavy files in `AppData`**).
+2. **On your very first double-click, choose where to create `Nexus-LARP`:**
+   - Pick **which drive/folder** will hold **`Nexus-LARP`** (choose the **same SSD/HDD as your game**!).
+   - Everything lives cleanly inside that single folder:
+     - `Nexus-LARP\larp\` — Selected LARP version binaries
+     - `Nexus-LARP\data\` — Persistent **saves** and `settings.ini` (untouched across LARP updates)
+     - `Nexus-LARP\cache\` — Shaders and PSO pipeline caches (isolated per LARP version)
+     - `Nexus-LARP\backups\` — Automatic versioned save backups
+     - `Nexus-LARP\launcher\` — Launcher config, logs, and extracted runtime
+   - Every launch after that opens straight away with zero prompts!
+3. Select your **game folder**, install any official LARP release inside the wizard (or **Updates**), pick your resolution/mod profile, and click **PLAY**.
+
+> **Portability Tip:** If you move `Nexus-LARP` to another drive or PC, place `Nexus-LARP-Launcher.exe` inside or right next to it and everything works automatically without setup.  
+> **Windows SmartScreen Notice:** Because this is an unsigned open-source binary, Windows may prompt *"Windows protected your PC"* on first launch. Click **More info → Run anyway**.
+
+### Key Features
+
+- **Bilingual UI (`PT` / `EN`):** Instant switch in the title bar or Settings.
+- **Xbox Series S Default & 8 GB VRAM Anti-2FPS Shield:** Automatically configures `series-s`, `--card-budget 5632`, `--stream-budget 1792`, and `LARP_KEPT_MIPS_MB=0` on `<= 8.5 GB` GPUs to prevent Windows WDDM eviction lockups during heavy scenes.
+- **Real Toggleable Mods:** Quality + High FPS (All Resolutions with `2×`–`6×` Frame Generation + resolution-aware DLSS scaling), FPS Boost 30+ (720p), and Fast Shader Cache Boot + Per-Version Cache Vault.
+- **Live Background Backups & Save Manager:** Real `ASAV` inspection, autosave-vs-manual conflict resolution, and non-blocking background snapshots even while playing.
+- **Controllers, Updates & Real Telemetry:** Live XInput testing (8BitDo Ultimate, Xbox Series, DualSense, DualShock 4), TV Mode (`F11`), NVIDIA Shader Heap management, AMD/Linux release filter, and real `play.log.err` frame/VRAM telemetry charts.
+
+<details>
+<summary><strong>For Developers: Building from Source</strong></summary>
+
+#### Prerequisites
+- Windows 10/11 (x64)
+- Node.js 20+ & `npm`
+- Rust (`stable-x86_64-pc-windows-gnu` or `msvc`) + WebView2 Runtime
+
+```powershell
+cd launcher
+npm install
+powershell -ExecutionPolicy Bypass -File scripts\build-standalone.ps1
+```
+
+Run Rust unit tests:
+```powershell
+cd launcher\src-tauri
+cargo test
+```
+
+</details>

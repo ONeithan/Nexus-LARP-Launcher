@@ -1,0 +1,1217 @@
+use std::collections::{BTreeMap, HashMap};
+use std::fs;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+use serde::{Deserialize, Serialize};
+use tauri::{Emitter, State};
+
+use crate::atomic::dir_size_and_count;
+use crate::cache::{
+    apply_nv_shader_heap_elevated, clear_cache_category, query_nv_shader_heap, scan_caches,
+    CacheOverview, NvidiaShaderHeapStatus,
+};
+use crate::config::{
+    append_launcher_log, append_operation_history, list_operation_history, load_config,
+    read_launcher_log, save_config, LauncherConfig, OperationHistoryEntry,
+};
+use crate::controller::{
+    get_controllers_status, poll_controller_live, test_controller_vibration, ControllerLiveState,
+    ControllersStatusReport,
+};
+use crate::diagnostics::{
+    analyze_logs, export_technical_report, read_raw_log_tail, run_official_zip_logs,
+    DiagnosticsReport,
+};
+use crate::effective_settings::{
+    build_launch_preview, resolve_effective_settings, EffectiveSettings, LaunchPreview,
+};
+use crate::error::{AppError, AppResult};
+use crate::graphics_schema::{get_graphics_schema, SettingOptionMeta};
+use crate::hardware::{detect_hardware, HardwareInfo};
+use crate::ini::{load_ini, save_ini, IniDocument};
+use crate::larp_install::{
+    read_title_id_from_game_dir, validate_game_dir, validate_larp_dir, write_game_dir_txt,
+    GameValidation, LarpValidation,
+};
+use crate::mods::{
+    apply_shader_turbo_mod, export_shader_cache_pack, import_shader_cache_pack,
+    toggle_fps_boost_mod, toggle_quality_fps_boost_mod,
+};
+use crate::process::{
+    dry_run_larp, ensure_not_running, get_running_status, launch_game, terminate_running_game,
+    DryRunResult, ProcessManager, RunningGameStatus,
+};
+use crate::profiles::{
+    apply_profile_to_larp_files, builtin_profiles, export_profile_json, import_profile_json,
+    load_profiles, save_profiles, LaunchProfile,
+};
+use crate::saves::{
+    check_saves_fingerprint, create_save_backup_with_progress, export_saves_zip,
+    import_external_save, list_save_backups_at, migrate_persistent_data_dir,
+    prioritize_manual_slot, prune_old_backups, resolve_backups_root, restore_save_backup_at,
+    scan_saves, SaveBackupMetadata, SaveScanResult,
+};
+use crate::storage_migration::{
+    execute_storage_migration_with_progress, inspect_storage_migration, rollback_storage_migration,
+    BackgroundJobProgress, MigrationExecuteRequest, MigrationPlan, MigrationResult,
+};
+use crate::updater::{
+    apply_prepared_update_with_progress, download_and_prepare_update, fetch_releases,
+    list_rollbacks, restore_rollback, PreparedUpdate, ReleaseAssetInfo, ReleaseInfo,
+    RollbackSnapshot,
+};
+
+pub struct AppState {
+    pub config: Mutex<LauncherConfig>,
+    pub process: Arc<Mutex<ProcessManager>>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AppSnapshot {
+    pub config: LauncherConfig,
+    pub hardware: HardwareInfo,
+    pub larp_validation: LarpValidation,
+    pub game_validation: GameValidation,
+    pub running_status: RunningGameStatus,
+    pub profiles: Vec<LaunchProfile>,
+    pub effective_settings: EffectiveSettings,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AllIniSettings {
+    pub settings_ini: BTreeMap<String, BTreeMap<String, String>>,
+    pub options_ini: BTreeMap<String, String>,
+    pub menu_style_ini: BTreeMap<String, String>,
+    pub controls_ini: BTreeMap<String, String>,
+    pub controls_source: String,
+    pub uses_legacy_untested_keys: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct GraphicsSaveRequest {
+    pub settings_picture: HashMap<String, String>,
+    pub settings_untested: HashMap<String, String>,
+    pub settings_layer: HashMap<String, String>,
+    pub options_ini: HashMap<String, String>,
+    pub menu_style_ini: HashMap<String, String>,
+}
+
+fn effective_paths(cfg: &LauncherConfig) -> (String, String, String, bool) {
+    let val = validate_larp_dir(
+        &cfg.larp_dir,
+        cfg.persistent_data_dir.as_deref(),
+        cfg.persistent_cache_dir.as_deref(),
+    );
+    let title_id = read_title_id_from_game_dir(Path::new(cfg.game_dir.trim()));
+    (
+        val.effective_data_dir,
+        val.effective_cache_dir,
+        title_id,
+        val.uses_legacy_untested_keys,
+    )
+}
+
+#[tauri::command]
+pub fn get_app_state(state: State<'_, AppState>) -> AppResult<AppSnapshot> {
+    let cfg = state.config.lock().unwrap().clone();
+    let hardware = detect_hardware(&cfg.larp_dir, &cfg.game_dir);
+    let larp_validation = validate_larp_dir(
+        &cfg.larp_dir,
+        cfg.persistent_data_dir.as_deref(),
+        cfg.persistent_cache_dir.as_deref(),
+    );
+    let game_validation = validate_game_dir(&cfg.game_dir);
+    let running_status = get_running_status(&state.process);
+    let profiles = load_profiles();
+    let effective_settings = resolve_effective_settings(&cfg, &profiles);
+    Ok(AppSnapshot {
+        config: cfg,
+        hardware,
+        larp_validation,
+        game_validation,
+        running_status,
+        profiles,
+        effective_settings,
+    })
+}
+
+#[tauri::command]
+pub fn get_effective_settings_cmd(state: State<'_, AppState>) -> EffectiveSettings {
+    let cfg = state.config.lock().unwrap().clone();
+    let profiles = load_profiles();
+    resolve_effective_settings(&cfg, &profiles)
+}
+
+#[tauri::command]
+pub fn get_launch_preview_cmd(state: State<'_, AppState>, execute: Option<bool>) -> LaunchPreview {
+    let cfg = state.config.lock().unwrap().clone();
+    build_launch_preview(&cfg, execute.unwrap_or(true))
+}
+
+#[tauri::command]
+pub async fn inspect_storage_migration_cmd(
+    state: State<'_, AppState>,
+    target_data_dir: String,
+    target_cache_dir: String,
+    target_backups_dir: String,
+) -> AppResult<MigrationPlan> {
+    let cfg = state.config.lock().unwrap().clone();
+    tokio::task::spawn_blocking(move || {
+        inspect_storage_migration(&cfg, &target_data_dir, &target_cache_dir, &target_backups_dir)
+    })
+    .await
+    .map_err(|e| AppError::Process(e.to_string()))
+}
+
+#[tauri::command]
+pub async fn execute_storage_migration_cmd(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    req: MigrationExecuteRequest,
+) -> AppResult<MigrationResult> {
+    let game_running = get_running_status(&state.process).running;
+    let mut cfg = state.config.lock().unwrap().clone();
+    let app_c = app.clone();
+    let (new_cfg, res) = tokio::task::spawn_blocking(move || {
+        let r = execute_storage_migration_with_progress(Some(&app_c), &mut cfg, req, game_running)?;
+        Ok::<_, AppError>((cfg, r))
+    })
+    .await
+    .map_err(|e| AppError::Process(e.to_string()))??;
+    *state.config.lock().unwrap() = new_cfg;
+    Ok(res)
+}
+
+#[tauri::command]
+pub fn rollback_storage_migration_cmd(state: State<'_, AppState>) -> AppResult<AppSnapshot> {
+    ensure_not_running(&state.process)?;
+    let mut cfg = state.config.lock().unwrap().clone();
+    rollback_storage_migration(&mut cfg)?;
+    *state.config.lock().unwrap() = cfg;
+    get_app_state(state)
+}
+
+#[tauri::command]
+pub fn get_controllers_status_cmd(state: State<'_, AppState>) -> ControllersStatusReport {
+    let cfg = state.config.lock().unwrap().clone();
+    get_controllers_status(&cfg.larp_dir)
+}
+
+#[tauri::command]
+pub fn poll_controller_live_cmd(slot: u32) -> ControllerLiveState {
+    poll_controller_live(slot)
+}
+
+#[tauri::command]
+pub fn test_controller_vibration_cmd(
+    slot: u32,
+    left_motor: u16,
+    right_motor: u16,
+    duration_ms: u64,
+) -> AppResult<()> {
+    test_controller_vibration(slot, left_motor, right_motor, duration_ms)
+        .map_err(AppError::Process)
+}
+
+#[tauri::command]
+pub fn save_launcher_config(
+    state: State<'_, AppState>,
+    new_config: LauncherConfig,
+) -> AppResult<AppSnapshot> {
+    save_config(&new_config)?;
+    if !new_config.larp_dir.trim().is_empty() && !new_config.game_dir.trim().is_empty() {
+        let larp_p = Path::new(new_config.larp_dir.trim());
+        let game_p = Path::new(new_config.game_dir.trim());
+        if larp_p.is_dir() && game_p.join("game_scarlett_master.exe").is_file() {
+            let _ = write_game_dir_txt(larp_p, game_p);
+        }
+    }
+    *state.config.lock().unwrap() = new_config;
+    append_launcher_log("INFO", "Configurações do launcher salvas.");
+    get_app_state(state)
+}
+
+#[tauri::command]
+pub fn get_graphics_schema_cmd() -> Vec<SettingOptionMeta> {
+    get_graphics_schema()
+}
+
+#[tauri::command]
+pub fn read_all_ini_settings(state: State<'_, AppState>) -> AppResult<AllIniSettings> {
+    let cfg = state.config.lock().unwrap().clone();
+    let (eff_data, _, title_id, uses_legacy) = effective_paths(&cfg);
+    let larp_dir = Path::new(cfg.larp_dir.trim());
+    let title_data = Path::new(&eff_data).join(&title_id);
+
+    let set_doc = load_ini(&title_data.join("settings.ini"));
+    let opt_doc = load_ini(&larp_dir.join("options.ini"));
+    let ms_doc = load_ini(&title_data.join("menu_style.ini"));
+
+    let (controls_path, controls_source) = if larp_dir.join("controls.ini").is_file() {
+        (larp_dir.join("controls.ini"), "controls.ini".to_string())
+    } else if title_data.join("controls.ini").is_file() {
+        (
+            title_data.join("controls.ini"),
+            "data\\controls.ini".to_string(),
+        )
+    } else if larp_dir.join("controls.example.ini").is_file() {
+        (
+            larp_dir.join("controls.example.ini"),
+            "controls.example.ini (padrão)".to_string(),
+        )
+    } else {
+        (larp_dir.join("controls.ini"), "padrão embutido".to_string())
+    };
+    let ctrl_doc = load_ini(&controls_path);
+
+    // Normaliza chaves legadas para o frontend usar sempre as chaves canônicas do schema.
+    let mut settings_map = set_doc.to_map();
+    if let Some(untested_map) = settings_map.get_mut("untested") {
+        let mut additions = Vec::new();
+        for (k, v) in untested_map.iter() {
+            if let Some(canon) = crate::ini::legacy_to_canonical_key(k) {
+                if !untested_map.contains_key(canon) {
+                    additions.push((canon.to_string(), v.clone()));
+                }
+            }
+        }
+        for (k, v) in additions {
+            untested_map.insert(k, v);
+        }
+    }
+
+    Ok(AllIniSettings {
+        settings_ini: settings_map,
+        options_ini: opt_doc
+            .to_map()
+            .into_values()
+            .flat_map(|m| m.into_iter())
+            .collect(),
+        menu_style_ini: ms_doc
+            .to_map()
+            .into_values()
+            .flat_map(|m| m.into_iter())
+            .collect(),
+        controls_ini: ctrl_doc
+            .to_map()
+            .into_values()
+            .flat_map(|m| m.into_iter())
+            .collect(),
+        controls_source,
+        uses_legacy_untested_keys: uses_legacy,
+    })
+}
+
+#[tauri::command]
+pub fn save_graphics_settings(
+    state: State<'_, AppState>,
+    req: GraphicsSaveRequest,
+) -> AppResult<()> {
+    ensure_not_running(&state.process)?;
+    let mut cfg = state.config.lock().unwrap().clone();
+    let (eff_data, _, title_id, uses_legacy) = effective_paths(&cfg);
+    let larp_dir = Path::new(cfg.larp_dir.trim());
+    let title_data = Path::new(&eff_data).join(&title_id);
+    fs::create_dir_all(&title_data)?;
+
+    // 1. settings.ini
+    let set_path = title_data.join("settings.ini");
+    let mut set_doc = load_ini(&set_path);
+    for (k, v) in &req.settings_picture {
+        set_doc.set("picture", k, v.trim());
+    }
+    for (k, v) in &req.settings_untested {
+        set_doc.set_setting_compat("untested", k, v.trim(), uses_legacy);
+    }
+    for (k, v) in &req.settings_layer {
+        set_doc.set("layer", k, v.trim());
+        if k == "pipeline_cache_dir" {
+            cfg.persistent_pipeline_cache_dir = if v.trim() == "default" || v.trim().is_empty() {
+                None
+            } else {
+                Some(v.trim().to_string())
+            };
+        }
+    }
+    save_ini(&set_path, &set_doc)?;
+
+    // 2. options.ini (apenas chaves permitidas pelo launch.ps1: frame_rate e stream_budget)
+    if !req.options_ini.is_empty() {
+        let opt_path = larp_dir.join("options.ini");
+        let mut opt_doc = load_ini(&opt_path);
+        for (k, v) in &req.options_ini {
+            if k == "frame_rate" || k == "stream_budget" {
+                opt_doc.set("", k, v.trim());
+            }
+        }
+        save_ini(&opt_path, &opt_doc)?;
+    }
+
+    // 3. menu_style.ini
+    if !req.menu_style_ini.is_empty() {
+        let ms_path = title_data.join("menu_style.ini");
+        let mut ms_doc = load_ini(&ms_path);
+        for (k, v) in &req.menu_style_ini {
+            if v.trim().is_empty() && (k == "stream_budget" || k == "card_budget") {
+                ms_doc.remove_key("", k);
+            } else {
+                ms_doc.set("", k, v.trim());
+            }
+        }
+        save_ini(&ms_path, &ms_doc)?;
+    }
+
+    save_config(&cfg)?;
+    *state.config.lock().unwrap() = cfg;
+    append_launcher_log("INFO", "Configurações gráficas salvas atomicamente.");
+    Ok(())
+}
+
+#[tauri::command]
+pub fn reset_all_graphics_defaults(state: State<'_, AppState>) -> AppResult<()> {
+    ensure_not_running(&state.process)?;
+    let cfg = state.config.lock().unwrap().clone();
+    let (eff_data, _, title_id, _) = effective_paths(&cfg);
+    let title_data = Path::new(&eff_data).join(&title_id);
+    let set_path = title_data.join("settings.ini");
+    if set_path.is_file() {
+        let mut set_doc = load_ini(&set_path);
+        let map = set_doc.to_map();
+        for (section, entries) in map {
+            if section == "picture" || section == "untested" || section == "layer" {
+                for key in entries.keys() {
+                    set_doc.set(&section, key, "default");
+                }
+            }
+        }
+        save_ini(&set_path, &set_doc)?;
+    }
+    let opt_path = Path::new(cfg.larp_dir.trim()).join("options.ini");
+    if opt_path.is_file() {
+        let mut opt_doc = load_ini(&opt_path);
+        opt_doc.set("", "frame_rate", "60");
+        opt_doc.set("", "stream_budget", "default");
+        save_ini(&opt_path, &opt_doc)?;
+    }
+    append_launcher_log("INFO", "Todas as configurações gráficas restauradas para o padrão.");
+    Ok(())
+}
+
+#[tauri::command]
+pub fn save_controls_settings(
+    state: State<'_, AppState>,
+    controls_updates: HashMap<String, String>,
+    menu_style_updates: HashMap<String, String>,
+) -> AppResult<()> {
+    ensure_not_running(&state.process)?;
+    let cfg = state.config.lock().unwrap().clone();
+    let (eff_data, _, title_id, _) = effective_paths(&cfg);
+    let larp_dir = Path::new(cfg.larp_dir.trim());
+    let title_data = Path::new(&eff_data).join(&title_id);
+    fs::create_dir_all(&title_data)?;
+
+    let ctrl_path = larp_dir.join("controls.ini");
+    let mut ctrl_doc = if ctrl_path.is_file() {
+        load_ini(&ctrl_path)
+    } else if larp_dir.join("controls.example.ini").is_file() {
+        load_ini(&larp_dir.join("controls.example.ini"))
+    } else {
+        IniDocument::parse("")
+    };
+
+    for (k, v) in &controls_updates {
+        if v.trim().is_empty() {
+            ctrl_doc.remove_key("", k);
+        } else {
+            ctrl_doc.set("", k, v.trim());
+        }
+    }
+    save_ini(&ctrl_path, &ctrl_doc)?;
+
+    let ms_path = title_data.join("menu_style.ini");
+    let mut ms_doc = load_ini(&ms_path);
+    for (k, v) in &menu_style_updates {
+        ms_doc.set("", k, v.trim());
+    }
+    save_ini(&ms_path, &ms_doc)?;
+
+    append_launcher_log("INFO", "Controles salvos em controls.ini e menu_style.ini.");
+    Ok(())
+}
+
+#[tauri::command]
+pub fn list_profiles_cmd() -> Vec<LaunchProfile> {
+    load_profiles()
+}
+
+#[tauri::command]
+pub fn save_profile_cmd(profile: LaunchProfile) -> AppResult<Vec<LaunchProfile>> {
+    let mut list = load_profiles();
+    if let Some(existing) = list.iter_mut().find(|p| p.id == profile.id) {
+        *existing = profile;
+    } else {
+        list.push(profile);
+    }
+    save_profiles(&list)?;
+    Ok(list)
+}
+
+#[tauri::command]
+pub fn delete_profile_cmd(profile_id: String) -> AppResult<Vec<LaunchProfile>> {
+    let mut list = load_profiles();
+    if list.iter().any(|p| p.id == profile_id && p.builtin) {
+        return Err(AppError::Validation(
+            "Perfis nativos não podem ser excluídos (você pode editá-los ou duplicá-los)."
+                .into(),
+        ));
+    }
+    list.retain(|p| p.id != profile_id);
+    save_profiles(&list)?;
+    Ok(list)
+}
+
+#[tauri::command]
+pub fn reset_builtin_profile_cmd(profile_id: String) -> AppResult<Vec<LaunchProfile>> {
+    let builtins = builtin_profiles();
+    let orig = builtins
+        .into_iter()
+        .find(|p| p.id == profile_id)
+        .ok_or_else(|| AppError::Validation("Perfil predefinido não encontrado.".into()))?;
+    let mut list = load_profiles();
+    if let Some(existing) = list.iter_mut().find(|p| p.id == profile_id) {
+        *existing = orig;
+    } else {
+        list.push(orig);
+    }
+    save_profiles(&list)?;
+    Ok(list)
+}
+
+#[tauri::command]
+pub fn activate_profile_cmd(
+    state: State<'_, AppState>,
+    profile_id: String,
+) -> AppResult<AppSnapshot> {
+    ensure_not_running(&state.process)?;
+    let list = load_profiles();
+    let profile = list
+        .into_iter()
+        .find(|p| p.id == profile_id)
+        .ok_or_else(|| AppError::Validation(format!("Perfil '{profile_id}' não encontrado.")))?;
+
+    let mut cfg = state.config.lock().unwrap().clone();
+    let (eff_data, _, title_id, _) = effective_paths(&cfg);
+    apply_profile_to_larp_files(
+        &profile,
+        Path::new(cfg.larp_dir.trim()),
+        Path::new(&eff_data),
+        &title_id,
+    )?;
+    cfg.active_profile_id = profile.id;
+    save_config(&cfg)?;
+    *state.config.lock().unwrap() = cfg;
+    append_launcher_log("INFO", &format!("Perfil '{}' ativado.", profile.name));
+    get_app_state(state)
+}
+
+#[tauri::command]
+pub fn export_profile_cmd(profile: LaunchProfile, dest_path: String) -> AppResult<()> {
+    export_profile_json(&profile, &dest_path)
+}
+
+#[tauri::command]
+pub fn import_profile_cmd(src_path: String) -> AppResult<Vec<LaunchProfile>> {
+    let mut p = import_profile_json(&src_path)?;
+    p.id = format!(
+        "importado-{}",
+        chrono::Local::now().format("%Y%m%d-%H%M%S")
+    );
+    let mut list = load_profiles();
+    list.push(p);
+    save_profiles(&list)?;
+    Ok(list)
+}
+
+#[tauri::command]
+pub fn scan_saves_cmd(state: State<'_, AppState>) -> AppResult<SaveScanResult> {
+    let cfg = state.config.lock().unwrap().clone();
+    let (eff_data, _, title_id, _) = effective_paths(&cfg);
+    Ok(scan_saves(&eff_data, &title_id))
+}
+
+#[tauri::command]
+pub fn list_save_backups_cmd(state: State<'_, AppState>) -> AppResult<Vec<SaveBackupMetadata>> {
+    let cfg = state.config.lock().unwrap().clone();
+    let (eff_data, _, _, _) = effective_paths(&cfg);
+    Ok(list_save_backups_at(&eff_data, cfg.backups_dir.as_deref()))
+}
+
+#[tauri::command]
+pub async fn create_save_backup_cmd(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    reason: Option<String>,
+) -> AppResult<SaveBackupMetadata> {
+    // Executa em segundo plano sem bloquear a UI e mesmo com o jogo rodando!
+    let cfg = state.config.lock().unwrap().clone();
+    let app_c = app.clone();
+    tokio::task::spawn_blocking(move || {
+        let val = validate_larp_dir(
+            &cfg.larp_dir,
+            cfg.persistent_data_dir.as_deref(),
+            cfg.persistent_cache_dir.as_deref(),
+        );
+        let title_id = read_title_id_from_game_dir(Path::new(cfg.game_dir.trim()));
+        let ver = val
+            .build_info
+            .as_ref()
+            .map_or("desconhecida", |b| b.version.as_str())
+            .to_string();
+        let (_, total_est) = dir_size_and_count(&Path::new(&val.effective_data_dir).join(&title_id));
+        let total = total_est.max(1);
+        let _ = app_c.emit(
+            "background-job-progress",
+            BackgroundJobProgress {
+                job_id: "save-backup".into(),
+                kind: "backup".into(),
+                stage: "running".into(),
+                current: 0,
+                total,
+                percent: 5.0,
+                message: "Criando backup em segundo plano...".into(),
+                done: false,
+            },
+        );
+        let bak = create_save_backup_with_progress(
+            &val.effective_data_dir,
+            cfg.backups_dir.as_deref(),
+            &title_id,
+            &ver,
+            reason.as_deref().unwrap_or("manual"),
+            |n| {
+                if n == 1 || n % 10 == 0 {
+                    let _ = app_c.emit(
+                        "background-job-progress",
+                        BackgroundJobProgress {
+                            job_id: "save-backup".into(),
+                            kind: "backup".into(),
+                            stage: "running".into(),
+                            current: n,
+                            total,
+                            percent: ((n as f64 / total as f64) * 100.0).min(99.0),
+                            message: format!("Copiando arquivos de save ({n}/{total})..."),
+                            done: false,
+                        },
+                    );
+                }
+            },
+        )?;
+        let root = resolve_backups_root(
+            Path::new(&val.effective_data_dir),
+            cfg.backups_dir.as_deref(),
+        );
+        let _ = prune_old_backups(&root, cfg.backup_retention_count);
+        let _ = app_c.emit(
+            "background-job-progress",
+            BackgroundJobProgress {
+                job_id: "save-backup".into(),
+                kind: "backup".into(),
+                stage: "done".into(),
+                current: bak.file_count,
+                total: bak.file_count.max(1),
+                percent: 100.0,
+                message: format!("Backup {} concluído ({} arquivos).", bak.id, bak.file_count),
+                done: true,
+            },
+        );
+        append_launcher_log("INFO", &format!("Backup de save criado: {}", bak.id));
+        Ok(bak)
+    })
+    .await
+    .map_err(|e| AppError::Process(e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn restore_save_backup_cmd(
+    state: State<'_, AppState>,
+    backup_id: String,
+) -> AppResult<SaveBackupMetadata> {
+    ensure_not_running(&state.process)?;
+    let cfg = state.config.lock().unwrap().clone();
+    tokio::task::spawn_blocking(move || {
+        let val = validate_larp_dir(
+            &cfg.larp_dir,
+            cfg.persistent_data_dir.as_deref(),
+            cfg.persistent_cache_dir.as_deref(),
+        );
+        let title_id = read_title_id_from_game_dir(Path::new(cfg.game_dir.trim()));
+        let ver = val
+            .build_info
+            .as_ref()
+            .map_or("desconhecida", |b| b.version.as_str());
+        let meta = restore_save_backup_at(
+            &val.effective_data_dir,
+            cfg.backups_dir.as_deref(),
+            &title_id,
+            &backup_id,
+            ver,
+        )?;
+        append_launcher_log("INFO", &format!("Backup restaurado: {backup_id}"));
+        Ok(meta)
+    })
+    .await
+    .map_err(|e| AppError::Process(e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn prioritize_manual_slot_cmd(
+    state: State<'_, AppState>,
+    manual_folder_name: String,
+) -> AppResult<()> {
+    ensure_not_running(&state.process)?;
+    let cfg = state.config.lock().unwrap().clone();
+    tokio::task::spawn_blocking(move || {
+        let val = validate_larp_dir(
+            &cfg.larp_dir,
+            cfg.persistent_data_dir.as_deref(),
+            cfg.persistent_cache_dir.as_deref(),
+        );
+        let title_id = read_title_id_from_game_dir(Path::new(cfg.game_dir.trim()));
+        let ver = val
+            .build_info
+            .as_ref()
+            .map_or("desconhecida", |b| b.version.as_str());
+        prioritize_manual_slot(
+            &val.effective_data_dir,
+            cfg.backups_dir.as_deref(),
+            &title_id,
+            &manual_folder_name,
+            ver,
+        )?;
+        append_launcher_log(
+            "INFO",
+            &format!("Slot manual '{manual_folder_name}' priorizado com arquivamento seguro do autosave."),
+        );
+        Ok(())
+    })
+    .await
+    .map_err(|e| AppError::Process(e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn import_external_save_cmd(
+    state: State<'_, AppState>,
+    source_path: String,
+) -> AppResult<String> {
+    ensure_not_running(&state.process)?;
+    let cfg = state.config.lock().unwrap().clone();
+    tokio::task::spawn_blocking(move || {
+        let val = validate_larp_dir(
+            &cfg.larp_dir,
+            cfg.persistent_data_dir.as_deref(),
+            cfg.persistent_cache_dir.as_deref(),
+        );
+        let title_id = read_title_id_from_game_dir(Path::new(cfg.game_dir.trim()));
+        let ver = val
+            .build_info
+            .as_ref()
+            .map_or("desconhecida", |b| b.version.as_str());
+        let msg = import_external_save(
+            &source_path,
+            &val.effective_data_dir,
+            cfg.backups_dir.as_deref(),
+            &title_id,
+            ver,
+        )?;
+        append_launcher_log("INFO", &msg);
+        Ok(msg)
+    })
+    .await
+    .map_err(|e| AppError::Process(e.to_string()))?
+}
+
+#[tauri::command]
+pub fn check_saves_fingerprint_cmd(state: State<'_, AppState>) -> String {
+    let cfg = state.config.lock().unwrap().clone();
+    let (eff_data, _, title_id, _) = effective_paths(&cfg);
+    check_saves_fingerprint(&eff_data, &title_id)
+}
+
+#[tauri::command]
+pub async fn export_saves_zip_cmd(
+    state: State<'_, AppState>,
+    dest_zip: String,
+) -> AppResult<usize> {
+    let cfg = state.config.lock().unwrap().clone();
+    tokio::task::spawn_blocking(move || {
+        let (eff_data, _, title_id, _) = effective_paths(&cfg);
+        export_saves_zip(&eff_data, &title_id, &dest_zip)
+    })
+    .await
+    .map_err(|e| AppError::Process(e.to_string()))?
+}
+
+#[tauri::command]
+pub fn configure_persistent_data_dir_cmd(
+    state: State<'_, AppState>,
+    new_data_dir: Option<String>,
+    migrate_existing: bool,
+) -> AppResult<AppSnapshot> {
+    ensure_not_running(&state.process)?;
+    let mut cfg = state.config.lock().unwrap().clone();
+    let (current_data, _, title_id, _) = effective_paths(&cfg);
+
+    if let Some(ref target) = new_data_dir {
+        let trimmed = target.trim().to_string();
+        if !trimmed.is_empty() {
+            if migrate_existing {
+                let _ = migrate_persistent_data_dir(&current_data, &trimmed, &title_id)?;
+            } else {
+                fs::create_dir_all(&trimmed)?;
+            }
+            cfg.persistent_data_dir = Some(trimmed);
+        } else {
+            cfg.persistent_data_dir = None;
+        }
+    } else {
+        cfg.persistent_data_dir = None;
+    }
+
+    save_config(&cfg)?;
+    *state.config.lock().unwrap() = cfg;
+    get_app_state(state)
+}
+
+#[tauri::command]
+pub async fn scan_caches_cmd(state: State<'_, AppState>) -> AppResult<CacheOverview> {
+    let cfg = state.config.lock().unwrap().clone();
+    tokio::task::spawn_blocking(move || {
+        let (eff_data, eff_cache, title_id, _) = effective_paths(&cfg);
+        let set_doc = load_ini(&Path::new(&eff_data).join(&title_id).join("settings.ini"));
+        let ini_pipe = set_doc.get("layer", "pipeline_cache_dir").map(str::to_string);
+        let custom_pipe = cfg
+            .persistent_pipeline_cache_dir
+            .as_deref()
+            .or(ini_pipe.as_deref());
+        scan_caches(&cfg.larp_dir, &eff_cache, custom_pipe)
+    })
+    .await
+    .map_err(|e| AppError::Process(e.to_string()))
+}
+
+#[tauri::command]
+pub async fn clear_cache_category_cmd(
+    state: State<'_, AppState>,
+    category_id: String,
+) -> AppResult<u64> {
+    ensure_not_running(&state.process)?;
+    let cfg = state.config.lock().unwrap().clone();
+    tokio::task::spawn_blocking(move || {
+        let (eff_data, eff_cache, title_id, _) = effective_paths(&cfg);
+        let set_doc = load_ini(&Path::new(&eff_data).join(&title_id).join("settings.ini"));
+        let ini_pipe = set_doc.get("layer", "pipeline_cache_dir").map(str::to_string);
+        let custom_pipe = cfg
+            .persistent_pipeline_cache_dir
+            .as_deref()
+            .or(ini_pipe.as_deref());
+        let freed = clear_cache_category(&eff_cache, custom_pipe, &category_id)?;
+        append_launcher_log(
+            "INFO",
+            &format!("Cache '{category_id}' limpo manualmente ({freed} bytes liberados)."),
+        );
+        Ok(freed)
+    })
+    .await
+    .map_err(|e| AppError::Process(e.to_string()))?
+}
+
+#[tauri::command]
+pub fn query_nv_heap_cmd(state: State<'_, AppState>) -> Option<NvidiaShaderHeapStatus> {
+    let cfg = state.config.lock().unwrap().clone();
+    let exe = Path::new(cfg.larp_dir.trim()).join("bin").join("larp.exe");
+    query_nv_shader_heap(&exe)
+}
+
+#[tauri::command]
+pub fn set_nv_shader_heap_cmd(
+    state: State<'_, AppState>,
+    mb: Option<u32>,
+) -> AppResult<NvidiaShaderHeapStatus> {
+    ensure_not_running(&state.process)?;
+    let cfg = state.config.lock().unwrap().clone();
+    let exe = Path::new(cfg.larp_dir.trim()).join("bin").join("larp.exe");
+    let res = apply_nv_shader_heap_elevated(&exe, mb)?;
+    append_launcher_log(
+        "INFO",
+        &format!("Shader Heap NVIDIA atualizado via nv-profile: {:?}", res.heap_mb),
+    );
+    Ok(res)
+}
+
+#[tauri::command]
+pub async fn fetch_releases_cmd(state: State<'_, AppState>) -> AppResult<Vec<ReleaseInfo>> {
+    let cfg = state.config.lock().unwrap().clone();
+    let hw = detect_hardware(&cfg.larp_dir, &cfg.game_dir);
+    fetch_releases(&hw.gpu.vendor).await
+}
+
+#[tauri::command]
+pub async fn download_prepare_update_cmd(
+    app: tauri::AppHandle,
+    tag_name: String,
+    asset: ReleaseAssetInfo,
+) -> AppResult<PreparedUpdate> {
+    download_and_prepare_update(&app, &tag_name, &asset).await
+}
+
+#[tauri::command]
+pub fn setup_nexus_workspace_cmd(
+    state: State<'_, AppState>,
+    game_dir: String,
+    workspace_root: String,
+) -> AppResult<AppSnapshot> {
+    let raw_root = workspace_root.trim();
+    if raw_root.is_empty() {
+        return Err(AppError::InvalidPath(
+            "Selecione uma pasta de destino para criar o ambiente Nexus-LARP.".into(),
+        ));
+    }
+
+    let cleaned = raw_root.trim_end_matches(['\\', '/']);
+    let base_input = if cleaned.len() == 2 && cleaned.ends_with(':') {
+        Path::new(&format!("{cleaned}\\")).to_path_buf()
+    } else {
+        Path::new(cleaned).to_path_buf()
+    };
+
+    let already_named = base_input
+        .file_name()
+        .is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case("Nexus-LARP"));
+    let root_dir = if already_named {
+        base_input
+    } else {
+        base_input.join("Nexus-LARP")
+    };
+
+    let larp_sub = root_dir.join("larp");
+    let data_sub = root_dir.join("data");
+    let cache_sub = root_dir.join("cache");
+    let backups_sub = root_dir.join("backups");
+
+    for dir in [&root_dir, &larp_sub, &data_sub, &cache_sub, &backups_sub] {
+        fs::create_dir_all(dir)?;
+    }
+
+    let game_trimmed = game_dir.trim().to_string();
+    if !game_trimmed.is_empty() && Path::new(&game_trimmed).is_dir() {
+        let _ = write_game_dir_txt(&larp_sub, Path::new(&game_trimmed));
+    }
+
+    let mut cfg = state.config.lock().unwrap().clone();
+    cfg.larp_dir = larp_sub.to_string_lossy().to_string();
+    if !game_trimmed.is_empty() {
+        cfg.game_dir = game_trimmed;
+    }
+    cfg.persistent_data_dir = Some(data_sub.to_string_lossy().to_string());
+    cfg.persistent_cache_dir = Some(cache_sub.to_string_lossy().to_string());
+    cfg.backups_dir = Some(backups_sub.to_string_lossy().to_string());
+    cfg.migration_banner_dismissed = true;
+    if cfg.active_profile_id.trim().is_empty() {
+        cfg.active_profile_id = "series-s-padrao".to_string();
+    }
+
+    save_config(&cfg)?;
+    *state.config.lock().unwrap() = cfg;
+    append_operation_history(
+        "config",
+        "Estrutura Nexus-LARP inicializada",
+        &format!(
+            "Workspace criado em {} (larp/, data/, cache/, backups/).",
+            root_dir.display()
+        ),
+        true,
+    );
+    append_launcher_log(
+        "INFO",
+        &format!("Workspace Nexus-LARP configurado em {}", root_dir.display()),
+    );
+    get_app_state(state)
+}
+
+#[tauri::command]
+pub async fn apply_prepared_update_cmd(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    extracted_dir: String,
+) -> AppResult<RollbackSnapshot> {
+    ensure_not_running(&state.process)?;
+    let cfg = state.config.lock().unwrap().clone();
+    let app_c = app.clone();
+    let cfg_clone = cfg.clone();
+    let snap = tokio::task::spawn_blocking(move || {
+        let val = validate_larp_dir(
+            &cfg_clone.larp_dir,
+            cfg_clone.persistent_data_dir.as_deref(),
+            cfg_clone.persistent_cache_dir.as_deref(),
+        );
+        let title_id = read_title_id_from_game_dir(Path::new(cfg_clone.game_dir.trim()));
+        let ver = val
+            .build_info
+            .as_ref()
+            .map_or("desconhecida", |b| b.version.as_str())
+            .to_string();
+        let res = apply_prepared_update_with_progress(
+            Some(&app_c),
+            Path::new(cfg_clone.larp_dir.trim()),
+            &val.effective_data_dir,
+            cfg_clone.backups_dir.as_deref(),
+            cfg_clone.backup_before_update,
+            &title_id,
+            &ver,
+            Path::new(&extracted_dir),
+        )?;
+        let g = Path::new(cfg_clone.game_dir.trim());
+        if g.is_dir() {
+            let _ = write_game_dir_txt(Path::new(cfg_clone.larp_dir.trim()), g);
+        }
+        Ok::<_, AppError>(res)
+    })
+    .await
+    .map_err(|e| AppError::Process(e.to_string()))??;
+    append_launcher_log(
+        "INFO",
+        &format!("Atualização aplicada com snapshot de rollback {}.", snap.id),
+    );
+    Ok(snap)
+}
+
+#[tauri::command]
+pub fn list_rollbacks_cmd(state: State<'_, AppState>) -> Vec<RollbackSnapshot> {
+    let cfg = state.config.lock().unwrap().clone();
+    list_rollbacks(Path::new(cfg.larp_dir.trim()))
+}
+
+#[tauri::command]
+pub async fn restore_rollback_cmd(
+    state: State<'_, AppState>,
+    snapshot_id: String,
+) -> AppResult<()> {
+    ensure_not_running(&state.process)?;
+    let cfg = state.config.lock().unwrap().clone();
+    let id_c = snapshot_id.clone();
+    tokio::task::spawn_blocking(move || restore_rollback(Path::new(cfg.larp_dir.trim()), &id_c))
+        .await
+        .map_err(|e| AppError::Process(e.to_string()))??;
+    append_launcher_log("INFO", &format!("Rollback restaurado: {snapshot_id}"));
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn analyze_logs_cmd(state: State<'_, AppState>) -> AppResult<DiagnosticsReport> {
+    let cfg = state.config.lock().unwrap().clone();
+    tokio::task::spawn_blocking(move || {
+        let (eff_data, eff_cache, title_id, _) = effective_paths(&cfg);
+        analyze_logs(&cfg.larp_dir, &eff_data, &eff_cache, &title_id)
+    })
+    .await
+    .map_err(|e| AppError::Process(e.to_string()))
+}
+
+#[tauri::command]
+pub fn export_technical_report_cmd(
+    state: State<'_, AppState>,
+    dest_path: String,
+    format: String,
+) -> AppResult<()> {
+    let cfg = state.config.lock().unwrap().clone();
+    let (eff_data, eff_cache, title_id, _) = effective_paths(&cfg);
+    let report = analyze_logs(&cfg.larp_dir, &eff_data, &eff_cache, &title_id);
+    export_technical_report(&report, &dest_path, &format)
+}
+
+#[tauri::command]
+pub fn read_raw_log_tail_cmd(
+    state: State<'_, AppState>,
+    kind: String,
+    max_lines: Option<usize>,
+) -> Vec<String> {
+    let cfg = state.config.lock().unwrap().clone();
+    let (eff_data, _, title_id, _) = effective_paths(&cfg);
+    read_raw_log_tail(&cfg.larp_dir, &eff_data, &title_id, &kind, max_lines.unwrap_or(200))
+}
+
+#[tauri::command]
+pub fn list_operation_history_cmd() -> Vec<OperationHistoryEntry> {
+    list_operation_history()
+}
+
+#[tauri::command]
+pub fn reset_launcher_ui_preferences_cmd(state: State<'_, AppState>) -> AppResult<AppSnapshot> {
+    let mut cfg = state.config.lock().unwrap().clone();
+    cfg.sidebar_collapsed = false;
+    cfg.room_mode_enabled = false;
+    cfg.animations_enabled = true;
+    cfg.controller_visual_profile = "8bitdo-ultimate-24g-purple".to_string();
+    cfg.warn_no_controller = true;
+    save_config(&cfg)?;
+    *state.config.lock().unwrap() = cfg;
+    append_operation_history(
+        "config",
+        "Preferências visuais restauradas",
+        "Preferências de interface do Nexus restauradas sem alterar saves, caches ou arquivos do LARP.",
+        true,
+    );
+    get_app_state(state)
+}
+
+#[tauri::command]
+pub fn run_official_zip_logs_cmd(state: State<'_, AppState>) -> AppResult<String> {
+    let cfg = state.config.lock().unwrap().clone();
+    let (eff_data, eff_cache, _, _) = effective_paths(&cfg);
+    run_official_zip_logs(&cfg.larp_dir, &eff_data, &eff_cache)
+}
+
+#[tauri::command]
+pub fn read_launcher_log_cmd() -> Vec<String> {
+    read_launcher_log(200)
+}
+
+#[tauri::command]
+pub async fn set_shader_turbo_mod_cmd(
+    state: State<'_, AppState>,
+    enabled: bool,
+    preload_threads: Option<String>,
+    kept_mips_mb: Option<u32>,
+    preload_all_pso: Option<bool>,
+    isolate_cache_by_version: Option<bool>,
+) -> AppResult<AppSnapshot> {
+    let mut cfg = state.config.lock().unwrap().clone();
+    let new_cfg = tokio::task::spawn_blocking(move || {
+        apply_shader_turbo_mod(
+            &mut cfg,
+            enabled,
+            preload_threads,
+            kept_mips_mb,
+            preload_all_pso,
+            isolate_cache_by_version,
+        )?;
+        Ok::<_, AppError>(cfg)
+    })
+    .await
+    .map_err(|e| AppError::Process(e.to_string()))??;
+    *state.config.lock().unwrap() = new_cfg;
+    get_app_state(state)
+}
+
+#[tauri::command]
+pub async fn set_fps_boost_mod_cmd(
+    state: State<'_, AppState>,
+    enabled: bool,
+    fg_2x: Option<bool>,
+    lock_30: Option<bool>,
+) -> AppResult<AppSnapshot> {
+    let mut cfg = state.config.lock().unwrap().clone();
+    let new_cfg = tokio::task::spawn_blocking(move || {
+        toggle_fps_boost_mod(&mut cfg, enabled, fg_2x, lock_30)?;
+        Ok::<_, AppError>(cfg)
+    })
+    .await
+    .map_err(|e| AppError::Process(e.to_string()))??;
+    *state.config.lock().unwrap() = new_cfg;
+    get_app_state(state)
+}
+
+#[tauri::command]
+pub async fn set_quality_fps_boost_mod_cmd(
+    state: State<'_, AppState>,
+    enabled: bool,
+    tier: Option<String>,
+    fg_mode: Option<String>,
+    mfg_unlocker: Option<bool>,
+) -> AppResult<AppSnapshot> {
+    let mut cfg = state.config.lock().unwrap().clone();
+    let new_cfg = tokio::task::spawn_blocking(move || {
+        toggle_quality_fps_boost_mod(&mut cfg, enabled, tier, fg_mode, mfg_unlocker)?;
+        Ok::<_, AppError>(cfg)
+    })
+    .await
+    .map_err(|e| AppError::Process(e.to_string()))??;
+    *state.config.lock().unwrap() = new_cfg;
+    get_app_state(state)
+}
+
+#[tauri::command]
+pub async fn export_shader_cache_pack_cmd(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    dest_zip: String,
+) -> AppResult<usize> {
+    let cfg = state.config.lock().unwrap().clone();
+    tokio::task::spawn_blocking(move || {
+        let preview = build_launch_preview(&cfg, false);
+        export_shader_cache_pack(Some(&app), &preview.effective_cache_dir, &dest_zip)
+    })
+    .await
+    .map_err(|e| AppError::Process(e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn import_shader_cache_pack_cmd(
+    state: State<'_, AppState>,
+    src_zip: String,
+) -> AppResult<usize> {
+    ensure_not_running(&state.process)?;
+    let cfg = state.config.lock().unwrap().clone();
+    tokio::task::spawn_blocking(move || {
+        let preview = build_launch_preview(&cfg, false);
+        import_shader_cache_pack(&preview.effective_cache_dir, &src_zip)
+    })
+    .await
+    .map_err(|e| AppError::Process(e.to_string()))?
+}
+
+#[tauri::command]
+pub fn launch_game_cmd(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> AppResult<RunningGameStatus> {
+    let cfg = state.config.lock().unwrap().clone();
+    launch_game(&app, &state.process, &cfg)
+}
+
+#[tauri::command]
+pub fn dry_run_larp_cmd(state: State<'_, AppState>) -> AppResult<DryRunResult> {
+    let cfg = state.config.lock().unwrap().clone();
+    dry_run_larp(&cfg)
+}
+
+#[tauri::command]
+pub fn get_running_status_cmd(state: State<'_, AppState>) -> RunningGameStatus {
+    get_running_status(&state.process)
+}
+
+#[tauri::command]
+pub fn terminate_running_game_cmd(state: State<'_, AppState>) -> AppResult<()> {
+    terminate_running_game(&state.process)
+}
+
+#[tauri::command]
+pub fn open_folder_in_explorer(path: String) -> AppResult<()> {
+    let p = Path::new(path.trim());
+    if !p.exists() {
+        return Err(AppError::InvalidPath(format!(
+            "Pasta não encontrada: {}",
+            p.display()
+        )));
+    }
+    tauri_plugin_opener::open_path(p, None::<&str>)
+        .map_err(|e| AppError::Process(e.to_string()))
+}
+
+pub fn init_app_state() -> AppState {
+    AppState {
+        config: Mutex::new(load_config()),
+        process: Arc::new(Mutex::new(ProcessManager::default())),
+    }
+}
