@@ -16,6 +16,7 @@ import { api, formatBytes, formatError } from '../lib/tauri';
 import { compareBaseSemver, compareSemver, isNewerVersion } from '../lib/version';
 import type {
   AppSnapshot,
+  LauncherReleaseCheck,
   PreparedUpdate,
   ReleaseAssetInfo,
   RollbackSnapshot,
@@ -26,6 +27,10 @@ import type {
 interface UpdatesPageProps {
   snapshot: AppSnapshot;
   updateState: UpdateMonitorState;
+  launcherUpdate: LauncherReleaseCheck | null;
+  launcherUpdateApplying: boolean;
+  onCheckLauncherUpdate: () => Promise<void>;
+  onApplyLauncherUpdate: () => Promise<void>;
   onCheckUpdates: () => Promise<void>;
   onRefresh: () => Promise<void>;
   onToast: (kind: 'success' | 'error' | 'info', text: string) => void;
@@ -35,6 +40,10 @@ interface UpdatesPageProps {
 export function UpdatesPage({
   snapshot,
   updateState,
+  launcherUpdate,
+  launcherUpdateApplying,
+  onCheckLauncherUpdate,
+  onApplyLauncherUpdate,
   onCheckUpdates,
   onRefresh,
   onToast,
@@ -278,6 +287,57 @@ export function UpdatesPage({
 
   return (
     <div className="space-y-6 w-full">
+      {/* Auto-Atualização do Próprio Launcher (ONeithan/Nexus-LARP-Launcher) */}
+      <div
+        className={`rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-3 ${
+          launcherUpdate?.update_available
+            ? 'bg-gradient-to-r from-emerald-500/15 via-[#8B5CF6]/15 to-[#11111B] border-emerald-400/45'
+            : 'nexus-surface'
+        }`}
+      >
+        <div className="space-y-0.5 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-bold text-sm text-white">Nexus LARP Launcher</span>
+            <StatusBadge tone="purple">v{launcherUpdate?.current_version ?? '1.0.1'}</StatusBadge>
+            <StatusBadge tone={launcherUpdate?.update_available ? 'warning' : 'success'}>
+              {launcherUpdate?.update_available
+                ? tr(`Nova versão ${launcherUpdate.latest_version}`, `New version ${launcherUpdate.latest_version}`)
+                : tr('Atualizado no GitHub', 'Up to date on GitHub')}
+            </StatusBadge>
+          </div>
+          <p className="text-[#A1A1AA]">
+            {tr(
+              `Repositório do launcher: ONeithan/Nexus-LARP-Launcher · Auto-atualização: ${snapshot.config.auto_update_launcher ? 'ativa (atualiza sozinho sem baixar manualmente)' : 'manual'}.`,
+              `Launcher repository: ONeithan/Nexus-LARP-Launcher · Auto-update: ${snapshot.config.auto_update_launcher ? 'enabled' : 'manual'}.`,
+            )}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            disabled={launcherUpdateApplying}
+            onClick={onCheckLauncherUpdate}
+            className="px-3 py-1.5 rounded-xl text-xs font-medium bg-[#191927] border border-white/15 hover:border-[#8B5CF6] text-white flex items-center gap-1.5 disabled:opacity-40"
+          >
+            <RefreshCw className="w-3.5 h-3.5" /> {tr('Checar Launcher', 'Check Launcher')}
+          </button>
+          {launcherUpdate?.update_available && (
+            <button
+              type="button"
+              disabled={launcherUpdateApplying}
+              onClick={onApplyLauncherUpdate}
+              className="nexus-play-glow px-4 py-1.5 rounded-xl text-xs font-semibold text-white flex items-center gap-1.5 disabled:opacity-40"
+            >
+              <Download className="w-3.5 h-3.5" />
+              {launcherUpdateApplying
+                ? tr('Atualizando...', 'Updating...')
+                : tr(`Atualizar para ${launcherUpdate.latest_version}`, `Update to ${launcherUpdate.latest_version}`)}
+            </button>
+          )}
+        </div>
+      </div>
+
       {/* Resumo Instalado vs Mais Recente */}
       <div className="nexus-panel rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-1">
@@ -301,6 +361,11 @@ export function UpdatesPage({
             {tr(
               `Verificação automática: ${snapshot.config.auto_check_updates ? 'ativa' : 'pausada'} · Filtro padrão para sua GPU (${snapshot.hardware.gpu.vendor}).`,
               `Auto-check: ${snapshot.config.auto_check_updates ? 'enabled' : 'paused'} · Filtered for your GPU (${snapshot.hardware.gpu.vendor}).`,
+            )}
+            {snapshot.larp_validation.build_info?.shader_cache_impact && (
+              <div className="text-[11px] text-[#A78BFA] mt-1">
+                Shader Cache Impact: {snapshot.larp_validation.build_info.shader_cache_impact}
+              </div>
             )}
           </p>
         </div>

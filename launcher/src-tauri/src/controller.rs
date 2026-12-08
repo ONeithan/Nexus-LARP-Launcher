@@ -1,15 +1,8 @@
 use std::path::Path;
-use std::process::Command;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
-
-#[cfg(windows)]
-use std::os::windows::process::CommandExt;
-
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ConnectedControllerInfo {
@@ -18,7 +11,7 @@ pub struct ConnectedControllerInfo {
     pub display_name: String,
     pub vendor_hint: String, // "8bitdo" | "xbox" | "playstation" | "xinput"
     pub xinput_compatible: bool,
-    pub connection_type: String, // "Sem fio / 2.4G / USB" | "Com fio" | "Desconhecido"
+    pub connection_type: String,
     pub battery_type: String,
     pub battery_level: String,
     pub supports_vibration: bool,
@@ -61,81 +54,136 @@ pub struct ControllerLiveState {
     pub ry: f32,
 }
 
-static PNP_CACHE: Mutex<Option<(Instant, Vec<(String, String)>)>> = Mutex::new(None);
+#[derive(Debug, Clone)]
+pub struct RawGamepadHint {
+    pub vendor_id: u32,
+    pub product_id: u32,
+    pub device_path: String,
+}
+
+static HID_CACHE: Mutex<Option<(Instant, Vec<RawGamepadHint>)>> = Mutex::new(None);
 
 #[cfg(windows)]
-fn query_pnp_controller_hints() -> Vec<(String, String)> {
-    if let Ok(guard) = PNP_CACHE.lock() {
+fn query_raw_hid_gamepads() -> Vec<RawGamepadHint> {
+    if let Ok(guard) = HID_CACHE.lock() {
         if let Some((at, ref cached)) = *guard {
-            if at.elapsed() < Duration::from_secs(4) {
+            if at.elapsed() < Duration::from_millis(800) {
                 return cached.clone();
             }
         }
     }
 
-    let mut out_hints = Vec::new();
-    let script = "Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.Class -in @('XboxComposite','HIDClass','SoftwareDevice') -and ($_.FriendlyName -match 'Controller|Gamepad|8BitDo|Xbox|DualSense|Wireless|XINPUT' -or $_.InstanceId -match 'VID_2DC8|VID_045E|VID_054C|IG_00') } | Select-Object -First 12 FriendlyName, InstanceId | ForEach-Object { \"$($_.FriendlyName)|$($_.InstanceId)\" }";
-    let mut cmd = Command::new("powershell");
-    cmd.creation_flags(CREATE_NO_WINDOW);
-    cmd.args(["-NoProfile", "-Command", script]);
+    use windows::Win32::UI::Input::{
+        GetRawInputDeviceInfoW, GetRawInputDeviceList, RAWINPUTDEVICELIST, RIDI_DEVICEINFO,
+        RIDI_DEVICENAME, RID_DEVICE_INFO, RIM_TYPEHID,
+    };
 
-    if let Ok(res) = cmd.output() {
-        let text = String::from_utf8_lossy(&res.stdout);
-        for line in text.lines() {
-            if let Some((name, inst)) = line.split_once('|') {
-                let n = name.trim().to_string();
-                let i = inst.trim().to_string();
-                if !n.is_empty() || !i.is_empty() {
-                    out_hints.push((n, i));
-                }
+    let mut out = Vec::new();
+    let mut num_devices: u32 = 0;
+    let struct_size = std::mem::size_of::<RAWINPUTDEVICELIST>() as u32;
+    let rc0 = unsafe { GetRawInputDeviceList(None, &mut num_devices, struct_size) };
+    if rc0 == u32::MAX || num_devices == 0 {
+        return out;
+    }
+
+    let mut list = vec![RAWINPUTDEVICELIST::default(); num_devices as usize];
+    let rc1 = unsafe {
+        GetRawInputDeviceList(Some(list.as_mut_ptr()), &mut num_devices, struct_size)
+    };
+    if rc1 == u32::MAX {
+        return out;
+    }
+
+    for dev in list.into_iter().take(rc1 as usize) {
+        if dev.dwType != RIM_TYPEHID {
+            continue;
+        }
+        let mut info = RID_DEVICE_INFO {
+            cbSize: std::mem::size_of::<RID_DEVICE_INFO>() as u32,
+            ..Default::default()
+        };
+        let mut info_size = info.cbSize;
+        let rc_info = unsafe {
+            GetRawInputDeviceInfoW(
+                dev.hDevice,
+                RIDI_DEVICEINFO,
+                Some(&mut info as *mut RID_DEVICE_INFO as *mut core::ffi::c_void),
+                &mut info_size,
+            )
+        };
+        if rc_info == u32::MAX {
+            continue;
+        }
+        let hid = unsafe { info.Anonymous.hid };
+        // Generic Desktop Page (0x01): Joystick (0x04), Gamepad (0x05), Multi-axis (0x08)
+        if hid.usUsagePage != 0x01 || !matches!(hid.usUsage, 0x04 | 0x05 | 0x08) {
+            continue;
+        }
+
+        let mut name_len: u32 = 0;
+        let _ = unsafe { GetRawInputDeviceInfoW(dev.hDevice, RIDI_DEVICENAME, None, &mut name_len) };
+        let mut path_str = String::new();
+        if name_len > 0 && name_len < 4096 {
+            let mut buf = vec![0u16; name_len as usize];
+            let got = unsafe {
+                GetRawInputDeviceInfoW(
+                    dev.hDevice,
+                    RIDI_DEVICENAME,
+                    Some(buf.as_mut_ptr() as *mut core::ffi::c_void),
+                    &mut name_len,
+                )
+            };
+            if got != u32::MAX {
+                let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+                path_str = String::from_utf16_lossy(&buf[..end]);
             }
         }
+
+        out.push(RawGamepadHint {
+            vendor_id: hid.dwVendorId,
+            product_id: hid.dwProductId,
+            device_path: path_str,
+        });
     }
 
-    if let Ok(mut guard) = PNP_CACHE.lock() {
-        *guard = Some((Instant::now(), out_hints.clone()));
+    if let Ok(mut guard) = HID_CACHE.lock() {
+        *guard = Some((Instant::now(), out.clone()));
     }
-    out_hints
+    out
 }
 
 #[cfg(not(windows))]
-fn query_pnp_controller_hints() -> Vec<(String, String)> {
+fn query_raw_hid_gamepads() -> Vec<RawGamepadHint> {
     Vec::new()
 }
 
-fn infer_vendor_and_name(slot: u32, pnp: &[(String, String)], sub_type: u8, wireless: bool) -> (String, String) {
-    let joined = pnp
-        .iter()
-        .map(|(n, i)| format!("{n} {i}"))
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_ascii_uppercase();
+pub fn classify_raw_gamepad(vendor_id: u32, device_path: &str) -> (&'static str, &'static str) {
+    let up = device_path.to_ascii_uppercase();
+    if vendor_id == 0x2DC8 || up.contains("VID_2DC8") || up.contains("8BITDO") {
+        ("8bitdo", "8BitDo Ultimate / Controller")
+    } else if vendor_id == 0x045E || up.contains("VID_045E") {
+        ("xbox", "Controle Xbox")
+    } else if vendor_id == 0x054C || up.contains("VID_054C") {
+        ("playstation", "Controle PlayStation / DualSense")
+    } else if vendor_id == 0x057E || up.contains("VID_057E") {
+        ("xinput", "Controle Nintendo Switch Pro / HID")
+    } else {
+        ("xinput", "Controle Gamepad compatível")
+    }
+}
 
-    if joined.contains("VID_2DC8") || joined.contains("8BITDO") {
-        let label = if joined.contains("ULTIMATE") {
-            "8BitDo Ultimate (Modo XInput)"
-        } else {
-            "Controle 8BitDo (Modo XInput)"
-        };
-        return ("8bitdo".to_string(), format!("{label} — Slot {}", slot + 1));
+fn infer_vendor_and_name(slot: u32, hints: &[RawGamepadHint], wireless: bool) -> (String, String) {
+    for h in hints {
+        let (vendor, label) = classify_raw_gamepad(h.vendor_id, &h.device_path);
+        if vendor != "xinput" {
+            let mode_suffix = if vendor == "xbox" && wireless {
+                " (Wireless)"
+            } else {
+                " (Modo XInput)"
+            };
+            return (vendor.to_string(), format!("{label}{mode_suffix} — Slot {}", slot + 1));
+        }
     }
-    if joined.contains("VID_045E") {
-        return (
-            "xbox".to_string(),
-            format!(
-                "Controle Xbox {}— Slot {}",
-                if wireless { "Wireless " } else { "" },
-                slot + 1
-            ),
-        );
-    }
-    if joined.contains("VID_054C") {
-        return (
-            "playstation".to_string(),
-            format!("Controle PlayStation / DualSense (XInput) — Slot {}", slot + 1),
-        );
-    }
-    let _ = sub_type;
     (
         "xinput".to_string(),
         format!("Controle XInput compatível — Slot {}", slot + 1),
@@ -217,8 +265,8 @@ pub fn get_controllers_status(larp_dir: &str) -> ControllersStatusReport {
         .join("SDL3.dll")
         .is_file();
 
+    let raw_hints = query_raw_hid_gamepads();
     let mut controllers = Vec::new();
-    let mut pnp_hints: Option<Vec<(String, String)>> = None;
 
     for slot in 0..4u32 {
         let mut state = XINPUT_STATE::default();
@@ -226,7 +274,6 @@ pub fn get_controllers_status(larp_dir: &str) -> ControllersStatusReport {
         if rc != 0 {
             continue;
         }
-        let hints = pnp_hints.get_or_insert_with(query_pnp_controller_hints);
 
         let mut caps = XINPUT_CAPABILITIES::default();
         let caps_rc = unsafe { XInputGetCapabilities(slot, XINPUT_FLAG_GAMEPAD, &mut caps) };
@@ -235,11 +282,7 @@ pub fn get_controllers_status(larp_dir: &str) -> ControllersStatusReport {
         } else {
             false
         };
-        let supports_vibration = if caps_rc == 0 {
-            caps.Vibration.wLeftMotorSpeed > 0 || caps.Vibration.wRightMotorSpeed > 0 || true
-        } else {
-            true
-        };
+        let supports_vibration = true;
 
         let mut batt = XINPUT_BATTERY_INFORMATION::default();
         let batt_rc = unsafe { XInputGetBatteryInformation(slot, BATTERY_DEVTYPE_GAMEPAD, &mut batt) };
@@ -279,8 +322,7 @@ pub fn get_controllers_status(larp_dir: &str) -> ControllersStatusReport {
             )
         };
 
-        let (vendor_hint, display_name) =
-            infer_vendor_and_name(slot, hints, caps.SubType.0, wireless);
+        let (vendor_hint, display_name) = infer_vendor_and_name(slot, &raw_hints, wireless);
 
         controllers.push(ConnectedControllerInfo {
             slot,
@@ -295,11 +337,34 @@ pub fn get_controllers_status(larp_dir: &str) -> ControllersStatusReport {
         });
     }
 
-    let pnp_device_names = pnp_hints
-        .unwrap_or_default()
+    // Correção do falso-negativo: se XInput ainda não acordou (controle sem fio em standby ou DualSense/HID),
+    // reporta o dispositivo HID conectado via RawInput em vez de dizer "Desconectado".
+    if controllers.is_empty() && !raw_hints.is_empty() {
+        for (idx, h) in raw_hints.iter().take(4).enumerate() {
+            let (vendor, label) = classify_raw_gamepad(h.vendor_id, &h.device_path);
+            let is_xinput_iface = h.device_path.to_ascii_uppercase().contains("IG_");
+            let note = if is_xinput_iface {
+                "XInput Standby (USB/2.4G) — pressione qualquer botão".to_string()
+            } else {
+                "HID nativo (USB / Bluetooth)".to_string()
+            };
+            controllers.push(ConnectedControllerInfo {
+                slot: idx as u32,
+                connected: true,
+                display_name: format!("{label} — HID"),
+                vendor_hint: vendor.to_string(),
+                xinput_compatible: is_xinput_iface,
+                connection_type: note,
+                battery_type: "Driver HID".to_string(),
+                battery_level: "Pronto".to_string(),
+                supports_vibration: is_xinput_iface,
+            });
+        }
+    }
+
+    let pnp_device_names = raw_hints
         .into_iter()
-        .map(|(n, _)| n)
-        .filter(|n| !n.is_empty())
+        .map(|h| format!("VID_{:04X}:PID_{:04X} ({})", h.vendor_id, h.product_id, h.device_path))
         .collect();
 
     let sdl3_note = if sdl3_present {
@@ -433,5 +498,21 @@ mod tests {
         assert_eq!(state.ly, 0.0);
         assert!((state.rx + 1.0).abs() < 0.001);
         assert_eq!(state.ry, 0.0);
+    }
+
+    #[test]
+    fn classifies_raw_hid_gamepads_by_vid_and_path() {
+        assert_eq!(
+            classify_raw_gamepad(0x2DC8, r"\\?\HID#VID_2DC8&PID_3106&IG_00#7"),
+            ("8bitdo", "8BitDo Ultimate / Controller")
+        );
+        assert_eq!(
+            classify_raw_gamepad(0x045E, r"\\?\HID#VID_045E&PID_0B12#"),
+            ("xbox", "Controle Xbox")
+        );
+        assert_eq!(
+            classify_raw_gamepad(0x054C, r"\\?\HID#VID_054C&PID_0CE6#"),
+            ("playstation", "Controle PlayStation / DualSense")
+        );
     }
 }

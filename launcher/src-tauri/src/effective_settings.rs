@@ -391,12 +391,16 @@ pub fn build_launch_preview(cfg: &LauncherConfig, execute: bool) -> LaunchPrevie
             "LARP_FSR_PATH".to_string(),
             larp_dir.join("bin").join("fsr").to_string_lossy().to_string(),
         ),
-        ("LARP_TRAINER".to_string(), "1".to_string()),
+        ("LARP_TRAINER".to_string(), if cfg.larp_trainer_enabled { "1" } else { "0" }.to_string()),
         ("LARP_PERF_OVERLAY".to_string(), perf_overlay),
         ("LARP_DISPLAY_MODE".to_string(), display_mode),
         ("LARP_DS_TRIGGERS".to_string(), ds_triggers),
         ("LARP_PROMPTS".to_string(), prompts),
     ];
+
+    if cfg.larp_hdr_enabled {
+        env_vars.push(("LARP_HDR".to_string(), "1".to_string()));
+    }
 
     if !controls_mode.is_empty() && controls_mode != "auto" {
         env_vars.push(("LARP_CONTROLS".to_string(), controls_mode));

@@ -509,6 +509,43 @@ pub fn launch_game(
         let _ = prune_old_backups(&root, cfg.backup_retention_count);
     }
 
+    let base_cache_path = Path::new(&val.effective_cache_dir);
+    let resolved_cache_str = crate::effective_settings::resolve_versioned_cache_dir(
+        &val.effective_cache_dir,
+        val.build_info.as_ref().map(|b| b.version.as_str()),
+        cfg.mod_shader_isolate_cache_by_version,
+    );
+    let resolved_cache_path = Path::new(&resolved_cache_str);
+    if !cfg.mod_shader_isolate_cache_by_version {
+        if base_cache_path.join("versions").is_dir() {
+            if let Ok(rep) = crate::cache::sync_shader_cache_duality(base_cache_path, &[]) {
+                let total_new = rep.linked_files + rep.copied_files;
+                if total_new > 0 {
+                    append_launcher_log(
+                        "INFO",
+                        &format!(
+                            "Dualidade de Shaders: {total_new} arquivos reaproveitados no pool comum."
+                        ),
+                    );
+                }
+            }
+        }
+    } else if resolved_cache_path != base_cache_path {
+        if let Ok(rep) =
+            crate::cache::seed_versioned_cache_from_pool(base_cache_path, resolved_cache_path)
+        {
+            let total_new = rep.linked_files + rep.copied_files;
+            if total_new > 0 {
+                append_launcher_log(
+                    "INFO",
+                    &format!(
+                        "Cache isolado pré-semeado por Dualidade: {total_new} shaders/blobs vinculados."
+                    ),
+                );
+            }
+        }
+    }
+
     let logs_dir = larp_dir.join("logs");
     fs::create_dir_all(&logs_dir)?;
     let play_log = logs_dir.join("play.log");

@@ -7,11 +7,14 @@ import type {
   ControllerLiveState,
   ControllersStatusReport,
   DiagnosticsReport,
+  DiscordRpcStatus,
   DryRunResult,
   EffectiveSettings,
   LaunchPreview,
   LaunchProfile,
   LauncherConfig,
+  LauncherReleaseCheck,
+  LauncherUpdateApplyResult,
   MigrationExecuteRequest,
   MigrationPlan,
   MigrationResult,
@@ -25,6 +28,7 @@ import type {
   SaveBackupMetadata,
   SaveScanResult,
   SettingOptionMeta,
+  ShaderDualitySyncReport,
 } from '../types/api';
 
 export function formatError(err: unknown): string {
@@ -184,6 +188,19 @@ export const api = {
     invoke<number>('export_shader_cache_pack_cmd', { destZip }),
   importShaderCachePack: (srcZip: string) =>
     invoke<number>('import_shader_cache_pack_cmd', { srcZip }),
+  syncShaderCacheDuality: (extraSourceDir?: string) =>
+    invoke<ShaderDualitySyncReport>('sync_shader_cache_duality_cmd', {
+      extraSourceDir: extraSourceDir ?? null,
+    }),
+
+  getDiscordRpcStatus: () => invoke<DiscordRpcStatus>('get_discord_rpc_status_cmd'),
+  setDiscordRpcEnabled: (enabled: boolean) =>
+    invoke<AppSnapshot>('set_discord_rpc_enabled_cmd', { enabled }),
+  saveDiscordRpcConfig: (enabled: boolean, appId: string) =>
+    invoke<[AppSnapshot, DiscordRpcStatus]>('save_discord_rpc_config_cmd', { enabled, appId }),
+
+  checkLauncherUpdate: () => invoke<LauncherReleaseCheck>('check_launcher_update_cmd'),
+  applyLauncherUpdate: () => invoke<LauncherUpdateApplyResult>('apply_launcher_update_cmd'),
 
   launchGame: () => invoke<RunningGameStatus>('launch_game_cmd'),
   dryRunLarp: () => invoke<DryRunResult>('dry_run_larp_cmd'),

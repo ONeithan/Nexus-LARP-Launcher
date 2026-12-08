@@ -4,12 +4,14 @@ pub mod commands;
 pub mod config;
 pub mod controller;
 pub mod diagnostics;
+pub mod discord_rpc;
 pub mod effective_settings;
 pub mod error;
 pub mod graphics_schema;
 pub mod hardware;
 pub mod ini;
 pub mod larp_install;
+pub mod launcher_updater;
 pub mod mods;
 pub mod process;
 pub mod profiles;
@@ -69,7 +71,8 @@ pub fn run() {
         std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", wv_dir);
     }
 
-    config::append_launcher_log("INFO", "Nexus LARP Launcher v1.0.0 iniciado.");
+    config::append_launcher_log("INFO", "Nexus LARP Launcher v1.0.1 iniciado.");
+    let app_state = commands::init_app_state();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -84,9 +87,20 @@ pub fn run() {
                 apply_native_taskbar_icon(&win);
             }
             process::start_game_icon_watcher(app.handle().clone());
+
+            let handle_rpc = app.handle().clone();
+            std::thread::spawn(move || loop {
+                {
+                    let st = handle_rpc.state::<commands::AppState>();
+                    let cfg = st.config.lock().unwrap().clone();
+                    commands::sync_discord_rpc_snapshot(&cfg, &st.process, &st.discord_rpc);
+                }
+                std::thread::sleep(std::time::Duration::from_secs(4));
+            });
+
             Ok(())
         })
-        .manage(commands::init_app_state())
+        .manage(app_state)
         .invoke_handler(tauri::generate_handler![
             commands::get_app_state,
             commands::save_launcher_config,
@@ -146,6 +160,12 @@ pub fn run() {
             commands::get_running_status_cmd,
             commands::terminate_running_game_cmd,
             commands::open_folder_in_explorer,
+            commands::sync_shader_cache_duality_cmd,
+            commands::get_discord_rpc_status_cmd,
+            commands::set_discord_rpc_enabled_cmd,
+            commands::save_discord_rpc_config_cmd,
+            commands::check_launcher_update_cmd,
+            commands::apply_launcher_update_cmd,
         ])
         .run(tauri::generate_context!())
         .expect("Erro ao executar Nexus LARP Launcher");

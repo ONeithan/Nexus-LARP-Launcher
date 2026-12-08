@@ -2,6 +2,22 @@
 
 Consulte o histórico técnico detalhado em [`docs/CHANGELOG.md`](docs/CHANGELOG.md).
 
+## [1.0.1] (Auto-Update, Dualidade de Shaders, Discord RPC & Anti-Flicker) - 2026-12-08
+- **Auto-Atualizador Nativo do Próprio Launcher (`launcher_updater.rs`, `standalone-exe/src/main.rs`):**
+  - Verifica automaticamente releases em `ONeithan/Nexus-LARP-Launcher`, baixa o novo `Nexus-LARP-Launcher.exe` validando cabeçalho PE (`MZ`) e `SHA-256` oficial (`SHA256SUMS.txt` / corpo da release), substitui o executável principal de forma atômica com rollback e reinicia o launcher sem precisar baixar nada no navegador.
+  - Botão de atualização no topo (`TitleBar`), `Home`, `Atualizações` e toggle `auto_update_launcher` em `Configurações` (com suíte de testes E2E em servidor HTTP local mock).
+- **Dualidade Inteligente de Shaders (`cache.rs`, `process.rs`, `config.rs`, `CachePage.tsx`, `ModsPage.tsx`):**
+  - `mod_shader_isolate_cache_by_version` alterado para **`false` (Dualidade Compartilhada)** por padrão, usando a indexação BLAKE3 nativa do LARP para reaproveitar shaders e blobs válidos entre versões.
+  - Adicionado `sync_shader_cache_duality` e `seed_versioned_cache_from_pool` via hardlink NTFS (zero espaço extra em disco), além de botões **Unificar Shaders (Dualidade)** e **Mesclar cache antigo**.
+- **Discord Rich Presence (`discord_rpc.rs`, `HomePage.tsx`, `SettingsPage.tsx`):**
+  - Cliente IPC nativo via named pipes (`\\.\pipe\discord-ipc-0..9`), atualizando automaticamente a atividade (`Grand Theft Auto VI · Console (Resolução · FPS)` via Nexus LARP Launcher) e com botão liga/desliga direto na **Tela Inicial**.
+- **Correção de Controle "Desconectado" (`controller.rs`, `App.tsx`, `HomePage.tsx`):**
+  - Substituído `powershell Get-PnpDevice` por enumeração instantânea Win32 **RawInput HID** (`GetRawInputDeviceList`) combinada com XInput `0..3` e rechecagem ao vivo antes de iniciar, eliminando falsos avisos quando o controle está conectado ou em standby sem fio.
+- **Correção Anti-Flicker de Texturas (`mods.rs`) & Recursos LARP `v1.2.6-rc.1` (`effective_settings.rs`):**
+  - Ajustados os orçamentos seguros para GPUs `<= 8,5 GB` de `1792`/`5632` para **`stream_budget = 2560`** e **`card_budget = 6144`**, eliminando o efeito "pisca-pisca" (texturas carregando e sumindo no chão) mantendo folga VRAM anti-2 FPS.
+  - Adicionados switches para **`LARP_TRAINER=1`** e **`LARP_HDR=1`**.
+- **Entrega final em `dist's/v1.0.1/`**: **`Nexus-LARP-Launcher.exe`** (`8.560.128` bytes · SHA-256 `62fe943b1847c5bec4d13d6a579f2536ce524ef4b9149ef35a4f1d9c43d368da`) + **`SHA256SUMS.txt`**.
+
 ## [1.0.0-r6] (Zero-AppData & Criação Imediata de `Nexus-LARP` no Disco do Jogo) - 2026-12-08
 - **Seletor Nativo na 1ª Abertura (`launcher/standalone-exe/`):**
   - Ao abrir `Nexus-LARP-Launcher.exe` pela primeira vez, o Windows abre imediatamente o seletor de pastas para o usuário escolher **onde criar a pasta unificada `Nexus-LARP`** (no mesmo HD/SSD do jogo).

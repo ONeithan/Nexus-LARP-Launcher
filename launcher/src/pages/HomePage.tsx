@@ -12,9 +12,11 @@ import {
   Image as ImageIcon,
   Layers,
   Play,
+  Radio,
   RefreshCw,
   Save,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Square,
   Terminal,
@@ -34,8 +36,10 @@ import type {
   AppSnapshot,
   ControllersStatusReport,
   DiagnosticsReport,
+  DiscordRpcStatus,
   DryRunResult,
   LaunchPreview,
+  LauncherReleaseCheck,
   NavRoute,
   NvidiaShaderHeapStatus,
   SaveScanResult,
@@ -49,8 +53,11 @@ interface HomePageProps {
   controllers: ControllersStatusReport | null;
   saves: SaveScanResult | null;
   diagnostics: DiagnosticsReport | null;
+  discordStatus: DiscordRpcStatus | null;
+  launcherUpdate: LauncherReleaseCheck | null;
   updateState: UpdateMonitorState;
   onCheckUpdates: () => Promise<void>;
+  onApplyLauncherUpdate: () => Promise<void>;
   onRefresh: () => Promise<void>;
   onNavigate: (r: NavRoute) => void;
   onToast: (kind: 'success' | 'error' | 'info', text: string) => void;
@@ -63,8 +70,11 @@ export function HomePage({
   controllers,
   saves,
   diagnostics,
+  discordStatus,
+  launcherUpdate,
   updateState,
   onCheckUpdates,
+  onApplyLauncherUpdate,
   onRefresh,
   onNavigate,
   onToast,
@@ -89,6 +99,8 @@ export function HomePage({
   const [previewOpen, setPreviewOpen] = useState(false);
   const [launchPreview, setLaunchPreview] = useState<LaunchPreview | null>(null);
   const [noControllerModalOpen, setNoControllerModalOpen] = useState(false);
+  const [discordModalOpen, setDiscordModalOpen] = useState(false);
+  const [discordAppIdDraft, setDiscordAppIdDraft] = useState(snapshot.config.discord_app_id || '');
 
   const heroSrc = config.custom_cover_path
     ? convertFileSrc(config.custom_cover_path)
@@ -148,9 +160,12 @@ export function HomePage({
 
   async function handlePlayClick() {
     if (running_status.running) return;
-    if (config.warn_no_controller && controllers && !controllers.any_connected) {
-      setNoControllerModalOpen(true);
-      return;
+    if (config.warn_no_controller) {
+      const freshCtrl = await api.getControllersStatus().catch(() => controllers);
+      if (freshCtrl && !freshCtrl.any_connected) {
+        setNoControllerModalOpen(true);
+        return;
+      }
     }
     await executeLaunchNow();
   }
@@ -370,6 +385,58 @@ export function HomePage({
                   }}
                 />
               </div>
+            </div>
+
+            <div className="rounded-xl bg-[#09090F] border border-white/10 px-2.5 py-1 flex items-center gap-1.5 shrink-0">
+              <Radio
+                className={`w-3 h-3 shrink-0 ${
+                  config.discord_rpc_enabled && discordStatus?.connected
+                    ? 'text-[#34D399]'
+                    : config.discord_rpc_enabled
+                    ? 'text-[#818CF8]'
+                    : 'text-[#71717A]'
+                }`}
+              />
+              <span className="text-[11px] font-semibold text-[#F4F4F5]">Discord</span>
+              <div className="shrink-0 scale-90 origin-right">
+                <ToggleSwitch
+                  checked={config.discord_rpc_enabled}
+                  disabled={busy}
+                  onChange={async (v) => {
+                    try {
+                      setBusy(true);
+                      await api.setDiscordRpcEnabled(v);
+                      await onRefresh();
+                      if (v && !config.discord_app_id.trim()) {
+                        setDiscordAppIdDraft('');
+                        setDiscordModalOpen(true);
+                      } else {
+                        onToast(
+                          'success',
+                          v
+                            ? tr('Discord Rich Presence ativado.', 'Discord Rich Presence enabled.')
+                            : tr('Discord Rich Presence desativado.', 'Discord Rich Presence disabled.'),
+                        );
+                      }
+                    } catch (e) {
+                      onToast('error', formatError(e));
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setDiscordAppIdDraft(config.discord_app_id || '');
+                  setDiscordModalOpen(true);
+                }}
+                title={tr('Configurar ID do Discord Rich Presence', 'Configure Discord Rich Presence App ID')}
+                className="p-0.5 rounded text-[#A1A1AA] hover:text-white"
+              >
+                <SlidersHorizontal className="w-3 h-3" />
+              </button>
             </div>
 
             <div
@@ -606,6 +673,16 @@ export function HomePage({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {launcherUpdate?.update_available && (
+            <button
+              type="button"
+              onClick={onApplyLauncherUpdate}
+              className="px-3 py-1.5 rounded-lg font-semibold bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 hover:bg-emerald-500/30 flex items-center gap-1.5"
+            >
+              <Download className="w-3.5 h-3.5" />
+              {tr(`Atualizar Launcher ${launcherUpdate.latest_version}`, `Update Launcher ${launcherUpdate.latest_version}`)}
+            </button>
+          )}
           {updateState.availableUpdate && (
             <button
               type="button"
@@ -861,6 +938,76 @@ export function HomePage({
           </div>
         </div>
       )}
+
+      {/* Modal setup rápido do Discord Rich Presence */}
+      <Modal
+        open={discordModalOpen}
+        onClose={() => setDiscordModalOpen(false)}
+        title={tr('Discord Rich Presence — GTA VI no seu perfil', 'Discord Rich Presence Setup')}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setDiscordModalOpen(false)}
+              className="px-4 py-2 rounded-xl text-xs text-[#A1A1AA] hover:text-white"
+            >
+              {tr('Fechar', 'Close')}
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  setBusy(true);
+                  const [, rpcSt] = await api.saveDiscordRpcConfig(true, discordAppIdDraft.trim());
+                  await onRefresh();
+                  setDiscordModalOpen(false);
+                  onToast(
+                    'success',
+                    rpcSt.connected
+                      ? tr('Discord Rich Presence conectado!', 'Discord Rich Presence connected!')
+                      : rpcSt.activity_summary,
+                  );
+                } catch (e) {
+                  onToast('error', formatError(e));
+                } finally {
+                  setBusy(false);
+                }
+              }}
+              className="nexus-play-glow px-5 py-2 rounded-xl text-xs font-semibold text-white"
+            >
+              {tr('Salvar e Conectar', 'Save & Connect')}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3 text-xs text-[#D4D4D8]">
+          <p className="leading-relaxed">
+            {tr(
+              'O Discord exige um Application ID para exibir o status "Jogando Grand Theft Auto VI" com arte personalizada. Crie gratuitamente em 30 segundos:',
+              'Discord requires an Application ID to display "Playing Grand Theft Auto VI" on your profile:',
+            )}
+          </p>
+          <ol className="list-decimal list-inside space-y-1 text-[#A1A1AA]">
+            <li>{tr('Acesse discord.com/developers/applications → New Application (nome: Grand Theft Auto VI).', 'Open discord.com/developers/applications → New Application (name: Grand Theft Auto VI).')}</li>
+            <li>{tr('Copie o Application ID em General Information e cole abaixo.', 'Copy the Application ID from General Information and paste below.')}</li>
+            <li>{tr('(Opcional) Em Rich Presence → Art Assets, envie uma capa chamada gta_vi.', '(Optional) Upload cover art named gta_vi under Rich Presence → Art Assets.')}</li>
+          </ol>
+          <label className="block space-y-1 pt-1">
+            <span className="font-semibold text-white">Discord Application ID</span>
+            <input
+              value={discordAppIdDraft}
+              onChange={(e) => setDiscordAppIdDraft(e.target.value)}
+              placeholder="Ex.: 1234567890123456789"
+              className="w-full bg-[#09090F] border border-white/15 rounded-xl px-3 py-2 text-xs text-white font-mono"
+            />
+          </label>
+          {discordStatus && (
+            <div className="text-[11px] text-[#A1A1AA]">
+              Status atual: <strong className="text-white">{discordStatus.activity_summary}</strong>
+            </div>
+          )}
+        </div>
+      </Modal>
 
       {/* Modal aviso controle desconectado */}
       <Modal

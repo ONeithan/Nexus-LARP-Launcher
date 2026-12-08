@@ -284,3 +284,251 @@ pub fn clear_cache_category(
     fs::remove_dir_all(&target)?;
     Ok(sz)
 }
+
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct ShaderDualitySyncReport {
+    pub linked_files: usize,
+    pub copied_files: usize,
+    pub skipped_existing: usize,
+    pub skipped_invalid: usize,
+    pub source_dirs_scanned: Vec<String>,
+    pub target_dir: String,
+}
+
+fn is_valid_duality_entry(src: &Path, is_pipeline_blob: bool) -> bool {
+    let fname = src
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if fname.is_empty()
+        || fname.contains(".tmp")
+        || fname.ends_with(".new")
+        || fname.ends_with(".part")
+    {
+        return false;
+    }
+    let Ok(meta) = fs::metadata(src) else {
+        return false;
+    };
+    if !meta.is_file() {
+        return false;
+    }
+    if is_pipeline_blob {
+        meta.len() > 56
+    } else {
+        meta.len() > 0
+    }
+}
+
+fn link_or_copy_tree(
+    src_dir: &Path,
+    dst_dir: &Path,
+    is_pipeline_blob: bool,
+    report: &mut ShaderDualitySyncReport,
+) {
+    if !src_dir.is_dir() {
+        return;
+    }
+    for entry in walkdir::WalkDir::new(src_dir).into_iter().flatten() {
+        let path = entry.path();
+        if entry.file_type().is_dir() {
+            continue;
+        }
+        let Ok(rel) = path.strip_prefix(src_dir) else {
+            continue;
+        };
+        if !is_valid_duality_entry(path, is_pipeline_blob) {
+            report.skipped_invalid += 1;
+            continue;
+        }
+        let dest = dst_dir.join(rel);
+        if let Ok(m) = fs::metadata(&dest) {
+            if m.is_file() && m.len() > 0 {
+                report.skipped_existing += 1;
+                continue;
+            }
+        }
+        if let Some(parent) = dest.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        if fs::hard_link(path, &dest).is_ok() {
+            report.linked_files += 1;
+        } else if fs::copy(path, &dest).is_ok() {
+            report.copied_files += 1;
+        } else {
+            report.skipped_invalid += 1;
+        }
+    }
+}
+
+fn merge_cache_root_into(
+    src_cache_root: &Path,
+    dst_cache_root: &Path,
+    report: &mut ShaderDualitySyncReport,
+) {
+    if !src_cache_root.is_dir() || src_cache_root == dst_cache_root {
+        return;
+    }
+    report
+        .source_dirs_scanned
+        .push(src_cache_root.to_string_lossy().to_string());
+
+    // 1. Shaders traduzidos (shaders/)
+    link_or_copy_tree(
+        &src_cache_root.join("shaders"),
+        &dst_cache_root.join("shaders"),
+        false,
+        report,
+    );
+
+    // 2. Pipeline blobs por adaptador+driver (pipelines/blobs*) — ignora listas `created*` voláteis
+    let src_pipes = src_cache_root.join("pipelines");
+    if let Ok(entries) = fs::read_dir(&src_pipes) {
+        for e in entries.flatten() {
+            let p = e.path();
+            if !p.is_dir() {
+                continue;
+            }
+            let name = e.file_name().to_string_lossy().to_string();
+            if name.starts_with("blobs") {
+                link_or_copy_tree(
+                    &p,
+                    &dst_cache_root.join("pipelines").join(&name),
+                    true,
+                    report,
+                );
+            }
+        }
+    }
+
+    // 3. Images / DirectStorage caches auxiliares
+    link_or_copy_tree(
+        &src_cache_root.join("images"),
+        &dst_cache_root.join("images"),
+        false,
+        report,
+    );
+    link_or_copy_tree(
+        &src_cache_root.join("dstorage"),
+        &dst_cache_root.join("dstorage"),
+        false,
+        report,
+    );
+}
+
+/// Dualidade de Shaders & Pipelines:
+/// Unifica por hardlink NTFS (zero espaço extra) ou cópia todos os caches válidos em `<base>/versions/*`
+/// e quaisquer fontes extras (ex.: cache antigo) para o pool compartilhado `<base>`.
+pub fn sync_shader_cache_duality(
+    base_cache_dir: &Path,
+    extra_sources: &[std::path::PathBuf],
+) -> AppResult<ShaderDualitySyncReport> {
+    fs::create_dir_all(base_cache_dir)?;
+    let mut report = ShaderDualitySyncReport {
+        target_dir: base_cache_dir.to_string_lossy().to_string(),
+        ..Default::default()
+    };
+
+    let versions_dir = base_cache_dir.join("versions");
+    if versions_dir.is_dir() {
+        if let Ok(entries) = fs::read_dir(&versions_dir) {
+            for e in entries.flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    merge_cache_root_into(&p, base_cache_dir, &mut report);
+                }
+            }
+        }
+    }
+
+    for extra in extra_sources {
+        merge_cache_root_into(extra, base_cache_dir, &mut report);
+    }
+
+    Ok(report)
+}
+
+/// Quando o isolamento por versão está ligado, semeia `<version_cache_dir>` via hardlink a partir do
+/// pool principal e versões irmãs para nunca começar com cache zerado.
+pub fn seed_versioned_cache_from_pool(
+    base_cache_dir: &Path,
+    version_cache_dir: &Path,
+) -> AppResult<ShaderDualitySyncReport> {
+    fs::create_dir_all(version_cache_dir)?;
+    let mut report = ShaderDualitySyncReport {
+        target_dir: version_cache_dir.to_string_lossy().to_string(),
+        ..Default::default()
+    };
+    if base_cache_dir == version_cache_dir {
+        return Ok(report);
+    }
+
+    merge_cache_root_into(base_cache_dir, version_cache_dir, &mut report);
+    let versions_dir = base_cache_dir.join("versions");
+    if versions_dir.is_dir() {
+        if let Ok(entries) = fs::read_dir(&versions_dir) {
+            for e in entries.flatten() {
+                let p = e.path();
+                if p.is_dir() && p != version_cache_dir {
+                    merge_cache_root_into(&p, version_cache_dir, &mut report);
+                }
+            }
+        }
+    }
+    Ok(report)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shader_cache_duality_hardlinks_valid_blobs_and_rejects_corrupt() {
+        let tmp = std::env::temp_dir().join(format!("nexus_duality_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let base_cache = tmp.join("cache");
+        let v126 = base_cache.join("versions").join("v1.2.6-rc.1");
+
+        fs::create_dir_all(base_cache.join("shaders/aa")).unwrap();
+        fs::write(base_cache.join("shaders/aa/existing_shader"), b"EXISTING_VALID").unwrap();
+
+        fs::create_dir_all(v126.join("shaders/aa")).unwrap();
+        fs::create_dir_all(v126.join("shaders/bb")).unwrap();
+        fs::write(v126.join("shaders/aa/existing_shader"), b"SHOULD_NOT_OVERWRITE").unwrap();
+        fs::write(v126.join("shaders/bb/new_shader"), b"TRANSLATED_SHADER_DATA").unwrap();
+        fs::write(v126.join("shaders/bb/partial.tmp"), b"TEMP_FILE").unwrap();
+
+        let blob_rel = "pipelines/blobs-windows-v1-test/01";
+        fs::create_dir_all(v126.join(blob_rel)).unwrap();
+        fs::write(v126.join(blob_rel).join("valid_blob"), vec![0x42u8; 128]).unwrap();
+        fs::write(v126.join(blob_rel).join("short_corrupt"), vec![0x11u8; 24]).unwrap();
+
+        let rep = sync_shader_cache_duality(&base_cache, &[]).unwrap();
+        assert_eq!(rep.linked_files + rep.copied_files, 2);
+        assert_eq!(rep.skipped_existing, 1);
+        assert_eq!(rep.skipped_invalid, 2);
+
+        // Existente preservado e novos presentes no pool compartilhado
+        assert_eq!(
+            fs::read(base_cache.join("shaders/aa/existing_shader")).unwrap(),
+            b"EXISTING_VALID"
+        );
+        assert_eq!(
+            fs::read(base_cache.join("shaders/bb/new_shader")).unwrap(),
+            b"TRANSLATED_SHADER_DATA"
+        );
+        assert!(base_cache.join(blob_rel).join("valid_blob").is_file());
+        assert!(!base_cache.join(blob_rel).join("short_corrupt").exists());
+        assert!(!base_cache.join("shaders/bb/partial.tmp").exists());
+
+        // Testa seed_versioned_cache_from_pool em nova versão
+        let v127 = base_cache.join("versions").join("v1.2.7");
+        let seed_rep = seed_versioned_cache_from_pool(&base_cache, &v127).unwrap();
+        assert!(seed_rep.linked_files + seed_rep.copied_files >= 3);
+        assert!(v127.join("shaders/bb/new_shader").is_file());
+        assert!(v127.join(blob_rel).join("valid_blob").is_file());
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+}

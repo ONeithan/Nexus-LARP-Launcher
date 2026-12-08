@@ -1,5 +1,17 @@
 # PROGRESS — Nexus LARP Launcher
 
+## 2026-12-08 — v1.0.1 (Auto-Update, Dualidade de Shaders, Discord RPC, RawInput & Anti-Flicker em `dist's/v1.0.1/` — Concluída)
+
+### Entregas e Verificações Reais
+- **Auto-Atualizador (`launcher_updater.rs`):** checa `ONeithan/Nexus-LARP-Launcher/releases/latest`, baixa e valida `PE/MZ` + `SHA-256`, substitui o exe principal e reinicia.
+- **Dualidade de Shaders (`cache.rs`, `config.rs`, `process.rs`):** hardlink NTFS entre versões + pré-semeadura e botões na UI.
+- **Discord Rich Presence (`discord_rpc.rs`, `HomePage.tsx`, `SettingsPage.tsx`):** pipes IPC nativos + toggle na Tela Inicial.
+- **Controles & Texturas (`controller.rs`, `mods.rs`):** RawInput HID + XInput (`classifies_raw_hid_gamepads_by_vid_and_path`), orçamentos corrigidos para `stream_budget=2560` / `card_budget=6144` (sem pisca-pisca), suporte a `LARP_TRAINER` / `LARP_HDR`.
+- **Artefato em `dist's/v1.0.1/`:** `Nexus-LARP-Launcher.exe` (`8.560.128` bytes · SHA-256 `62fe943b1847c5bec4d13d6a579f2536ce524ef4b9149ef35a4f1d9c43d368da`).
+- **Verificações:** `cargo test` (`33/33 passed` em `0.74s`), `tsc && vite build` (`1631` módulos, `3.00s`), smoke test isolado Zero-AppData (`SMOKE_PID=16524`, `APPDATA_NEW_WEBVIEW2_COUNT=0`, `CFG_ISOLATE=False`, `CFG_AUTO_UPDATE_LAUNCHER=True`, `TITLE='Nexus LARP Launcher'`, `CLS_ICON=True`).
+
+---
+
 ## 2026-12-08 — v1.0.0-r6 (Zero-AppData & Criação Imediata de `Nexus-LARP` em `dist's/v1.0.0-r6/` — Concluída)
 
 ### Entregas e Verificações Reais

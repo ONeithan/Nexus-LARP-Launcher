@@ -433,6 +433,9 @@ fn run() -> Result<(), (Option<PathBuf>, String)> {
     let mut cmd = Command::new(&core_exe);
     cmd.env("NEXUS_LARP_ROOT", &nexus_root);
     cmd.env("NEXUS_LAUNCHER_DATA_DIR", &launcher_dir);
+    if let Ok(self_exe) = std::env::current_exe() {
+        cmd.env("NEXUS_LAUNCHER_EXE", self_exe);
+    }
     cmd.args(parsed.forward_args);
     cmd.spawn()
         .map_err(|e| (Some(launcher_dir), format!("Falha ao iniciar {}: {e}", core_exe.display())))?;

@@ -9,7 +9,7 @@ use tauri::{Emitter, State};
 use crate::atomic::dir_size_and_count;
 use crate::cache::{
     apply_nv_shader_heap_elevated, clear_cache_category, query_nv_shader_heap, scan_caches,
-    CacheOverview, NvidiaShaderHeapStatus,
+    sync_shader_cache_duality, CacheOverview, NvidiaShaderHeapStatus, ShaderDualitySyncReport,
 };
 use crate::config::{
     append_launcher_log, append_operation_history, list_operation_history, load_config,
@@ -18,6 +18,11 @@ use crate::config::{
 use crate::controller::{
     get_controllers_status, poll_controller_live, test_controller_vibration, ControllerLiveState,
     ControllersStatusReport,
+};
+use crate::discord_rpc::{DiscordRpcManager, DiscordRpcStatus};
+use crate::launcher_updater::{
+    apply_launcher_update_and_restart, check_launcher_update, LauncherReleaseCheck,
+    LauncherUpdateApplyResult,
 };
 use crate::diagnostics::{
     analyze_logs, export_technical_report, read_raw_log_tail, run_official_zip_logs,
@@ -65,6 +70,7 @@ use crate::updater::{
 pub struct AppState {
     pub config: Mutex<LauncherConfig>,
     pub process: Arc<Mutex<ProcessManager>>,
+    pub discord_rpc: Arc<Mutex<DiscordRpcManager>>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -193,9 +199,13 @@ pub fn rollback_storage_migration_cmd(state: State<'_, AppState>) -> AppResult<A
 }
 
 #[tauri::command]
-pub fn get_controllers_status_cmd(state: State<'_, AppState>) -> ControllersStatusReport {
-    let cfg = state.config.lock().unwrap().clone();
-    get_controllers_status(&cfg.larp_dir)
+pub async fn get_controllers_status_cmd(
+    state: State<'_, AppState>,
+) -> AppResult<ControllersStatusReport> {
+    let larp_dir = state.config.lock().unwrap().larp_dir.clone();
+    tokio::task::spawn_blocking(move || get_controllers_status(&larp_dir))
+        .await
+        .map_err(|e| AppError::Process(e.to_string()))
 }
 
 #[tauri::command]
@@ -1209,9 +1219,130 @@ pub fn open_folder_in_explorer(path: String) -> AppResult<()> {
         .map_err(|e| AppError::Process(e.to_string()))
 }
 
+#[tauri::command]
+pub async fn sync_shader_cache_duality_cmd(
+    state: State<'_, AppState>,
+    extra_source_dir: Option<String>,
+) -> AppResult<ShaderDualitySyncReport> {
+    let cfg = state.config.lock().unwrap().clone();
+    tokio::task::spawn_blocking(move || {
+        let val = validate_larp_dir(
+            &cfg.larp_dir,
+            cfg.persistent_data_dir.as_deref(),
+            cfg.persistent_cache_dir.as_deref(),
+        );
+        let extras: Vec<std::path::PathBuf> = extra_source_dir
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| vec![std::path::PathBuf::from(s)])
+            .unwrap_or_default();
+        let rep = sync_shader_cache_duality(Path::new(&val.effective_cache_dir), &extras)?;
+        append_operation_history(
+            "cache",
+            "Dualidade de Shaders sincronizada",
+            &format!(
+                "{} hardlinks + {} cópias para {} ({} já existentes, {} inválidos/parciais ignorados).",
+                rep.linked_files,
+                rep.copied_files,
+                rep.target_dir,
+                rep.skipped_existing,
+                rep.skipped_invalid
+            ),
+            true,
+        );
+        Ok(rep)
+    })
+    .await
+    .map_err(|e| AppError::Process(e.to_string()))?
+}
+
+pub fn sync_discord_rpc_snapshot(
+    cfg: &LauncherConfig,
+    mgr: &Arc<Mutex<ProcessManager>>,
+    rpc: &Arc<Mutex<DiscordRpcManager>>,
+) -> DiscordRpcStatus {
+    let running = get_running_status(mgr).running;
+    let val = validate_larp_dir(
+        &cfg.larp_dir,
+        cfg.persistent_data_dir.as_deref(),
+        cfg.persistent_cache_dir.as_deref(),
+    );
+    let profiles = load_profiles();
+    let eff = resolve_effective_settings(cfg, &profiles);
+    let larp_ver = val
+        .build_info
+        .as_ref()
+        .map(|b| b.version.as_str())
+        .unwrap_or("—");
+    let console_lbl = if eff.console.value.eq_ignore_ascii_case("series-x") {
+        "Xbox Series X"
+    } else {
+        "Xbox Series S"
+    };
+    let res_lbl = match eff.resolution.value.as_str() {
+        "1280x720" => "720p",
+        "1664x936" => "936p",
+        "1920x1080" => "1080p",
+        "2560x1440" => "1440p",
+        _ => "Padrão",
+    };
+    let fps_lbl = format!("{} FPS", eff.frame_rate.value);
+    let mut rpc_guard = rpc.lock().unwrap();
+    rpc_guard.sync_presence(cfg, running, larp_ver, console_lbl, res_lbl, &fps_lbl)
+}
+
+#[tauri::command]
+pub fn get_discord_rpc_status_cmd(state: State<'_, AppState>) -> DiscordRpcStatus {
+    let cfg = state.config.lock().unwrap().clone();
+    sync_discord_rpc_snapshot(&cfg, &state.process, &state.discord_rpc)
+}
+
+#[tauri::command]
+pub fn set_discord_rpc_enabled_cmd(
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> AppResult<AppSnapshot> {
+    let mut cfg = state.config.lock().unwrap().clone();
+    cfg.discord_rpc_enabled = enabled;
+    save_config(&cfg)?;
+    *state.config.lock().unwrap() = cfg.clone();
+    sync_discord_rpc_snapshot(&cfg, &state.process, &state.discord_rpc);
+    get_app_state(state)
+}
+
+#[tauri::command]
+pub fn save_discord_rpc_config_cmd(
+    state: State<'_, AppState>,
+    enabled: bool,
+    app_id: String,
+) -> AppResult<(AppSnapshot, DiscordRpcStatus)> {
+    let mut cfg = state.config.lock().unwrap().clone();
+    cfg.discord_rpc_enabled = enabled;
+    cfg.discord_app_id = app_id.trim().to_string();
+    save_config(&cfg)?;
+    *state.config.lock().unwrap() = cfg.clone();
+    let rpc_status = sync_discord_rpc_snapshot(&cfg, &state.process, &state.discord_rpc);
+    let snap = get_app_state(state)?;
+    Ok((snap, rpc_status))
+}
+
+#[tauri::command]
+pub async fn check_launcher_update_cmd() -> AppResult<LauncherReleaseCheck> {
+    check_launcher_update(None).await
+}
+
+#[tauri::command]
+pub async fn apply_launcher_update_cmd(
+    app: tauri::AppHandle,
+) -> AppResult<LauncherUpdateApplyResult> {
+    apply_launcher_update_and_restart(&app).await
+}
+
 pub fn init_app_state() -> AppState {
     AppState {
         config: Mutex::new(load_config()),
         process: Arc::new(Mutex::new(ProcessManager::default())),
+        discord_rpc: Arc::new(Mutex::new(DiscordRpcManager::default())),
     }
 }

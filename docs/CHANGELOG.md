@@ -2,6 +2,16 @@
 
 Todas as alterações relevantes deste projeto estão documentadas em ordem cronológica reversa.
 
+## [1.0.1] (Auto-Update, Dualidade de Shaders, Discord RPC, RawInput & Anti-Flicker) - 2026-12-08
+
+### Adicionado / Corrigido
+- **Auto-Atualizador do Launcher (`launcher_updater.rs`)**: consulta `ONeithan/Nexus-LARP-Launcher/releases/latest`, baixa e valida `PE/MZ` + `SHA-256`, substitui `Nexus-LARP-Launcher.exe` via `.new`/`.bak` atômico e reinicia automaticamente (configurável em `auto_update_launcher`).
+- **Dualidade de Shaders (`cache.rs`, `config.rs`, `process.rs`)**: pool compartilhado por padrão (`mod_shader_isolate_cache_by_version = false`) + unificação/semeadura via NTFS hardlink (`sync_shader_cache_duality`, `seed_versioned_cache_from_pool`).
+- **Discord Rich Presence (`discord_rpc.rs`, `HomePage.tsx`, `SettingsPage.tsx`)**: cliente IPC puro em pipes Windows `\\.\pipe\discord-ipc-*` com toggle rápido na Tela Inicial e modal de configuração.
+- **Correção Controle Desconectado (`controller.rs`, `Cargo.toml`)**: enumeração direta Win32 `GetRawInputDeviceList` (`Win32_UI_Input`) + XInput `0..3` + rechecagem antes do lançamento.
+- **Correção Anti-Flicker de Texturas (`mods.rs`) & Flags `v1.2.6-rc.1`**: `safe_stream_budget_for_vram` ajustado para `2560 MB` (`<= 8.5 GB`) e `safe_card_budget_for_vram` para `6144 MB`; adicionados toggles `LARP_TRAINER` e `LARP_HDR`.
+- **Empacotamento `dist's/v1.0.1/`**: `Nexus-LARP-Launcher.exe` (`8.560.128` bytes · SHA-256 `62fe943b1847c5bec4d13d6a579f2536ce524ef4b9149ef35a4f1d9c43d368da`) + `SHA256SUMS.txt`.
+
 ## [1.0.0-r6] (Zero-AppData & Criação Imediata de `Nexus-LARP`) - 2026-12-08
 
 ### Adicionado / Alterado

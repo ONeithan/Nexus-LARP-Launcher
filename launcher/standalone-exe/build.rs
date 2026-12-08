@@ -28,8 +28,8 @@ fn main() {
         r#"1 ICON "{icon}"
 
 1 VERSIONINFO
-FILEVERSION 1,0,0,0
-PRODUCTVERSION 1,0,0,0
+FILEVERSION 1,0,1,0
+PRODUCTVERSION 1,0,1,0
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0x0L
 FILEOS 0x40004L
@@ -41,11 +41,11 @@ BEGIN
     BLOCK "040904B0"
     BEGIN
       VALUE "FileDescription", "Nexus LARP Launcher\0"
-      VALUE "FileVersion", "1.0.0\0"
+      VALUE "FileVersion", "1.0.1\0"
       VALUE "InternalName", "Nexus-LARP-Launcher\0"
       VALUE "OriginalFilename", "Nexus-LARP-Launcher.exe\0"
       VALUE "ProductName", "Nexus LARP Launcher\0"
-      VALUE "ProductVersion", "1.0.0\0"
+      VALUE "ProductVersion", "1.0.1\0"
     END
   END
   BLOCK "VarFileInfo"

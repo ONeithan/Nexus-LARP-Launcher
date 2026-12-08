@@ -54,6 +54,11 @@ export interface LauncherConfig {
   mod_quality_fps_mfg_unlocker: boolean;
   apply_game_taskbar_icon: boolean;
   auto_check_updates: boolean;
+  auto_update_launcher: boolean;
+  discord_rpc_enabled: boolean;
+  discord_app_id: string;
+  larp_trainer_enabled: boolean;
+  larp_hdr_enabled: boolean;
 }
 
 export interface BackgroundJobProgress {
@@ -647,4 +652,52 @@ export interface MigrationResult {
   confirmed_effective_data_dir: string;
   confirmed_effective_cache_dir: string;
   message: string;
+}
+
+export interface ShaderDualitySyncReport {
+  linked_files: number;
+  copied_files: number;
+  skipped_existing: number;
+  skipped_invalid: number;
+  source_dirs_scanned: string[];
+  target_dir: string;
+}
+
+export interface DiscordRpcStatus {
+  enabled: boolean;
+  connected: boolean;
+  discord_running: boolean;
+  has_app_id: boolean;
+  activity_summary: string;
+  last_error: string | null;
+}
+
+export interface LauncherReleaseCheck {
+  current_version: string;
+  latest_version: string;
+  update_available: boolean;
+  release_name: string;
+  release_notes: string;
+  published_at: string;
+  exe_download_url: string | null;
+  exe_name: string | null;
+  exe_size: number;
+  sha256_url: string | null;
+  expected_sha256: string | null;
+  html_url: string;
+}
+
+export interface LauncherUpdateProgress {
+  stage: string;
+  downloaded_bytes: number;
+  total_bytes: number | null;
+  percent: number;
+  message: string;
+}
+
+export interface LauncherUpdateApplyResult {
+  target_exe_path: string;
+  new_version: string;
+  verified_sha256: string;
+  restart_triggered: boolean;
 }

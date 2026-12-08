@@ -4,6 +4,8 @@ import {
   FolderOpen,
   HardDrive,
   History,
+  Layers,
+  RefreshCw,
   ShieldCheck,
   Trash2,
 } from 'lucide-react';
@@ -93,6 +95,35 @@ export function CachePage({
     });
   }
 
+  async function handleDualitySync(pickExtra = false) {
+    let extraDir: string | undefined;
+    if (pickExtra) {
+      const picked = await api.pickDirectory(
+        tr('Selecionar pasta de cache antiga (ex.: Nexus-LARP-Cache)', 'Select older shader cache folder to merge'),
+      );
+      if (!picked) return;
+      extraDir = picked;
+    }
+    try {
+      setBusy(true);
+      const rep = await api.syncShaderCacheDuality(extraDir);
+      await reload();
+      await onRefresh();
+      const added = rep.linked_files + rep.copied_files;
+      onToast(
+        'success',
+        tr(
+          `Dualidade concluída: ${added} shaders/blobs reaproveitados (${rep.linked_files} hardlinks, ${rep.skipped_existing} já existiam).`,
+          `Duality sync complete: ${added} shaders/blobs linked/reused (${rep.skipped_existing} already present).`,
+        ),
+      );
+    } catch (e) {
+      onToast('error', formatError(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const heap = overview?.nv_heap;
   const totalBytes = Math.max(1, overview?.total_size_bytes ?? 0);
   const running = snapshot.running_status.running;
@@ -110,6 +141,22 @@ export function CachePage({
         </div>
 
         <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            disabled={busy || running}
+            onClick={() => handleDualitySync(false)}
+            className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/25 flex items-center gap-1.5 disabled:opacity-40"
+          >
+            <RefreshCw className="w-4 h-4" /> {tr('Unificar Shaders (Dualidade)', 'Unify Shaders (Duality)')}
+          </button>
+          <button
+            type="button"
+            disabled={busy || running}
+            onClick={() => handleDualitySync(true)}
+            className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#191927] border border-white/15 hover:border-[#8B5CF6] text-white flex items-center gap-1.5 disabled:opacity-40"
+          >
+            <Layers className="w-4 h-4 text-[#A78BFA]" /> {tr('Mesclar cache antigo', 'Merge older cache')}
+          </button>
           <button
             type="button"
             onClick={onOpenMigration}

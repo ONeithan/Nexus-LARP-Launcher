@@ -26,7 +26,10 @@ import type {
   BackgroundJobProgress,
   ControllersStatusReport,
   DiagnosticsReport,
+  DiscordRpcStatus,
   GameExitedEvent,
+  LauncherReleaseCheck,
+  LauncherUpdateProgress,
   NavRoute,
   NvidiaShaderHeapStatus,
   SaveScanResult,
@@ -73,6 +76,11 @@ export default function App() {
   const [wizardOpen, setWizardOpen] = useState(false);
   const [wizardDismissed, setWizardDismissed] = useState(false);
   const [bgJob, setBgJob] = useState<BackgroundJobProgress | null>(null);
+  const [discordStatus, setDiscordStatus] = useState<DiscordRpcStatus | null>(null);
+  const [launcherUpdate, setLauncherUpdate] = useState<LauncherReleaseCheck | null>(null);
+  const [launcherUpdateProgress, setLauncherUpdateProgress] = useState<LauncherUpdateProgress | null>(null);
+  const [launcherUpdateApplying, setLauncherUpdateApplying] = useState(false);
+  const autoUpdateTriedRef = useRef<string | null>(null);
 
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [modal, setModal] = useState<ConfirmState>({ open: false, title: '', body: '' });
@@ -97,18 +105,20 @@ export default function App() {
       setSnapshot(snap);
       installedVerRef.current = snap.larp_validation.build_info?.version ?? '';
       langRef.current = snap.config.language;
-      const [iniData, heap, savesData, diagData, ctrlData] = await Promise.all([
+      const [iniData, heap, savesData, diagData, ctrlData, rpcData] = await Promise.all([
         api.readAllIniSettings().catch(() => null),
         api.queryNvHeap().catch(() => null),
         api.scanSaves().catch(() => null),
         api.analyzeLogs().catch(() => null),
         api.getControllersStatus().catch(() => null),
+        api.getDiscordRpcStatus().catch(() => null),
       ]);
       if (iniData) setIni(iniData);
       setNvHeap(heap);
       if (savesData) setSaves(savesData);
       if (diagData) setDiagnostics(diagData);
       if (ctrlData) setControllers(ctrlData);
+      if (rpcData) setDiscordStatus(rpcData);
     } catch (e) {
       pushToast('error', formatError(e));
     }
@@ -183,6 +193,17 @@ export default function App() {
       }
     });
 
+    const unlistenLauncherUp = listen<LauncherUpdateProgress>('launcher-update-progress', (ev) => {
+      setLauncherUpdateProgress(ev.payload);
+    });
+
+    const refreshControllersOnly = () => {
+      api.getControllersStatus().then(setControllers).catch(() => {});
+    };
+    window.addEventListener('gamepadconnected', refreshControllersOnly);
+    window.addEventListener('gamepaddisconnected', refreshControllersOnly);
+    window.addEventListener('focus', refreshControllersOnly);
+
     const timer = setInterval(() => {
       api
         .getRunningStatus()
@@ -190,18 +211,85 @@ export default function App() {
           setSnapshot((prev) => (prev ? { ...prev, running_status: rs } : prev));
         })
         .catch(() => {});
-      api
-        .getControllersStatus()
-        .then(setControllers)
-        .catch(() => {});
+      refreshControllersOnly();
     }, 3500);
 
     return () => {
       unlisten.then((u) => u());
       unlistenBg.then((u) => u());
+      unlistenLauncherUp.then((u) => u());
+      window.removeEventListener('gamepadconnected', refreshControllersOnly);
+      window.removeEventListener('gamepaddisconnected', refreshControllersOnly);
+      window.removeEventListener('focus', refreshControllersOnly);
       clearInterval(timer);
     };
   }, [refreshAll, checkForUpdates, pushToast]);
+
+  const applyLauncherUpdateNow = useCallback(
+    async (silent = false) => {
+      if (launcherUpdateApplying) return;
+      try {
+        setLauncherUpdateApplying(true);
+        pushToast(
+          'info',
+          langRef.current === 'en-US'
+            ? 'Updating Nexus LARP Launcher from GitHub...'
+            : 'Atualizando Nexus LARP Launcher pelo GitHub...',
+        );
+        await api.applyLauncherUpdate();
+      } catch (e) {
+        setLauncherUpdateProgress(null);
+        setLauncherUpdateApplying(false);
+        if (!silent) {
+          pushToast('error', formatError(e));
+        }
+      }
+    },
+    [launcherUpdateApplying, pushToast],
+  );
+
+  const checkLauncherUpdateNow = useCallback(
+    async (silent = true) => {
+      try {
+        const res = await api.checkLauncherUpdate();
+        setLauncherUpdate(res);
+        if (
+          res.update_available &&
+          snapshot?.config.auto_update_launcher &&
+          !snapshot.running_status.running &&
+          autoUpdateTriedRef.current !== res.latest_version
+        ) {
+          autoUpdateTriedRef.current = res.latest_version;
+          applyLauncherUpdateNow(true);
+        } else if (!silent && !res.update_available) {
+          pushToast(
+            'success',
+            langRef.current === 'en-US'
+              ? `Launcher is up to date (v${res.current_version}).`
+              : `Launcher já atualizado (v${res.current_version}).`,
+          );
+        }
+      } catch (e) {
+        if (!silent) {
+          pushToast('error', formatError(e));
+        }
+      }
+    },
+    [snapshot?.config.auto_update_launcher, snapshot?.running_status.running, applyLauncherUpdateNow, pushToast],
+  );
+
+  useEffect(() => {
+    const bootTimer = window.setTimeout(() => {
+      checkLauncherUpdateNow(true);
+    }, 3000);
+    const interval = window.setInterval(() => {
+      checkLauncherUpdateNow(true);
+    }, 1_800_000);
+    return () => {
+      clearTimeout(bootTimer);
+      clearInterval(interval);
+    };
+  }, [checkLauncherUpdateNow]);
 
   // Monitoramento contínuo de atualizações (a cada 5 min e ao focar na janela)
   useEffect(() => {
@@ -321,7 +409,7 @@ export default function App() {
             onGoControls={() => {}}
           />
           <div className="flex-1 flex items-center justify-center text-sm text-[#A1A1AA]">
-            Inicializando Nexus LARP Launcher v1.0.0...
+            Inicializando Nexus LARP Launcher v1.0.1...
           </div>
         </div>
       </I18nProvider>
@@ -384,6 +472,8 @@ export default function App() {
       <TitleBar
         larpVersion={larpVer}
         availableUpdateTag={availableUpdateTag}
+        launcherUpdateVersion={launcherUpdate?.update_available ? launcherUpdate.latest_version : null}
+        onApplyLauncherUpdate={() => applyLauncherUpdateNow(false)}
         onGoUpdates={() => setRoute('updates')}
         running={snapshot.running_status.running}
         controllerConnected={Boolean(controllers?.any_connected)}
@@ -429,8 +519,11 @@ export default function App() {
                 controllers={controllers}
                 saves={saves}
                 diagnostics={diagnostics}
+                discordStatus={discordStatus}
+                launcherUpdate={launcherUpdate}
                 updateState={updateState}
                 onCheckUpdates={() => checkForUpdates(false)}
+                onApplyLauncherUpdate={() => applyLauncherUpdateNow(false)}
                 onRefresh={refreshAll}
                 onNavigate={setRoute}
                 onToast={pushToast}
@@ -500,6 +593,10 @@ export default function App() {
               <UpdatesPage
                 snapshot={snapshot}
                 updateState={updateState}
+                launcherUpdate={launcherUpdate}
+                launcherUpdateApplying={launcherUpdateApplying}
+                onCheckLauncherUpdate={() => checkLauncherUpdateNow(false)}
+                onApplyLauncherUpdate={() => applyLauncherUpdateNow(false)}
                 onCheckUpdates={() => checkForUpdates(false)}
                 onRefresh={refreshAll}
                 onToast={pushToast}
@@ -516,6 +613,10 @@ export default function App() {
             {route === 'settings' && (
               <SettingsPage
                 snapshot={snapshot}
+                discordStatus={discordStatus}
+                launcherUpdate={launcherUpdate}
+                onCheckLauncherUpdate={() => checkLauncherUpdateNow(false)}
+                onApplyLauncherUpdate={() => applyLauncherUpdateNow(false)}
                 onRefresh={refreshAll}
                 onToast={pushToast}
                 onAskModal={askModal}
@@ -556,6 +657,24 @@ export default function App() {
         onMigrated={refreshAll}
         onToast={pushToast}
       />
+
+      {/* Indicador flutuante de auto-atualização do Nexus LARP Launcher */}
+      {launcherUpdateProgress && (
+        <div className="fixed bottom-4 right-4 z-50 w-80 nexus-panel rounded-2xl p-3.5 border border-emerald-400/50 shadow-2xl space-y-1.5">
+          <div className="flex items-center justify-between text-xs font-semibold text-white">
+            <span className="truncate">{launcherUpdateProgress.message}</span>
+            <span className="text-emerald-300 ml-2 shrink-0">
+              {launcherUpdateProgress.percent.toFixed(0)}%
+            </span>
+          </div>
+          <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+            <div
+              className="h-full bg-emerald-400 transition-all duration-150"
+              style={{ width: `${Math.max(4, launcherUpdateProgress.percent)}%` }}
+            />
+          </div>
+        </div>
+      )}
 
       {/* Indicador flutuante de tarefa pesada rodando em segundo plano (Backup / Migração / Shader Pack) */}
       {bgJob && (

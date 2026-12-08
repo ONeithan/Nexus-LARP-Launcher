@@ -68,23 +68,23 @@ const QUALITY_FPS_PICTURE_STATIC_KEYS: &[(&str, &str)] = &[
     ("frame_rate", "60"),
 ];
 
-/// Em GPUs de 8 GB ou menos, reduz `stream_budget` para `1792` (~584 MB abaixo do automático `2376 MB`)
-/// para reservar fôlego de VRAM contra cenas/minigames pesados sem travar em ~2 FPS por eviction do WDDM.
+/// Em GPUs de 8 GB ou menos, reduz `stream_budget` para `2560` (~1.4 GB abaixo de Series S `3977 MB`)
+/// evitando o efeito "pisca-pisca" (texturas carregando e sumindo) e mantendo fôlego contra eviction do WDDM.
 pub fn safe_stream_budget_for_vram(gpu_vram_mb: u64) -> &'static str {
     if gpu_vram_mb >= 10_000 {
         "3072"
     } else if gpu_vram_mb > 0 {
-        "1792"
+        "2560"
     } else {
         "default"
     }
 }
 
-/// Em GPUs <= 8.5 GB, limita o orçamento total da placa para `5632 MB` (`--card-budget 5632`),
-/// fazendo `cardmem.rs` despejar caches e alocadores secundários para a RAM ~900 MB antes do teto do Windows (~6456 MB).
+/// Em GPUs <= 8.5 GB, limita o orçamento total da placa para `6144 MB` (`--card-budget 6144`),
+/// preservando ~1 GB de folga abaixo do teto do Windows (~7128 MB) sem estrangular o streamer de texturas.
 pub fn safe_card_budget_for_vram(gpu_vram_mb: u64) -> Option<&'static str> {
     if gpu_vram_mb > 0 && gpu_vram_mb <= 8_500 {
-        Some("5632")
+        Some("6144")
     } else {
         None
     }
@@ -879,8 +879,8 @@ mod tests {
         assert!(cfg.mod_fps_boost);
         let ms = load_ini(&title_data.join("menu_style.ini"));
         assert_eq!(ms.get("", "console"), Some("series-s"));
-        assert_eq!(ms.get("", "stream_budget"), Some("1792"));
-        assert_eq!(ms.get("", "card_budget"), Some("5632"));
+        assert_eq!(ms.get("", "stream_budget"), Some("2560"));
+        assert_eq!(ms.get("", "card_budget"), Some("6144"));
         let st = load_ini(&title_data.join("settings.ini"));
         assert_eq!(st.get("picture", "resolution"), Some("1280x720"));
         assert_eq!(st.get("picture", "frame_generation"), Some("2x"));
@@ -948,8 +948,8 @@ mod tests {
         assert!(cfg.mod_quality_fps_boost);
         let ms = load_ini(&title_data.join("menu_style.ini"));
         assert_eq!(ms.get("", "console"), Some("series-s"));
-        assert_eq!(ms.get("", "stream_budget"), Some("1792"));
-        assert_eq!(ms.get("", "card_budget"), Some("5632"));
+        assert_eq!(ms.get("", "stream_budget"), Some("2560"));
+        assert_eq!(ms.get("", "card_budget"), Some("6144"));
         assert_eq!(ms.get("", "mfg_unlocker"), Some("1"));
         let st = load_ini(&title_data.join("settings.ini"));
         assert_eq!(st.get("picture", "resolution"), Some("2560x1440"));

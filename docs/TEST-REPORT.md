@@ -1,12 +1,22 @@
 # Relatório de Testes e Validação — Nexus LARP Launcher (`docs/TEST-REPORT.md`)
 
 **Data:** 2026-12-08  
-**Versão testada:** `1.0.0-r6` (Standalone Single-EXE Zero-AppData GitHub Release)  
+**Versão testada:** `1.0.1` (Auto-Update, Shader Duality, Discord RPC, RawInput & Anti-Flicker Release)  
 **Toolchain:** `rustc 1.100.1` (`stable-x86_64-pc-windows-gnu`), `w64devkit GCC`, `Node v24.18.0`, `npm 11.16.0`
 
 ---
 
-## 1. Resumo dos Resultados Executados na v1.0.0-r6
+## 1. Resumo dos Resultados Executados na v1.0.1
+
+| Suíte / Verificação | Comando / Método | Resultado Real Observado |
+|---|---|---|
+| Backend Rust (`cargo test`) | `cargo test` (`launcher/src-tauri`) | **33 passed / 0 failed** (`0.74s`) — inclui `end_to_end_local_http_mock_release_downloads_verifies_and_replaces_exe`, `rejects_sha256_mismatch_and_preserves_original_exe`, `shader_cache_duality_hardlinks_valid_blobs_and_rejects_corrupt`, `encodes_and_decodes_discord_ipc_frames`, `builds_valid_playing_and_idle_activity_payloads`, `classifies_raw_hid_gamepads_by_vid_and_path`, `mods::tests::*` (`2560`/`6144`) |
+| TypeScript + Vite Build | `npx tsc --noEmit` + `npm run build` | **PASSOU** (`exit 0`, `1631` módulos, `3.00s`, zero erros TS) |
+| Build Standalone `v1.0.1` | `npm run tauri build -- --no-bundle` + `cargo build --release` (`launcher/standalone-exe`) | **PASSOU** — gerado único **`Nexus-LARP-Launcher.exe`** (`8.560.128` bytes · `ProductName='Nexus LARP Launcher'`, `ProductVersion='1.0.1'`, `COMPANY_NAME=''`, ícone `32x32` embutido `True`) |
+| Pacote `dist's/v1.0.1/` | Cópia + `SHA256SUMS.txt` | **GERADO** (`Nexus-LARP-Launcher.exe` SHA-256 `62fe943b1847c5bec4d13d6a579f2536ce524ef4b9149ef35a4f1d9c43d368da`) |
+| Smoke Test Isolado Zero-AppData (`v1.0.1`) | Execução de `Nexus-LARP-Launcher.exe --root <tmp>\TestDrive` em pasta vazia | **PASSOU** — criou `Nexus-LARP\{larp, data, cache, backups, launcher, launcher\runtime, launcher\config.json, launcher\WebView2-0c240695}`, **`APPDATA_NEW_WEBVIEW2_COUNT=0`**, **`CFG_ISOLATE=False`**, **`CFG_AUTO_UPDATE_LAUNCHER=True`**, **`CFG_DISCORD_RPC_ENABLED=True`**, **`SMOKE_PID=16524`**, `RESPONDING=True`, **`HWND=7669672`**, **`TITLE='Nexus LARP Launcher'`**, **`CLS_ICON=True`** |
+
+## Histórico Anterior — v1.0.0-r6
 
 | Suíte / Verificação | Comando / Método | Resultado Real Observado |
 |---|---|---|

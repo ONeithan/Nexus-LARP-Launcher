@@ -5,6 +5,8 @@ import { useI18n } from '../i18n';
 interface TitleBarProps {
   larpVersion: string;
   availableUpdateTag?: string | null;
+  launcherUpdateVersion?: string | null;
+  onApplyLauncherUpdate?: () => void;
   onGoUpdates?: () => void;
   running: boolean;
   controllerConnected: boolean;
@@ -17,6 +19,8 @@ interface TitleBarProps {
 export function TitleBar({
   larpVersion,
   availableUpdateTag,
+  launcherUpdateVersion,
+  onApplyLauncherUpdate,
   onGoUpdates,
   running,
   controllerConnected,
@@ -43,8 +47,22 @@ export function TitleBar({
           NEXUS LARP LAUNCHER
         </span>
         <span className="text-xs font-semibold px-2 py-0.5 rounded-md bg-white/5 text-[#A1A1AA] border border-white/10 shrink-0">
-          v1.0.0
+          v1.0.1
         </span>
+        {launcherUpdateVersion && onApplyLauncherUpdate && (
+          <button
+            type="button"
+            onClick={onApplyLauncherUpdate}
+            title={tr(
+              `Nova versão do Nexus LARP Launcher disponível: ${launcherUpdateVersion}. Clique para atualizar agora.`,
+              `New Nexus LARP Launcher release available: ${launcherUpdateVersion}. Click to update now.`,
+            )}
+            className="flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 hover:bg-emerald-500/30 transition-colors shrink-0"
+          >
+            <Download className="w-3 h-3" />
+            <span>Launcher {launcherUpdateVersion}</span>
+          </button>
+        )}
         <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-[#8B5CF6]/15 text-[#A78BFA] border border-[#8B5CF6]/30 shrink-0">
           LARP {larpVersion || '—'}
         </span>

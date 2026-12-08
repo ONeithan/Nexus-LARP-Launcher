@@ -1,26 +1,36 @@
 import { useEffect, useState } from 'react';
 import {
+  Download,
   FolderCog,
   FolderOpen,
   History,
+  Radio,
+  RefreshCw,
   RotateCcw,
   Save,
   Settings,
   Terminal,
 } from 'lucide-react';
 import { SegmentedControl } from '../components/ui/SegmentedControl';
+import { StatusBadge } from '../components/ui/StatusBadge';
 import { ToggleSwitch } from '../components/ui/ToggleSwitch';
 import { useI18n, type AppLang } from '../i18n';
 import { api, formatError } from '../lib/tauri';
 import type {
   AppSnapshot,
+  DiscordRpcStatus,
   LauncherConfig,
+  LauncherReleaseCheck,
   OnLaunchAction,
   OperationHistoryEntry,
 } from '../types/api';
 
 interface SettingsPageProps {
   snapshot: AppSnapshot;
+  discordStatus: DiscordRpcStatus | null;
+  launcherUpdate: LauncherReleaseCheck | null;
+  onCheckLauncherUpdate: () => Promise<void>;
+  onApplyLauncherUpdate: () => Promise<void>;
   onRefresh: () => Promise<void>;
   onToast: (kind: 'success' | 'error' | 'info', text: string) => void;
   onAskModal: (opts: { title: string; body: string; onConfirm?: () => Promise<void> }) => void;
@@ -32,6 +42,10 @@ type SettingsTab = 'geral' | 'instalacoes' | 'armazenamento' | 'backups' | 'avan
 
 export function SettingsPage({
   snapshot,
+  discordStatus,
+  launcherUpdate,
+  onCheckLauncherUpdate,
+  onApplyLauncherUpdate,
   onRefresh,
   onToast,
   onAskModal,
@@ -188,6 +202,120 @@ export function SettingsPage({
               'Warn on launch if no XInput controller is connected',
             )}
           />
+
+          <ToggleSwitch
+            checked={cfg.auto_update_launcher}
+            onChange={(checked) => setCfg({ ...cfg, auto_update_launcher: checked })}
+            label={tr(
+              'Auto-atualizar o Nexus LARP Launcher pelo GitHub (ONeithan/Nexus-LARP-Launcher)',
+              'Auto-update Nexus LARP Launcher from GitHub releases',
+            )}
+            description={tr(
+              'Verifica novas releases do próprio launcher e atualiza automaticamente o Nexus-LARP-Launcher.exe sem precisar baixar manualmente (apenas quando o jogo está fechado).',
+              'Checks GitHub Releases and automatically updates Nexus-LARP-Launcher.exe cleanly when the game is not running.',
+            )}
+          />
+
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#09090F] border border-white/10 p-3.5 text-xs">
+            <div>
+              <div className="font-semibold text-white">
+                {tr('Versão atual do Launcher', 'Current Launcher version')}: v1.0.1
+              </div>
+              <div className="text-[#A1A1AA]">
+                {launcherUpdate?.update_available
+                  ? tr(
+                      `Nova versão encontrada no GitHub: ${launcherUpdate.latest_version}`,
+                      `New release found on GitHub: ${launcherUpdate.latest_version}`,
+                    )
+                  : tr(
+                      'Conectado ao repositório ONeithan/Nexus-LARP-Launcher.',
+                      'Connected to ONeithan/Nexus-LARP-Launcher.',
+                    )}
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onCheckLauncherUpdate}
+                className="px-3 py-1.5 rounded-lg bg-[#191927] border border-white/15 hover:border-[#8B5CF6] text-white flex items-center gap-1.5"
+              >
+                <RefreshCw className="w-3.5 h-3.5" /> {tr('Verificar agora', 'Check now')}
+              </button>
+              {launcherUpdate?.update_available && (
+                <button
+                  type="button"
+                  onClick={onApplyLauncherUpdate}
+                  className="nexus-play-glow px-3.5 py-1.5 rounded-lg font-semibold text-white flex items-center gap-1.5"
+                >
+                  <Download className="w-3.5 h-3.5" /> {tr(`Atualizar p/ ${launcherUpdate.latest_version}`, `Update to ${launcherUpdate.latest_version}`)}
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-[#09090F] border border-white/10 p-4 space-y-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="font-semibold text-white flex items-center gap-2">
+                <Radio className="w-4 h-4 text-[#818CF8]" />
+                Discord Rich Presence (Jogando GTA VI via Nexus LARP Launcher)
+              </div>
+              <StatusBadge tone={discordStatus?.connected ? 'success' : cfg.discord_rpc_enabled ? 'info' : 'neutral'}>
+                {discordStatus?.connected
+                  ? tr('Conectado ao Discord', 'Connected')
+                  : cfg.discord_rpc_enabled
+                  ? discordStatus?.activity_summary ?? tr('Aguardando Discord / App ID', 'Waiting')
+                  : tr('Desativado', 'Disabled')}
+              </StatusBadge>
+            </div>
+            <ToggleSwitch
+              checked={cfg.discord_rpc_enabled}
+              onChange={(checked) => setCfg({ ...cfg, discord_rpc_enabled: checked })}
+              label={tr('Exibir atividade "Jogando Grand Theft Auto VI" no Discord', 'Show Discord Rich Presence activity')}
+              description={tr('Também pode ser ligado/desligado com 1 clique na Tela Inicial.', 'Can also be toggled directly on the Home screen.')}
+            />
+            <div className="flex flex-wrap gap-2 items-end">
+              <label className="flex-1 min-w-[220px] space-y-1">
+                <span className="text-[#A1A1AA]">Discord Application ID (discord.com/developers/applications)</span>
+                <input
+                  value={cfg.discord_app_id}
+                  onChange={(e) => setCfg({ ...cfg, discord_app_id: e.target.value })}
+                  placeholder="Ex.: 1234567890123456789"
+                  className="w-full bg-[#11111B] border border-white/15 rounded-xl px-3 py-2 text-xs text-white font-mono"
+                />
+              </label>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    const [, st] = await api.saveDiscordRpcConfig(cfg.discord_rpc_enabled, cfg.discord_app_id);
+                    await onRefresh();
+                    onToast('success', st.activity_summary);
+                  } catch (e) {
+                    onToast('error', formatError(e));
+                  }
+                }}
+                className="px-4 py-2 rounded-xl font-semibold bg-[#8B5CF6]/25 border border-[#8B5CF6] text-white hover:bg-[#8B5CF6]/40"
+              >
+                {tr('Aplicar / Conectar Discord', 'Apply & Connect Discord')}
+              </button>
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-[#09090F] border border-white/10 p-4 space-y-2 text-xs">
+            <div className="font-semibold text-[#A78BFA]">
+              {tr('Recursos LARP v1.2.6+', 'LARP v1.2.6+ Flags')}
+            </div>
+            <ToggleSwitch
+              checked={cfg.larp_trainer_enabled}
+              onChange={(checked) => setCfg({ ...cfg, larp_trainer_enabled: checked })}
+              label={tr('Ativar Menu Trainer integrado (`LARP_TRAINER=1`)', 'Enable built-in Trainer page (`LARP_TRAINER=1`)')}
+            />
+            <ToggleSwitch
+              checked={cfg.larp_hdr_enabled}
+              onChange={(checked) => setCfg({ ...cfg, larp_hdr_enabled: checked })}
+              label={tr('Ativar saída HDR10 experimental (`LARP_HDR=1`)', 'Enable experimental HDR10 output (`LARP_HDR=1`)')}
+            />
+          </div>
 
           <div className="pt-3 border-t border-white/10 flex items-center justify-between">
             <div className="text-xs text-[#A1A1AA]">

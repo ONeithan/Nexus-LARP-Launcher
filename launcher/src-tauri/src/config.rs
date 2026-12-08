@@ -67,6 +67,20 @@ pub struct LauncherConfig {
     pub mod_quality_fps_mfg_unlocker: bool,
     pub apply_game_taskbar_icon: bool,
     pub auto_check_updates: bool,
+    #[serde(default = "default_true")]
+    pub auto_update_launcher: bool,
+    #[serde(default = "default_true")]
+    pub discord_rpc_enabled: bool,
+    #[serde(default)]
+    pub discord_app_id: String,
+    #[serde(default = "default_true")]
+    pub larp_trainer_enabled: bool,
+    #[serde(default)]
+    pub larp_hdr_enabled: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl Default for LauncherConfig {
@@ -103,7 +117,7 @@ impl Default for LauncherConfig {
             mod_shader_preload_threads: "max".to_string(),
             mod_shader_kept_mips_mb: 4096,
             mod_shader_preload_all_pso: false,
-            mod_shader_isolate_cache_by_version: true,
+            mod_shader_isolate_cache_by_version: false,
             mod_fps_boost: false,
             mod_fps_boost_fg: true,
             mod_fps_boost_lock_30: false,
@@ -113,6 +127,11 @@ impl Default for LauncherConfig {
             mod_quality_fps_mfg_unlocker: false,
             apply_game_taskbar_icon: true,
             auto_check_updates: true,
+            auto_update_launcher: true,
+            discord_rpc_enabled: true,
+            discord_app_id: String::new(),
+            larp_trainer_enabled: true,
+            larp_hdr_enabled: false,
         }
     }
 }

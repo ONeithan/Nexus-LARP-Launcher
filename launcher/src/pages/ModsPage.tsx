@@ -6,6 +6,7 @@ import {
   Download,
   HardDrive,
   Info,
+  RefreshCw,
   Sparkles,
   Upload,
   Zap,
@@ -215,8 +216,8 @@ export function ModsPage({ snapshot, diagnostics, onRefresh, onToast }: ModsPage
             {is8GbOrLessVram && (
               <div className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/35 px-2.5 py-1 text-[11px] font-medium text-emerald-300">
                 {tr(
-                  `Escudo Anti-Queda 2–3 FPS ativo (${(hardware.gpu.vram_mb / 1024).toFixed(1)} GB VRAM): card_budget=5632 MB · stream_budget=1792 MB · texturas 1 level down`,
-                  `Anti 2–3 FPS VRAM Shield Active (${(hardware.gpu.vram_mb / 1024).toFixed(1)} GB VRAM): card_budget=5632 MB · stream_budget=1792 MB · 1 level down textures`,
+                  `Escudo Anti-Queda 2–3 FPS ativo (${(hardware.gpu.vram_mb / 1024).toFixed(1)} GB VRAM): card_budget=6144 MB · stream_budget=2560 MB · texturas 1 level down`,
+                  `Anti 2–3 FPS VRAM Shield Active (${(hardware.gpu.vram_mb / 1024).toFixed(1)} GB VRAM): card_budget=6144 MB · stream_budget=2560 MB · 1 level down textures`,
                 )}
               </div>
             )}
@@ -369,12 +370,12 @@ export function ModsPage({ snapshot, diagnostics, onRefresh, onToast }: ModsPage
                 disabled={busy}
                 onChange={(v) => toggleShaderTurbo(config.mod_shader_turbo_cache, undefined, undefined, undefined, v)}
                 label={tr(
-                  'Isolar cache de shaders por versão do LARP (v1.2.3 vs v1.2.4)',
-                  'Isolate shader cache per LARP version (v1.2.3 vs v1.2.4)',
+                  'Isolar cache por versão (desligado = Dualidade Compartilhada)',
+                  'Isolate cache per version (OFF = Shared Duality Pool)',
                 )}
                 description={tr(
-                  'Guarda cada versão do LARP em seu próprio cofre de cache para nunca invalidar nem recompilar ao atualizar ou voltar versão.',
-                  'Keeps each LARP version in its own cache vault so upgrading or rolling back never invalidates or rebuilds old shaders.',
+                  'Padrão recomendado DESLIGADO (Dualidade): o LARP usa chaves BLAKE3 por tradutor e driver, reaproveitando shaders entre versões sem sobrescrever. Se ligar, cria cofre separado e pré-semeia via hardlink.',
+                  'Recommended OFF (Duality): LARP keys blobs by BLAKE3 per translator & driver so versions reuse compatible shaders without overwriting. Turning ON creates a hardlink-seeded vault.',
                 )}
               />
               <ToggleSwitch
@@ -457,8 +458,11 @@ export function ModsPage({ snapshot, diagnostics, onRefresh, onToast }: ModsPage
                 <div>• LARP_PIPELINE_HOLD_PRIORITY=normal · LARP_PIPELINE_BLOBS=1</div>
                 <div>
                   • LARP_PRELOAD_THREADS={config.mod_shader_preload_threads || 'max'} · LARP_KEPT_MIPS_MB=
-                  {is8GbOrLessVram ? '0 (escudo 8 GB VRAM)' : config.mod_shader_kept_mips_mb} · Cache por versão:{' '}
-                  {config.mod_shader_isolate_cache_by_version ? 'ON' : 'OFF'}
+                  {is8GbOrLessVram ? '0 (escudo 8 GB VRAM)' : config.mod_shader_kept_mips_mb} · Dualidade:{' '}
+                  {config.mod_shader_isolate_cache_by_version ? 'Isolado (c/ pré-seed)' : 'Pool Compartilhado (ON)'}
+                </div>
+                <div>
+                  • LARP_TRAINER={config.larp_trainer_enabled ? '1' : '0'} · LARP_HDR={config.larp_hdr_enabled ? '1' : '0'}
                 </div>
               </div>
               <p className="text-[11px] text-[#A1A1AA] pt-1 border-t border-white/5">
@@ -478,6 +482,32 @@ export function ModsPage({ snapshot, diagnostics, onRefresh, onToast }: ModsPage
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
+                disabled={busy || running_status.running}
+                onClick={async () => {
+                  try {
+                    setBusy(true);
+                    const rep = await api.syncShaderCacheDuality();
+                    await onRefresh();
+                    const total = rep.linked_files + rep.copied_files;
+                    onToast(
+                      'success',
+                      tr(
+                        `Dualidade sincronizada: ${total} shaders/blobs reaproveitados (${rep.skipped_existing} já existiam).`,
+                        `Duality synced: ${total} shaders/blobs reused (${rep.skipped_existing} already present).`,
+                      ),
+                    );
+                  } catch (e) {
+                    onToast('error', formatError(e));
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/25 flex items-center gap-1.5 disabled:opacity-40"
+              >
+                <RefreshCw className="w-3.5 h-3.5" /> {tr('Unificar Shaders (Dualidade)', 'Unify Shaders (Duality)')}
+              </button>
+              <button
+                type="button"
                 disabled={busy}
                 onClick={handleExportShaderPack}
                 className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#191927] border border-white/15 hover:border-[#8B5CF6] text-white flex items-center gap-1.5"
@@ -492,6 +522,40 @@ export function ModsPage({ snapshot, diagnostics, onRefresh, onToast }: ModsPage
               >
                 <Upload className="w-3.5 h-3.5" /> {tr('Importar Pacote Local (.zip)', 'Import Local Pack (.zip)')}
               </button>
+            </div>
+            <div className="pt-2 border-t border-white/10 space-y-1.5">
+              <ToggleSwitch
+                checked={config.larp_trainer_enabled}
+                disabled={busy}
+                onChange={async (v) => {
+                  try {
+                    setBusy(true);
+                    await api.saveLauncherConfig({ ...config, larp_trainer_enabled: v });
+                    await onRefresh();
+                  } catch (e) {
+                    onToast('error', formatError(e));
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                label={tr('Menu Trainer Integrado do LARP (`LARP_TRAINER=1`)', 'Built-in LARP Trainer Menu (`LARP_TRAINER=1`)')}
+              />
+              <ToggleSwitch
+                checked={config.larp_hdr_enabled}
+                disabled={busy}
+                onChange={async (v) => {
+                  try {
+                    setBusy(true);
+                    await api.saveLauncherConfig({ ...config, larp_hdr_enabled: v });
+                    await onRefresh();
+                  } catch (e) {
+                    onToast('error', formatError(e));
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                label={tr('Saída HDR10 Experimental (`LARP_HDR=1`)', 'Experimental HDR10 Output (`LARP_HDR=1`)')}
+              />
             </div>
           </div>
         </div>

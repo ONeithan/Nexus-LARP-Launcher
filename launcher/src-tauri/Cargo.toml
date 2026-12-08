@@ -1,6 +1,6 @@
 [package]
 name = "nexus-larp-launcher"
-version = "1.0.0"
+version = "1.0.1"
 description = "Launcher moderno e gerenciador integrado para o LARP"
 authors = ["Nexus LARP Launcher Contributors"]
 edition = "2021"
@@ -49,5 +49,6 @@ windows = { version = "0.58", features = [
     "Win32_System_Variant",
     "Win32_System_Registry",
     "Win32_System_Threading",
+    "Win32_UI_Input",
     "Win32_UI_Input_XboxController",
 ] }
