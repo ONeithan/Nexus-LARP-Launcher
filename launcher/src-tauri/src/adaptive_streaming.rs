@@ -9,11 +9,14 @@ pub struct AdaptiveStreamingInput {
     pub background_vram_mb: Option<u64>,
     pub monitor_width: i32,
     pub monitor_height: i32,
+    pub target_monitor_name: Option<String>,
     pub configured_resolution: String,
     pub nvme_free_gb: f64,
     pub nvme_cache_limit_gb: u32,
     pub memory_profile: String,
     pub pager_refusals_last_run: u64,
+    pub last_stream_budget_mb: Option<u64>,
+    pub experimental_wait_spin_us: u32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -31,6 +34,12 @@ pub struct AdaptiveStreamingPlan {
     pub monitor_resolution: String,
     pub configured_resolution: String,
     pub suggested_clamp_resolution: Option<String>,
+    #[serde(default)]
+    pub pixel_overshoot_pct: Option<f64>,
+    #[serde(default)]
+    pub pixel_reduction_pct: Option<f64>,
+    #[serde(default)]
+    pub target_monitor_label: Option<String>,
     pub pager_saturated_last_run: bool,
     pub reasons: Vec<String>,
     pub warnings: Vec<String>,
@@ -81,19 +90,23 @@ pub fn compute_adaptive_streaming_plan(input: &AdaptiveStreamingInput) -> Adapti
         "desconhecida".to_string()
     };
 
-    let (resolution_exceeds_monitor, suggested_clamp_resolution) =
+    let (resolution_exceeds_monitor, suggested_clamp_resolution, pixel_overshoot_pct, pixel_reduction_pct) =
         if let Some((cfg_w, cfg_h)) = parse_resolution_pair(&input.configured_resolution) {
             if monitor_w >= 1280 && monitor_h >= 720 && (cfg_w > monitor_w || cfg_h > monitor_h) {
                 let clamped = pick_best_resolution_within(monitor_w, monitor_h);
+                let cfg_px = (cfg_w as f64) * (cfg_h as f64);
+                let mon_px = (monitor_w as f64) * (monitor_h as f64);
+                let overshoot = (((cfg_px - mon_px) / mon_px) * 10000.0).round() / 100.0;
+                let reduction = (((cfg_px - mon_px) / cfg_px) * 10000.0).round() / 100.0;
                 reasons.push(format!(
-                    "Resolução configurada ({cfg_w}x{cfg_h}) supera o monitor ({monitor_w}x{monitor_h}): gerar pixels além da tela desperdiça GPU e VRAM."
+                    "Swap chain configurada ({cfg_w}x{cfg_h}) possui +{overshoot:.2}% mais pixels que o monitor-alvo ({monitor_w}x{monitor_h}). Reduzir para {clamped} economiza {reduction:.2}% dos pixels — mantenha apenas se usar espelhamento, display secundário maior ou supersampling/DSR intencional."
                 ));
-                (true, Some(clamped))
+                (true, Some(clamped), Some(overshoot), Some(reduction))
             } else {
-                (false, None)
+                (false, None, None, None)
             }
         } else {
-            (false, None)
+            (false, None, None, None)
         };
 
     let effective_wddm = if input.wddm_budget_mb > 0 {
@@ -105,7 +118,9 @@ pub fn compute_adaptive_streaming_plan(input: &AdaptiveStreamingInput) -> Adapti
     };
 
     let is_8gb_or_less = input.gpu_vram_mb > 0 && input.gpu_vram_mb <= 8_500;
-    let pager_saturated_last_run = input.pager_refusals_last_run >= 1000;
+    let last_budget = input.last_stream_budget_mb.unwrap_or(0);
+    let pager_saturated_last_run = input.pager_refusals_last_run >= 50_000
+        || (input.pager_refusals_last_run >= 5_000 && last_budget < 2800);
 
     let (recommended_stream_budget_mb, recommended_kept_mips_mb) = if !is_8gb_or_less
         || profile == "original"
@@ -174,11 +189,12 @@ pub fn compute_adaptive_streaming_plan(input: &AdaptiveStreamingInput) -> Adapti
         4
     };
 
-    let recommended_wait_spin_us = if matches!(profile.as_str(), "max_native_perf" | "adaptive_x3d") {
-        reasons.push(
-            "Perfil X3D / Max Native Perf: LARP_WAIT_SPIN_US=50 (PR #1629) reduz esperas de thread e picos >50 ms mantendo baixa sobrecarga.".to_string(),
-        );
-        Some(50)
+    let recommended_wait_spin_us = if input.experimental_wait_spin_us > 0 && profile != "original" {
+        let clamped_spin = input.experimental_wait_spin_us.min(200);
+        reasons.push(format!(
+            "LARP_WAIT_SPIN_US={clamped_spin} ativado manualmente (opt-in experimental; requer benchmark A/B controlado no host antes de considerar validado)."
+        ));
+        Some(clamped_spin)
     } else {
         None
     };
@@ -201,6 +217,9 @@ pub fn compute_adaptive_streaming_plan(input: &AdaptiveStreamingInput) -> Adapti
             input.configured_resolution.clone()
         },
         suggested_clamp_resolution,
+        pixel_overshoot_pct,
+        pixel_reduction_pct,
+        target_monitor_label: input.target_monitor_name.clone(),
         pager_saturated_last_run,
         reasons,
         warnings,
@@ -220,11 +239,14 @@ mod tests {
             background_vram_mb: Some(900),
             monitor_width: 1920,
             monitor_height: 1080,
+            target_monitor_name: Some("Primary (1920x1080)".to_string()),
             configured_resolution: "1920x1080".to_string(),
             nvme_free_gb: 187.0,
             nvme_cache_limit_gb: 25,
             memory_profile: "balanced".to_string(),
             pager_refusals_last_run: 21_871_167,
+            last_stream_budget_mb: Some(2376),
+            experimental_wait_spin_us: 0,
         }
     }
 
@@ -236,6 +258,13 @@ mod tests {
         assert!(plan.pager_saturated_last_run);
         assert!(!plan.resolution_exceeds_monitor);
         assert_eq!(plan.recommended_wait_spin_us, None);
+
+        // Residual minor refusals at 3200 MB must NOT trigger permanent red saturation
+        let mut mild = base_8gb_input();
+        mild.pager_refusals_last_run = 2_200;
+        mild.last_stream_budget_mb = Some(3200);
+        let mild_plan = compute_adaptive_streaming_plan(&mild);
+        assert!(!mild_plan.pager_saturated_last_run);
     }
 
     #[test]
@@ -245,6 +274,8 @@ mod tests {
         let plan = compute_adaptive_streaming_plan(&inp);
         assert!(plan.resolution_exceeds_monitor);
         assert_eq!(plan.suggested_clamp_resolution.as_deref(), Some("1920x1080"));
+        assert_eq!(plan.pixel_overshoot_pct, Some(77.78));
+        assert_eq!(plan.pixel_reduction_pct, Some(43.75));
     }
 
     #[test]
@@ -275,8 +306,12 @@ mod tests {
 
         inp.memory_profile = "adaptive_x3d".to_string();
         let x3d = compute_adaptive_streaming_plan(&inp);
-        assert_eq!(x3d.recommended_wait_spin_us, Some(50));
+        assert_eq!(x3d.recommended_wait_spin_us, None);
         assert_eq!(x3d.recommended_dstorage_cache_gb, 16);
+
+        inp.experimental_wait_spin_us = 50;
+        let x3d_optin = compute_adaptive_streaming_plan(&inp);
+        assert_eq!(x3d_optin.recommended_wait_spin_us, Some(50));
     }
 
     #[test]

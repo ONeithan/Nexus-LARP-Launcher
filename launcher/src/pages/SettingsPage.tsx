@@ -4,6 +4,7 @@ import {
   FolderCog,
   FolderOpen,
   History,
+  Monitor,
   Radio,
   RefreshCw,
   RotateCcw,
@@ -22,6 +23,7 @@ import type {
   DiscordRpcStatus,
   LauncherConfig,
   LauncherReleaseCheck,
+  MonitorDisplayInfo,
   OnLaunchAction,
   OperationHistoryEntry,
 } from '../types/api';
@@ -60,6 +62,11 @@ export function SettingsPage({
   const [cfg, setCfg] = useState<LauncherConfig>(snapshot.config);
   const [logs, setLogs] = useState<string[]>([]);
   const [ops, setOps] = useState<OperationHistoryEntry[]>([]);
+  const [monitors, setMonitors] = useState<MonitorDisplayInfo[]>(snapshot.hardware.monitors ?? []);
+
+  useEffect(() => {
+    setMonitors(snapshot.hardware.monitors ?? []);
+  }, [snapshot.hardware.monitors]);
 
   useEffect(() => {
     setCfg(snapshot.config);
@@ -206,6 +213,134 @@ export function SettingsPage({
             )}
           />
 
+          {/* Seleção de Monitores & Game Picture / Tela Cheia */}
+          <div className="rounded-xl bg-[#09090F] border border-[#8B5CF6]/30 p-4 space-y-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="font-semibold text-white flex items-center gap-2">
+                <Monitor className="w-4 h-4 text-[#A78BFA]" />
+                {tr('Monitores, Tela Cheia e Modo Game Picture', 'Displays, Fullscreen & Game Picture Mode')}
+              </div>
+              <button
+                type="button"
+                onClick={() => api.listMonitors().then(setMonitors).catch(() => {})}
+                className="px-2.5 py-1 rounded-lg bg-[#191927] border border-white/15 hover:border-[#8B5CF6] text-white flex items-center gap-1"
+              >
+                <RefreshCw className="w-3 h-3" /> {tr('Detectar telas', 'Detect displays')}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {(
+                [
+                  {
+                    field: 'game_monitor_id' as const,
+                    label: tr('Monitor do Jogo (larp.exe)', 'Game Display (larp.exe)'),
+                  },
+                  {
+                    field: 'launcher_monitor_id' as const,
+                    label: tr('Monitor do Launcher', 'Launcher Display'),
+                  },
+                  {
+                    field: 'game_picture_monitor_id' as const,
+                    label: tr('Monitor do Game Picture', 'Game Picture Display'),
+                  },
+                ]
+              ).map(({ field, label }) => {
+                const cur = cfg[field] || 'primary';
+                const missing =
+                  cur !== 'primary' &&
+                  monitors.length > 0 &&
+                  !monitors.some((m) => m.id.toLowerCase() === cur.toLowerCase());
+                return (
+                  <label key={field} className="block space-y-1">
+                    <span className="font-semibold text-[#A1A1AA]">{label}</span>
+                    <select
+                      value={cur}
+                      onChange={(e) => setCfg({ ...cfg, [field]: e.target.value })}
+                      className="w-full bg-[#11111B] border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+                    >
+                      <option value="primary">
+                        {tr('Monitor padrão (primário do Windows)', 'Windows Default (Primary Display)')}
+                      </option>
+                      {monitors.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.friendly_name}
+                          {m.is_primary ? tr(' [Padrão]', ' [Primary]') : ''}
+                        </option>
+                      ))}
+                      {missing && (
+                        <option value={cur}>
+                          {cur} ({tr('Desconectado — fallback p/ padrão', 'Disconnected — fallback to primary')})
+                        </option>
+                      )}
+                    </select>
+                  </label>
+                );
+              })}
+            </div>
+
+            <div className="text-[11px] text-[#A1A1AA]">
+              {tr(
+                'Regra de segurança multi-tela: se um monitor/saída configurada estiver desconectada ao abrir o Launcher, Game Picture ou Jogo, a janela abre automaticamente no monitor padrão do Windows.',
+                'Multi-display safety rule: if any saved display/output is disconnected at launch, the Launcher, Game Picture, and Game automatically fall back to the Windows primary display.',
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pt-1">
+              <ToggleSwitch
+                checked={cfg.always_start_maximized}
+                onChange={(checked) => setCfg({ ...cfg, always_start_maximized: checked })}
+                label={tr('Abrir sempre maximizado / tela cheia', 'Always open maximized / fullscreen')}
+                description={tr(
+                  'Aplica na abertura normal e ao reiniciar após auto-atualizações.',
+                  'Applies on normal startup and right after launcher self-updates.',
+                )}
+              />
+              <ToggleSwitch
+                checked={cfg.start_in_game_picture}
+                onChange={(checked) => setCfg({ ...cfg, start_in_game_picture: checked })}
+                label={tr('Iniciar direto no Modo Game Picture (Controle)', 'Start directly in Game Picture Mode')}
+                description={tr(
+                  'Abre em tela cheia navegável 100% pelo controle no monitor do Game Picture.',
+                  'Opens directly in full-screen controller UI on the Game Picture display.',
+                )}
+              />
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await save(cfg);
+                    const res = await api.applyWindowMonitor(
+                      cfg.launcher_monitor_id || 'primary',
+                      false,
+                      cfg.always_start_maximized,
+                    );
+                    onToast(
+                      res.fell_back_to_primary ? 'info' : 'success',
+                      res.fell_back_to_primary
+                        ? tr(
+                            `Monitor salvo indisponível; janela movida para o padrão: ${res.target_monitor_label}.`,
+                            `Saved monitor unavailable; moved window to primary: ${res.target_monitor_label}.`,
+                          )
+                        : tr(
+                            `Launcher posicionado em: ${res.target_monitor_label}.`,
+                            `Launcher moved to: ${res.target_monitor_label}.`,
+                          ),
+                    );
+                  } catch (e) {
+                    onToast('error', formatError(e));
+                  }
+                }}
+                className="px-3 py-1.5 rounded-lg bg-[#8B5CF6]/20 border border-[#8B5CF6]/45 text-white hover:bg-[#8B5CF6]/35"
+              >
+                {tr('Salvar e aplicar monitor do Launcher agora', 'Save & move Launcher to selected monitor now')}
+              </button>
+            </div>
+          </div>
+
           <ToggleSwitch
             checked={cfg.auto_update_launcher}
             onChange={(checked) => setCfg({ ...cfg, auto_update_launcher: checked })}
@@ -331,24 +466,30 @@ export function SettingsPage({
 
           <div className="pt-3 border-t border-white/10 flex items-center justify-between">
             <div className="text-xs text-[#A1A1AA]">
-              Restaurar preferências visuais do Nexus (não altera saves, caches nem arquivos do LARP).
+              {tr(
+                'Restaurar preferências visuais do Nexus (não altera saves, caches nem arquivos do LARP).',
+                'Restore Nexus visual preferences (does not alter saves, caches, or LARP files).',
+              )}
             </div>
             <button
               type="button"
               onClick={() =>
                 onAskModal({
-                  title: 'Restaurar preferências visuais do launcher?',
-                  body: 'Redefine apenas preferências visuais (sidebar, animações, perfil visual de controle). Nenhum save, cache ou INI do LARP será modificado.',
+                  title: tr('Restaurar preferências visuais do launcher?', 'Restore launcher visual preferences?'),
+                  body: tr(
+                    'Redefine apenas preferências visuais (sidebar, animações, perfil visual de controle). Nenhum save, cache ou INI do LARP será modificado.',
+                    'Resets only visual preferences (sidebar, animations, controller theme). No save, cache, or LARP INI file will be changed.',
+                  ),
                   onConfirm: async () => {
                     await api.resetLauncherUiPreferences();
                     await onRefresh();
-                    onToast('info', 'Preferências visuais restauradas.');
+                    onToast('info', tr('Preferências visuais restauradas.', 'Visual preferences restored.'));
                   },
                 })
               }
               className="px-3.5 py-2 rounded-xl text-xs font-medium bg-[#191927] border border-white/15 hover:border-[#8B5CF6] text-white flex items-center gap-1.5"
             >
-              <RotateCcw className="w-3.5 h-3.5" /> Restaurar preferências visuais
+              <RotateCcw className="w-3.5 h-3.5" /> {tr('Restaurar preferências visuais', 'Restore visual preferences')}
             </button>
           </div>
         </div>
@@ -379,7 +520,7 @@ export function SettingsPage({
 
           <div>
             <label className="block font-semibold text-[#A1A1AA] mb-1.5">
-              Pasta da instalação ativa do LARP (`bin\larp.exe`)
+              {tr('Pasta da instalação ativa do LARP (`bin\\larp.exe`)', 'Active LARP installation folder (`bin\\larp.exe`)')}
             </label>
             <div className="flex gap-2">
               <input
@@ -390,19 +531,19 @@ export function SettingsPage({
               <button
                 type="button"
                 onClick={async () => {
-                  const p = await api.pickDirectory('Selecionar pasta do LARP');
+                  const p = await api.pickDirectory(tr('Selecionar pasta do LARP', 'Select LARP folder'));
                   if (p) setCfg({ ...cfg, larp_dir: p });
                 }}
                 className="px-3.5 py-2 rounded-xl bg-[#191927] border border-white/15 hover:border-white/30 text-white flex items-center gap-1.5"
               >
-                <FolderOpen className="w-4 h-4" /> Escolher
+                <FolderOpen className="w-4 h-4" /> {tr('Escolher', 'Browse')}
               </button>
             </div>
           </div>
 
           <div>
             <label className="block font-semibold text-[#A1A1AA] mb-1.5">
-              Pasta dos arquivos do jogo (`game_scarlett_master.exe`)
+              {tr('Pasta dos arquivos do jogo (`game_scarlett_master.exe`)', 'Game files folder (`game_scarlett_master.exe`)')}
             </label>
             <div className="flex gap-2">
               <input
@@ -413,12 +554,12 @@ export function SettingsPage({
               <button
                 type="button"
                 onClick={async () => {
-                  const p = await api.pickDirectory('Selecionar pasta do jogo');
+                  const p = await api.pickDirectory(tr('Selecionar pasta do jogo', 'Select game folder'));
                   if (p) setCfg({ ...cfg, game_dir: p });
                 }}
                 className="px-3.5 py-2 rounded-xl bg-[#191927] border border-white/15 hover:border-white/30 text-white flex items-center gap-1.5"
               >
-                <FolderOpen className="w-4 h-4" /> Escolher
+                <FolderOpen className="w-4 h-4" /> {tr('Escolher', 'Browse')}
               </button>
             </div>
           </div>
@@ -429,48 +570,51 @@ export function SettingsPage({
         <div className="nexus-panel rounded-2xl p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl bg-[#8B5CF6]/10 border border-[#8B5CF6]/35 p-4">
             <div className="text-sm text-[#D4D4D8]">
-              Use o <strong>Assistente de Migração Guiado</strong> para mover saves, caches e backups com backup prévio automático, verificação SHA-256 e confirmação real via <code>larp.exe config</code>.
+              {tr(
+                'Use o Assistente de Migração Guiado para mover saves, caches e backups com backup prévio automático e verificação SHA-256.',
+                'Use the Guided Migration Wizard to move saves, shader caches, and backups with automatic pre-backup and SHA-256 verification.',
+              )}
             </div>
             <button
               type="button"
               onClick={onOpenMigration}
               className="nexus-play-glow px-4 py-2 rounded-xl text-xs font-semibold text-white flex items-center gap-1.5 shrink-0"
             >
-              <FolderCog className="w-4 h-4" /> Abrir Assistente de Migração
+              <FolderCog className="w-4 h-4" /> {tr('Abrir Assistente de Migração', 'Open Migration Wizard')}
             </button>
           </div>
 
           <div className="space-y-3 text-xs">
             <label className="block space-y-1">
-              <span className="text-[#A1A1AA]">Diretório persistente de dados (`LARP_DATA_DIR`)</span>
+              <span className="text-[#A1A1AA]">{tr('Diretório persistente de dados (`LARP_DATA_DIR`)', 'Persistent data directory (`LARP_DATA_DIR`)')}</span>
               <input
                 value={cfg.persistent_data_dir ?? ''}
                 onChange={(e) =>
                   setCfg({ ...cfg, persistent_data_dir: e.target.value.trim() || null })
                 }
-                placeholder={`Padrão (${snapshot.larp_validation.effective_data_dir})`}
+                placeholder={`${tr('Padrão', 'Default')} (${snapshot.larp_validation.effective_data_dir})`}
                 className="w-full bg-[#09090F] border border-white/15 rounded-xl px-3 py-2.5 text-sm text-white font-mono"
               />
             </label>
             <label className="block space-y-1">
-              <span className="text-[#A1A1AA]">Diretório persistente de cache (`LARP_CACHE_DIR`)</span>
+              <span className="text-[#A1A1AA]">{tr('Diretório persistente de cache (`LARP_CACHE_DIR`)', 'Persistent cache directory (`LARP_CACHE_DIR`)')}</span>
               <input
                 value={cfg.persistent_cache_dir ?? ''}
                 onChange={(e) =>
                   setCfg({ ...cfg, persistent_cache_dir: e.target.value.trim() || null })
                 }
-                placeholder={`Padrão (${snapshot.larp_validation.effective_cache_dir})`}
+                placeholder={`${tr('Padrão', 'Default')} (${snapshot.larp_validation.effective_cache_dir})`}
                 className="w-full bg-[#09090F] border border-white/15 rounded-xl px-3 py-2.5 text-sm text-white font-mono"
               />
             </label>
             <label className="block space-y-1">
-              <span className="text-[#A1A1AA]">Pasta dedicada para backups versionados</span>
+              <span className="text-[#A1A1AA]">{tr('Pasta dedicada para backups versionados', 'Dedicated folder for versioned backups')}</span>
               <input
                 value={cfg.backups_dir ?? ''}
                 onChange={(e) =>
                   setCfg({ ...cfg, backups_dir: e.target.value.trim() || null })
                 }
-                placeholder="Ex.: C:\Nexus-LARP-Backups"
+                placeholder={tr('Ex.: E:\\Nexus-LARP\\backups', 'e.g. E:\\Nexus-LARP\\backups')}
                 className="w-full bg-[#09090F] border border-white/15 rounded-xl px-3 py-2.5 text-sm text-white font-mono"
               />
             </label>
@@ -483,26 +627,26 @@ export function SettingsPage({
           <ToggleSwitch
             checked={cfg.auto_backup_on_launch}
             onChange={(v) => setCfg({ ...cfg, auto_backup_on_launch: v })}
-            label="Criar backup completo antes de iniciar o jogo"
+            label={tr('Criar backup completo antes de iniciar o jogo', 'Create full backup before launching game')}
           />
           <ToggleSwitch
             checked={cfg.backup_after_exit}
             onChange={(v) => setCfg({ ...cfg, backup_after_exit: v })}
-            label="Criar backup completo após o término da sessão"
+            label={tr('Criar backup completo após o término da sessão', 'Create full backup after game session exits')}
           />
           <ToggleSwitch
             checked={cfg.backup_before_update}
             onChange={(v) => setCfg({ ...cfg, backup_before_update: v })}
-            label="Criar backup completo antes de aplicar atualização do LARP"
+            label={tr('Criar backup completo antes de aplicar atualização do LARP', 'Create full backup before applying LARP update')}
           />
           <ToggleSwitch
             checked={cfg.backup_on_change}
             onChange={(v) => setCfg({ ...cfg, backup_on_change: v })}
-            label="Monitorar alterações de saves em segundo plano"
+            label={tr('Monitorar alterações de saves em segundo plano', 'Monitor save file changes in the background')}
           />
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 text-xs">
             <label className="space-y-1">
-              <span className="text-[#A1A1AA]">Intervalo de verificação (segundos)</span>
+              <span className="text-[#A1A1AA]">{tr('Intervalo de verificação (segundos)', 'Check interval (seconds)')}</span>
               <input
                 type="number"
                 min={15}
@@ -515,7 +659,7 @@ export function SettingsPage({
               />
             </label>
             <label className="space-y-1">
-              <span className="text-[#A1A1AA]">Limite de retenção de backups gerenciados</span>
+              <span className="text-[#A1A1AA]">{tr('Limite de retenção de backups gerenciados', 'Managed backup retention limit')}</span>
               <input
                 type="number"
                 min={3}
@@ -536,28 +680,28 @@ export function SettingsPage({
           <div className="nexus-surface rounded-2xl p-5 space-y-3">
             <div className="text-sm font-bold text-white flex items-center gap-2">
               <Terminal className="w-4 h-4 text-[#A78BFA]" />
-              Log do Nexus Launcher (`launcher.log`)
+              {tr('Log do Nexus Launcher (`launcher.log`)', 'Nexus Launcher Log (`launcher.log`)')}
             </div>
             <pre className="bg-[#09090F] border border-white/10 rounded-xl p-3 font-mono text-[11px] text-[#D4D4D8] max-h-72 overflow-y-auto whitespace-pre-wrap">
-              {logs.length ? logs.join('\n') : '(sem registros ainda)'}
+              {logs.length ? logs.join('\n') : tr('(sem registros ainda)', '(no entries yet)')}
             </pre>
           </div>
 
           <div className="nexus-surface rounded-2xl p-5 space-y-3">
             <div className="text-sm font-bold text-white flex items-center gap-2">
               <History className="w-4 h-4 text-[#A78BFA]" />
-              Histórico de Operações ({ops.length})
+              {tr('Histórico de Operações', 'Operation History')} ({ops.length})
             </div>
             <div className="space-y-2 max-h-72 overflow-y-auto pr-1 text-xs">
               {ops.length === 0 ? (
-                <div className="text-[#A1A1AA]">Nenhuma operação registrada ainda.</div>
+                <div className="text-[#A1A1AA]">{tr('Nenhuma operação registrada ainda.', 'No operations recorded yet.')}</div>
               ) : (
                 ops.map((o) => (
                   <div key={o.id} className="bg-[#09090F] border border-white/10 rounded-xl p-2.5">
                     <div className="font-semibold text-white">{o.title}</div>
                     <div className="text-[#A1A1AA]">{o.details}</div>
                     <div className="text-[11px] text-[#71717A] mt-0.5">
-                      {new Date(o.timestamp).toLocaleString('pt-BR')}
+                      {new Date(o.timestamp).toLocaleString()}
                     </div>
                   </div>
                 ))

@@ -1,12 +1,28 @@
 # Relatório de Testes e Validação — Nexus LARP Launcher (`docs/TEST-REPORT.md`)
 
 **Data:** 2026-12-09  
-**Versão testada:** `1.0.10` (`Nexus Adaptive Streaming`, `Hardware Intelligence DXGI/SMBIOS/PCIe`, `Failure Forensics + LARP_CARD_TIMES=1`, `Nexus Project Manager & Universal Adapter`)  
-**Toolchain:** `rustc 1.100.1` (`stable-x86_64-pc-windows-gnu`), `w64devkit GCC`, `Node v24.18.0`, `npm 11.16.0`
+**Versão testada:** `1.0.11` (Canal Experimental `v1.3.0-exp.1` PR `#2811`, Auditoria `v1.0.10`, Modo Game Picture, Multi-Monitor, Foco/Cursor & 100% `en-US`)  
+**Toolchain Launcher:** `rustc 1.100.1` (`stable-x86_64-pc-windows-gnu`), `w64devkit GCC`, `Node`, `npm`  
+**Toolchain Motor Isolada (`toolchain/`):** `stable-x86_64-pc-windows-msvc 1.100.1`, `DXC v1.10.2611`, `LLVM 23.1.7`, `xwin 0.10.0` (Windows SDK `10.0.26100` + MSVC CRT), `PresentMon 2.6.1 x64`
 
 ---
 
-## 1. Resumo dos Resultados Executados na v1.0.10
+## 1. Resumo dos Resultados Executados na v1.0.11
+
+| Camada | Comando Executado | Resultado Real | Detalhes |
+| --- | --- | --- | --- |
+| **Motor Experimental (`v1.3.0-exp.1`)** | `cargo +stable-x86_64-pc-windows-msvc test` + `build --release -p larp` | **Testes upstream aprovados + Binário compilado** | `larp-shader user_zero_is_for_nvidia_graphics_stages_only` (`1 passed`), `larp-gpu legacy_windows_blobs_are_ignored_and_incomplete_identity_reuses_only_memory` (passed). Gerado `engines\nexus-larp-exp\v1.3.0-exp.1\bin\larp.exe` (`18.168.320` bytes · `SHA-256: ac72f575f54c5b3b79d3414ad0eb2c0b3a06a3c5d14ab933ebed22b29d1186bb`) + `155` arquivos `shader-replace` (`larp.exe --version` -> `larp 0.1.0`). **Pendente teste A/B dentro do jogo pelo usuário.** |
+| **Auditoria i18n (`pt-BR` ↔ `en-US`)** | `node scripts/check-i18n.mjs --strict` | **Exit 0 (`UNTRANSLATED_TSX_HITS=0`)** | `PT_KEYS=27 EN_KEYS=27`, `MISSING_IN_EN=0`, `EXTRA_IN_EN=0`, `UNTRANSLATED_TSX_HITS=0`. |
+| **Backend Rust (Unit + Integration)** | `cargo test --lib -- --nocapture` | **60 passed, 0 failed, 1 ignored** (`0.89s`, 0 warnings) | Inclui novos testes `monitor_resolver_falls_back_to_primary_when_saved_disconnected`, `non_game_vram_subtracts_game_and_respects_4gb_threshold`, além de toda a suíte `adaptive_streaming`, `hardware`, `project_manager`, `diagnostics` e `updater`. O 1 ignorado é `live_discord_ipc_handshake_and_set_activity` (requer Discord aberto). |
+| **Frontend TypeScript + Vite** | `npx tsc --noEmit && npm run build` | **0 erros** (`1635` módulos, `2.85s`) | `GamePictureMode.tsx`, `SettingsPage.tsx`, `HomePage.tsx`, `ModsPage.tsx`, `ControlsPage.tsx`, `GraphicsPage.tsx`, `ProfilesPage.tsx`, `DiagnosticsPage.tsx`, `WhatsNewModal.tsx` compilados. |
+| **Packaging Standalone EXE** | `npm run tauri build -- --no-bundle` + `cargo build --release` (`standalone-exe`) | **`Nexus-LARP-Launcher.exe` (`9.017.344` bytes)** | `SHA-256: f5ac69404b04b3baa8995121d2380d9868d0131db39640c3bfdf5475b01daff3` · `ProductVersion = 1.0.11` · `FileVersion = 1.0.11`. Contém `payload.zip` com `nexus-larp-launcher.exe` + `WebView2Loader.dll`. Releases `v1.0.0`–`v1.0.10` preservados intactos em `dist's/`. |
+| **Smoke Test Isolado (`--root`)** | `dist's/v1.0.11/Nexus-LARP-Launcher.exe --root %TEMP%\TestDriveV11` | **Aprovado (`APPDATA_NEW_WEBVIEW2_COUNT=0`)** | `WORKSPACE_CREATED=True`, `EXTRACTED_WEBVIEW2LOADER=True`, `PORTABLE_WEBVIEW2=True`, `HAS_MONITOR_AND_EXP_KEYS=True`, `ALWAYS_START_MAXIMIZED=True`, `HAS_V11_FINAL_LOG=True`, `CONFIG_FILE=config.json`. Pasta temporária removida após validação. |
+
+---
+
+## 2. Histórico Anterior — v1.0.10
+
+**Versão testada:** `1.0.10` (`Nexus Adaptive Streaming`, `Hardware Intelligence DXGI/SMBIOS/PCIe`, `Failure Forensics + LARP_CARD_TIMES=1`, `Nexus Project Manager & Universal Adapter`)  
 
 | Camada | Comando Executado | Resultado Real | Detalhes |
 | --- | --- | --- | --- |
@@ -17,7 +33,7 @@
 
 ---
 
-## 2. Histórico Anterior — v1.0.9
+## 3. Histórico Anterior — v1.0.9
 
 **Versão testada:** `1.0.9` (`Fix object_detail_distance 0.75/0.5`, `LARP_DLSS_PRESET=E/K/M`, `Liberador VRAM 2º Plano`, `Desinstalar LARP 3 Modos`, `Inspetor Dinâmico c/ Diagnóstico`, `Fix Badges & Markdown UI`)  
 

@@ -34,6 +34,114 @@ static GAME_HICONS: OnceLock<(isize, isize)> = OnceLock::new();
 static LOGGED_GAME_ICON_WINDOWS: OnceLock<Mutex<HashSet<(isize, u32)>>> = OnceLock::new();
 
 #[cfg(windows)]
+static POSITIONED_GAME_WINDOWS: OnceLock<Mutex<HashSet<(isize, u32)>>> = OnceLock::new();
+
+#[cfg(windows)]
+pub fn route_game_window_to_monitor_and_focus(pid: u32, saved_monitor_id: &str) -> bool {
+    use windows::Win32::Foundation::{BOOL, HWND, LPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetClassNameW, GetForegroundWindow, GetWindow, GetWindowThreadProcessId,
+        IsWindowVisible, SetForegroundWindow, SetWindowPos, GW_OWNER, SWP_FRAMECHANGED,
+        SWP_NOZORDER, SWP_SHOWWINDOW,
+    };
+
+    struct FindPayload {
+        target_pid: u32,
+        found: Option<(HWND, u32)>,
+    }
+
+    unsafe extern "system" fn find_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let p = &mut *(lparam.0 as *mut FindPayload);
+        if !IsWindowVisible(hwnd).as_bool() {
+            return BOOL(1);
+        }
+        if GetWindow(hwnd, GW_OWNER).map(|o| !o.0.is_null()).unwrap_or(false) {
+            return BOOL(1);
+        }
+        let mut wpid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut wpid));
+        let mut matched = wpid == p.target_pid;
+        if !matched {
+            let mut buf = [0u16; 128];
+            let len = GetClassNameW(hwnd, &mut buf);
+            if len > 0 && String::from_utf16_lossy(&buf[..len as usize]).eq_ignore_ascii_case("larp") {
+                matched = true;
+            }
+        }
+        if matched {
+            p.found = Some((hwnd, wpid));
+            return BOOL(0);
+        }
+        BOOL(1)
+    }
+
+    let mut payload = FindPayload {
+        target_pid: pid,
+        found: None,
+    };
+    unsafe {
+        let _ = EnumWindows(Some(find_cb), LPARAM(&mut payload as *mut _ as isize));
+    }
+    let Some((hwnd, found_pid)) = payload.found else {
+        return false;
+    };
+
+    let set = POSITIONED_GAME_WINDOWS.get_or_init(|| Mutex::new(HashSet::new()));
+    let key = (hwnd.0 as isize, found_pid);
+    {
+        let mut guard = set.lock().unwrap();
+        if !guard.insert(key) {
+            return true;
+        }
+    }
+
+    let monitors = crate::hardware::list_monitors();
+    let (target_mon, fell_back) = crate::hardware::resolve_target_monitor(saved_monitor_id, &monitors);
+    let custom_non_primary = !saved_monitor_id.trim().is_empty()
+        && !saved_monitor_id.trim().eq_ignore_ascii_case("primary");
+
+    if let Some(mon) = target_mon {
+        if custom_non_primary || fell_back {
+            unsafe {
+                let _ = SetWindowPos(
+                    hwnd,
+                    None,
+                    mon.x,
+                    mon.y,
+                    mon.width,
+                    mon.height,
+                    SWP_NOZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW,
+                );
+            }
+            append_launcher_log(
+                "INFO",
+                &format!(
+                    "Janela do jogo posicionada no monitor {} ({}x{} em {},{}){}.",
+                    mon.friendly_name,
+                    mon.width,
+                    mon.height,
+                    mon.x,
+                    mon.y,
+                    if fell_back {
+                        " [fallback automático para monitor padrão]"
+                    } else {
+                        ""
+                    }
+                ),
+            );
+        }
+    }
+
+    // Entrega foco inicial ao jogo apenas na abertura para manter should_hide_pad_cursor ativo
+    unsafe {
+        if GetForegroundWindow() != hwnd {
+            let _ = SetForegroundWindow(hwnd);
+        }
+    }
+    true
+}
+
+#[cfg(windows)]
 fn ensure_game_icon_file() -> std::path::PathBuf {
     let primary = game_icon_file_path();
     if let Some(parent) = primary.parent() {
@@ -682,9 +790,22 @@ pub fn launch_game(
         true,
     );
 
-    let child = cmd.spawn()?;
+    let child = std::thread::spawn(move || cmd.spawn())
+        .join()
+        .map_err(|_| AppError::Process("Falha na thread de inicialização do jogo.".into()))??;
     let pid = child.id();
     let started_at = Instant::now();
+
+    let game_monitor_cfg = cfg.game_monitor_id.clone();
+    #[cfg(windows)]
+    std::thread::spawn(move || {
+        for _ in 0..45 {
+            if route_game_window_to_monitor_and_focus(pid, &game_monitor_cfg) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(350));
+        }
+    });
 
     if cfg.apply_game_taskbar_icon {
         #[cfg(windows)]

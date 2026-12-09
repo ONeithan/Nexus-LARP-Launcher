@@ -25,7 +25,7 @@ interface DiagnosticsPageProps {
   onToast: (kind: 'success' | 'error' | 'info', text: string) => void;
 }
 
-function fmtOpt(val: number | null | undefined, unavailableLabel = 'Indisponível no log', suffix = ''): string {
+function fmtOpt(val: number | null | undefined, unavailableLabel = 'N/A', suffix = ''): string {
   if (val === null || val === undefined) return unavailableLabel;
   return `${val.toLocaleString()}${suffix}`;
 }
@@ -71,14 +71,20 @@ export function DiagnosticsPage({ snapshot, onRefresh, onToast }: DiagnosticsPag
 
   async function handleExport(format: 'md' | 'json') {
     const dest = await api.saveFile(
-      'Exportar relatório técnico',
+      tr('Exportar relatório técnico', 'Export technical report'),
       `nexus-diagnostico.${format}`,
       [{ name: format.toUpperCase(), extensions: [format] }],
     );
     if (!dest) return;
     try {
       await api.exportTechnicalReport(dest, format);
-      onToast('success', 'Relatório técnico exportado (nome de usuário ocultado).');
+      onToast(
+        'success',
+        tr(
+          'Relatório técnico exportado (nome de usuário ocultado).',
+          'Technical report exported (username redacted).',
+        ),
+      );
     } catch (e) {
       onToast('error', formatError(e));
     }
@@ -87,7 +93,7 @@ export function DiagnosticsPage({ snapshot, onRefresh, onToast }: DiagnosticsPag
   async function handleZipLogs() {
     try {
       const out = await api.runOfficialZipLogs();
-      onToast('success', out || 'Pacote oficial zip-logs criado em logs\\.');
+      onToast('success', out || tr('Pacote oficial zip-logs criado em logs\\.', 'Official zip-logs bundle created in logs\\.'));
     } catch (e) {
       onToast('error', formatError(e));
     }
@@ -265,15 +271,20 @@ export function DiagnosticsPage({ snapshot, onRefresh, onToast }: DiagnosticsPag
                 Local: <strong className="text-emerald-300">{snapshot.hardware.dxgi_memory.local_usage_mb}</strong> / {snapshot.hardware.dxgi_memory.local_budget_mb} MB
               </div>
               <div className="text-[#A1A1AA]">
-                Compartilhada (Non-Local): {snapshot.hardware.dxgi_memory.nonlocal_usage_mb} / {snapshot.hardware.dxgi_memory.nonlocal_budget_mb} MB
+                {tr('Compartilhada (Non-Local):', 'Shared (Non-Local):')} {snapshot.hardware.dxgi_memory.nonlocal_usage_mb} / {snapshot.hardware.dxgi_memory.nonlocal_budget_mb} MB
               </div>
+              {snapshot.hardware.dxgi_memory.scope_note && (
+                <div className="text-[10px] text-[#71717A] leading-snug">
+                  {snapshot.hardware.dxgi_memory.scope_note}
+                </div>
+              )}
             </>
           ) : (
             <div className="text-[#A1A1AA]">{unavail}</div>
           )}
           {snapshot.hardware.pcie_link && (
             <div className="text-[#A1A1AA]">
-              PCIe Link: Gen {snapshot.hardware.pcie_link.current_gen ?? '?'} ×{snapshot.hardware.pcie_link.current_width ?? '?'} (máx Gen {snapshot.hardware.pcie_link.max_gen ?? '?'} ×{snapshot.hardware.pcie_link.max_width ?? '?'})
+              PCIe Link: Gen {snapshot.hardware.pcie_link.current_gen ?? '?'} ×{snapshot.hardware.pcie_link.current_width ?? '?'} ({tr('máx', 'max')} Gen {snapshot.hardware.pcie_link.max_gen ?? '?'} ×{snapshot.hardware.pcie_link.max_width ?? '?'})
             </div>
           )}
         </div>

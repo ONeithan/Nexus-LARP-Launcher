@@ -9,33 +9,33 @@ interface WhatsNewModalProps {
   onClose: () => void;
 }
 
-export const CURRENT_LAUNCHER_VERSION = '1.0.10';
+export const CURRENT_LAUNCHER_VERSION = '1.0.11';
 
 export function WhatsNewModal({ open, onClose }: WhatsNewModalProps) {
   const { tr } = useI18n();
   const [showPrevious, setShowPrevious] = useState(false);
 
-  const itemsV1010 = [
+  const itemsV1011 = [
     {
-      badge: 'v1.0.10 · Adaptive Streaming (Texturas Pós-Prólogo) + WDDM/X3D',
+      badge: 'v1.0.11 · Canal Experimental + Auditoria Técnica',
       title: tr(
-        'Correção das 21M recusas de streaming + Auto-ajuste 1440p→1080p + Perfis RAM/VRAM/NVMe',
-        'Streaming Pager Refusal Fix + Monitor Resolution Clamp + RAM/VRAM/NVMe Profiles',
+        'Engine LARP Experimental v1.3.0-exp.1 (PR #2811 NVIDIA) + Correções de Auditoria',
+        'Isolated Experimental Engine v1.3.0-exp.1 (PR #2811 NVIDIA) + Audit Fixes',
       ),
       desc: tr(
-        'Detecta automaticamente saturação do pager (~2376 MB no padrão 8 GB que causava texturas/objetos faltando pós-Lucia) e recomenda 3000–3200 MB seguros via --stream-budget; impede super-sampling acima do monitor (1440p em 1080p); lê DXGI WDDM ao vivo, topologia de RAM (Flex Mode) e link PCIe; e inclui Modos Original / Nexus Optimized / Research (LARP_CARD_TIMES=1) + guarda >= 100 GB livres no NVMe.',
-        'Detects streaming pager saturation (~2376 MB auto cap on 8 GB causing missing world textures) and safely adapts --stream-budget to 3000–3200 MB; clamps oversized render resolution to monitor size; inspects live DXGI WDDM budgets, SMBIOS Flex Mode RAM & PCIe link; adds Original / Nexus Optimized / Research modes & 100 GB NVMe free-space guard.',
+        'Canal experimental isolado compilado a partir do upstream main (commit 1243a7b0, incluindo PR #2811 / 038c34ec contra objetos pretos/flickering em mesh shaders NVIDIA) sem alterar sua v1.3.0 original. Traz ainda medição per-PID PDH de VRAM em 2º plano (alerta na Home apenas acima de 4 GB reais), matemática exata de resolução (+77,78% / -43,75% com respeito a espelhamento/DSR) e banner de texturas calibrado.',
+        'Isolated experimental build compiled from upstream main (commit 1243a7b0, including PR #2811 / 038c34ec fixing black/flickering NVIDIA mesh-shader objects) preserving original v1.3.0 untouched. Also adds per-PID PDH background VRAM tracking (>4 GB real threshold), exact pixel math (+77.78% / -43.75% without blocking mirroring/DSR), and a calibrated texture alert banner.',
       ),
     },
     {
-      badge: 'v1.0.10 · Nexus Project Manager + Failure Intelligence',
+      badge: 'v1.0.11 · Game Picture, Multi-Monitor & en-US 100%',
       title: tr(
-        'Gerenciador Universal de Projetos & Engines + Correlação de Falhas + FPS Base vs FG',
-        'Universal Projects & Engines Manager + Failure Intelligence + Base vs FG Split',
+        'Modo Game Picture + Seleção de Monitor (Launcher/Jogo/Big Picture) + Cursor/Foco + Inglês Completo',
+        'Game Picture Mode + Per-Target Monitor Selector + Focus/Cursor Fix + 100% English UI',
       ),
       desc: tr(
-        'Nova aba Projetos & Engines para adicionar repositórios GitHub/GitLab/Codeberg/Release ou pastas locais, validar compatibilidade real, instalar múltiplas versões com rollback sem tocar nos saves e exportar/importar manifests JSON. No Diagnóstico: FPS Base separado de FPS Apresentado (FG efetivo), P50/P95/P99/1% low, Incidentes Correlacionados (0x887A0005/0006, IDs D3D12) e alerta 1-clique na Home.',
-        'New Projects & Engines tab to add GitHub/GitLab/Codeberg/Release or local installs, inspect real binary compatibility, manage multi-version rollbacks safely and share JSON adapter manifests. Diagnostics now separates Base vs Presented FG FPS, adds P50/P95/P99/1% low, Failure Intelligence correlation and 1-click Home fix.',
+        'Novo Modo Game Picture navegável 100% pelo controle (D-Pad/LB/RB/A/B) estilo console; escolha de monitor independente para Launcher, Jogo e Game Picture com fallback automático para a tela principal; launcher sempre maximizado; entrega de foco/cursor limpa ao abrir o jogo sem travar o ponteiro; cards de atualização LARP + Launcher na Home; e tradução completa en-US.',
+        'New controller-first Game Picture Mode (D-Pad/LB/RB/A/B navigation); independent monitor selection for Launcher, Game, and Game Picture with automatic primary-display fallback; maximized startup; clean single-shot focus & cursor handoff on game launch; combined LARP + Launcher Home update cards; and complete 100% English localization.',
       ),
     },
   ];
@@ -70,7 +70,7 @@ export function WhatsNewModal({ open, onClose }: WhatsNewModalProps) {
         </div>
 
         <div className="space-y-2.5 max-h-[340px] overflow-y-auto pr-1">
-          {itemsV1010.map((item) => (
+          {itemsV1011.map((item) => (
             <div
               key={item.title}
               className="rounded-xl bg-[#09090F] border border-white/10 p-3.5 space-y-1 text-xs"
@@ -94,10 +94,17 @@ export function WhatsNewModal({ open, onClose }: WhatsNewModalProps) {
             className="text-xs text-[#A78BFA] hover:underline flex items-center gap-1"
           >
             {showPrevious ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-            {tr('Ver novidades anteriores (v1.0.9, v1.0.8, v1.0.7, v1.0.6, v1.0.5, v1.0.4, v1.0.3, v1.0.2 e v1.0.1)', 'View earlier highlights (v1.0.9 through v1.0.1)')}
+            {tr('Ver novidades anteriores (v1.0.10 a v1.0.1)', 'View earlier highlights (v1.0.10 through v1.0.1)')}
           </button>
           {showPrevious && (
             <div className="mt-2 space-y-1.5 text-[11px] text-[#A1A1AA] bg-[#09090F] rounded-xl p-3 border border-white/10">
+              <div>
+                <strong className="text-white">v1.0.10:</strong>{' '}
+                {tr(
+                  'Nexus Adaptive Streaming (--stream-budget), Nexus Project Manager & Adaptadores JSON, Failure Intelligence, separação FPS Base vs FG, DXGI WDDM/Flex Mode/PCIe e Modos Original / Optimized / Research.',
+                  'Nexus Adaptive Streaming (--stream-budget), Nexus Project Manager & JSON Adapters, Failure Intelligence, Base vs FG FPS split, DXGI WDDM/Flex Mode/PCIe inspection, and Original / Optimized / Research modes.',
+                )}
+              </div>
               <div>
                 <strong className="text-white">v1.0.9:</strong>{' '}
                 {tr(

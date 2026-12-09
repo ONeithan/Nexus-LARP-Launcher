@@ -1,6 +1,18 @@
 # Changelog — Nexus LARP Launcher
 
-Consulte o histórico técnico detalhado em [`docs/CHANGELOG.md`](docs/CHANGELOG.md).
+Consulte o histórico técnico detalhado e as seções separadas por motor, launcher e limitações em [`docs/CHANGELOG.md`](docs/CHANGELOG.md).
+
+## [1.0.11] (Canal Experimental `v1.3.0-exp.1` PR `#2811`, Auditoria Técnica `v1.0.10`, Modo Game Picture, Multi-Monitor, Cursor/Foco & 100% `en-US`) - 2026-12-09
+- **Correções internas do motor (`v1.3.0-exp.1`, canal experimental isolado):**
+  - Resolvida toolchain isolada oficial (`stable-x86_64-pc-windows-msvc 1.100.1`, `DXC v1.10.2611`, `LLVM 23.1.7`, `xwin 0.10.0` Windows SDK `10.0.26100` + `PresentMon 2.6.1 x64`) sem alterar configurações globais do SO.
+  - Compilado `larp.exe` experimental (`v1.3.0-exp.1`, upstream `main 1243a7b0`, incluindo **PR `#2811` / `038c34ec`** contra objetos pretos/flickering em mesh shaders NVIDIA + `#432`, `#3758`, `#3986`, `#3951`, `#4414`, `#4418`, `#4420`, `#4434`, `#4179`, `#3586`) + `155` artefatos `shader-replace` em `engines\nexus-larp-exp\v1.3.0-exp.1\` (`18.168.320` bytes, SHA-256 `ac72f575f54c5b3b79d3414ad0eb2c0b3a06a3c5d14ab933ebed22b29d1186bb`), descoberto automaticamente pelo Project Manager sem tocar na `v1.3.0` original.
+- **Auditoria Técnica & Correções no Launcher (`hardware.rs`, `adaptive_streaming.rs`, `diagnostics.rs`, `effective_settings.rs`, `process.rs`):**
+  - Documentado escopo real de `IDXGIAdapter3::QueryVideoMemoryInfo` (`scope_note`) e implementada medição **PDH `\GPU Process Memory(*)\Local Usage`** per-PID para separar VRAM do `larp.exe` de aplicativos em 2º plano (`non_game_vram_mb > 4096 MB` para o banner da Home).
+  - Corrigida matemática de resolução (`2560x1440` tem **`+77.78%`** pixels que `1080p`; redução corta **`-43.75%`**), diferenciação de render interno vs swap chain, `auto_clamp_oversized_resolution = false` por padrão (respeitando espelhamento/projetor/DSR), calibração de `pager-saturation-critical` (`2.200` recusas em `3200 MB` não disparam alerta falso), `LARP_WAIT_SPIN_US` opt-in (`0` padrão) e spawn fora da thread GUI com `SetForegroundWindow` único + preservação do cursor no Pause.
+- **UX, Modo Game Picture, Seletor de Monitor & `en-US` 100% (`GamePictureMode.tsx`, `SettingsPage.tsx`, `HomePage.tsx`, `ModsPage.tsx`, `check-i18n.mjs`):**
+  - Novo **Modo Game Picture** fullscreen 100% navegável via controle (D-Pad/LB/RB/A/B), seletores independentes de monitor para **Launcher**, **Jogo** e **Game Picture** com fallback para monitor primário, abertura sempre maximizada (`always_start_maximized`), escopo visual limpo AMD vs NVIDIA em **Mods**, cards de atualização LARP + Launcher na Home e **100% `en-US`** validado (`MISSING_IN_EN=0`, `UNTRANSLATED_TSX_HITS=0`).
+- **Status In-Game & Próximo Passo:** Build entregue como **`v1.0.11`** mantendo transparência técnica: a meta de **30 FPS base reais** continua pendente de validação A/B dentro do jogo comparando `v1.3.0` vs `v1.3.0-exp.1` (matriz `2376/2700/3000/3200 MB` em [`docs/BENCHMARK_PROTOCOL_V11.md`](docs/BENCHMARK_PROTOCOL_V11.md)).
+- **Entrega final em `dist's/v1.0.11/`**: **`Nexus-LARP-Launcher.exe`** (`9.017.344` bytes · SHA-256 `f5ac69404b04b3baa8995121d2380d9868d0131db39640c3bfdf5475b01daff3`) + **`SHA256SUMS.txt`**.
 
 ## [1.0.10] (Nexus Adaptive Streaming, Nexus Project Manager, Hardware Intelligence & Failure Forensics) - 2026-12-09
 - **Correção de Texturas Ausentes Pós-Prólogo & Super-Sampling (`adaptive_streaming.rs`, `effective_settings.rs`, `config.rs`, `mods.rs`, `HomePage.tsx`, `ModsPage.tsx`):**

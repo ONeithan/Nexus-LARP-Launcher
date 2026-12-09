@@ -115,8 +115,10 @@ pub struct LauncherConfig {
     pub adaptive_streaming_enabled: bool,
     #[serde(default = "default_nvme_cache_limit_gb")]
     pub nvme_cache_limit_gb: u32,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     pub auto_clamp_oversized_resolution: bool,
+    #[serde(default)]
+    pub experimental_wait_spin_us: u32,
     #[serde(default)]
     pub diag_card_times: bool,
     #[serde(default)]
@@ -125,6 +127,18 @@ pub struct LauncherConfig {
     pub active_project_id: String,
     #[serde(default)]
     pub active_project_version: String,
+    #[serde(default = "default_primary_monitor")]
+    pub launcher_monitor_id: String,
+    #[serde(default = "default_primary_monitor")]
+    pub game_monitor_id: String,
+    #[serde(default = "default_primary_monitor")]
+    pub game_picture_monitor_id: String,
+    #[serde(default)]
+    pub start_in_game_picture: bool,
+    #[serde(default = "default_true")]
+    pub always_start_maximized: bool,
+    #[serde(default)]
+    pub dismissed_pager_log_signature: String,
 }
 
 fn default_true() -> bool {
@@ -141,6 +155,10 @@ fn default_memory_profile() -> String {
 
 fn default_nvme_cache_limit_gb() -> u32 {
     25
+}
+
+fn default_primary_monitor() -> String {
+    "primary".to_string()
 }
 
 fn default_amd_fg_backend() -> String {
@@ -223,11 +241,18 @@ impl Default for LauncherConfig {
             memory_profile: default_memory_profile(),
             adaptive_streaming_enabled: true,
             nvme_cache_limit_gb: default_nvme_cache_limit_gb(),
-            auto_clamp_oversized_resolution: true,
+            auto_clamp_oversized_resolution: false,
+            experimental_wait_spin_us: 0,
             diag_card_times: false,
             diag_d3d12_debug: false,
             active_project_id: String::new(),
             active_project_version: String::new(),
+            launcher_monitor_id: default_primary_monitor(),
+            game_monitor_id: default_primary_monitor(),
+            game_picture_monitor_id: default_primary_monitor(),
+            start_in_game_picture: false,
+            always_start_maximized: true,
+            dismissed_pager_log_signature: String::new(),
         }
     }
 }

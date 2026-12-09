@@ -129,6 +129,8 @@ pub struct LogTelemetrySummary {
     #[serde(default)]
     pub configured_resolution: Option<String>,
     #[serde(default)]
+    pub internal_render_resolution: Option<String>,
+    #[serde(default)]
     pub monitor_resolution_from_log: Option<String>,
     #[serde(default)]
     pub supersampling_mismatch: bool,
@@ -180,6 +182,8 @@ pub struct DiagnosticsReport {
     pub timeline: Vec<TimelineEvent>,
     #[serde(default)]
     pub correlated_incidents: Vec<CorrelatedIncident>,
+    #[serde(default)]
+    pub play_log_signature: Option<String>,
 }
 
 pub fn redact_username(text: &str) -> String {
@@ -278,6 +282,16 @@ pub fn analyze_logs(
     }
     let crashes_log = Path::new(effective_data_dir).join(title_id).join("crashes.log");
 
+    let play_log_signature = fs::metadata(&play_log).ok().and_then(|m| {
+        let len = m.len();
+        let mod_secs = m
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        Some(format!("{mod_secs}:{len}"))
+    });
     let play_text = strip_ansi(&fs::read_to_string(&play_log).unwrap_or_default());
     let err_text = strip_ansi(&fs::read_to_string(&play_err).unwrap_or_default());
     let combined_play = if err_text.is_empty() {
@@ -624,7 +638,8 @@ pub fn analyze_logs(
             ],
         });
 
-        if refusals >= 1000 {
+        let active_budget = telemetry.streamed_metrics.active_budget_mb.unwrap_or(0.0);
+        if refusals >= 50_000 || (refusals >= 5_000 && active_budget < 2800.0) {
             findings.push(DiagnosticFinding {
                 id: "pager-saturation-critical".into(),
                 severity: "warning".into(),
@@ -646,27 +661,31 @@ pub fn analyze_logs(
         }
     }
 
-    // 6b. Resolução maior que o monitor (desperdício massivo de GPU/VRAM)
+    // 6b. Swap chain configurada acima do monitor (informativo para multi-tela/DSR)
     if telemetry.supersampling_mismatch {
         findings.push(DiagnosticFinding {
             id: "resolution-overshoot-monitor".into(),
-            severity: "warning".into(),
-            status: "active_confirmed".into(),
+            severity: "info".into(),
+            status: "info".into(),
             status_label: "Resolução acima do monitor".into(),
             category: "gpu".into(),
-            title: "Super-sampling acidental: resolução configurada acima do monitor".into(),
+            title: "Swap chain configurada acima do monitor detectado (verifique tela/espelhamento/DSR)".into(),
             observed_facts: vec![
                 format!(
-                    "O swap chain foi aberto em {} sobre um monitor {} — pixels excedentes são descartados no downscale.",
+                    "O swap chain foi aberto em {} sobre um monitor {}{}.",
                     telemetry.configured_resolution.as_deref().unwrap_or("acima"),
-                    telemetry.monitor_resolution_from_log.as_deref().unwrap_or("inferior")
+                    telemetry.monitor_resolution_from_log.as_deref().unwrap_or("inferior"),
+                    telemetry
+                        .internal_render_resolution
+                        .as_deref()
+                        .map_or(String::new(), |r| format!(" (renderização interna pré-upscaler: {r})"))
                 ),
             ],
             hypotheses: vec![
-                "Renderizar acima da resolução física do monitor (ex.: 2560x1440 em 1080p) desperdiça ~44% dos pixels de GPU e satura a VRAM sem ganho proporcional.".into(),
+                "Uma swap chain 2560x1440 possui +77,78% mais pixels que 1920x1080 (reduzir para 1080p corta 43,75% dos pixels). Se estiver usando monitor secundário maior, espelhamento ou supersampling/DSR intencional, ignore este aviso.".into(),
             ],
             recommendations: vec![
-                "Ajuste a resolução para o tamanho nativo do monitor (`1920x1080`) ou deixe ligado o Auto-Ajuste de Resolução no Nexus Adaptive Streaming.".into(),
+                "Se não estiver usando DSR nem display secundário de maior resolução, selecione o monitor de destino correto em Configurações → Monitores ou ajuste a resolução em Gráficos.".into(),
             ],
         });
     }
@@ -718,7 +737,7 @@ pub fn analyze_logs(
                 "Submissões pequenas frequentes ou sincronização com Copy Queue (padrão investigado em larpcity/larp #3285 e #4006).".into(),
             ],
             recommendations: vec![
-                "Desative `LARP_CARD_TIMES` durante gameplay normal e teste `LARP_WAIT_SPIN_US=50` (perfil Adaptive X3D / Max Native Perf).".into(),
+                "Desative `LARP_CARD_TIMES` durante gameplay normal e faça teste A/B opcional de `LARP_WAIT_SPIN_US` (50 µs) para medir se há ganho real no seu hardware.".into(),
             ],
         });
     }
@@ -917,6 +936,7 @@ pub fn analyze_logs(
         crash_entries,
         timeline,
         correlated_incidents,
+        play_log_signature,
     }
 }
 
@@ -1221,10 +1241,16 @@ pub fn extract_telemetry(text: &str, on_disk_blob_files: Option<u64>) -> LogTele
         || copy_queue_wait_ms.is_some()
         || text.contains("LARP_CARD_TIMES=1");
 
-    // Resolução configurada vs monitor (swap chain line)
+    // Resolução interna (render pré-upscaler) + Swap chain configurada vs monitor
     let mut configured_resolution = None;
+    let mut internal_render_resolution = None;
     let mut monitor_resolution_from_log = None;
     let mut supersampling_mismatch = false;
+    if let Ok(re_rnd) = Regex::new(r"(?:feature made\s+render=|max_render=)(\d+x\d+)") {
+        if let Some(cap) = re_rnd.captures_iter(text).last() {
+            internal_render_resolution = Some(cap[1].to_string());
+        }
+    }
     if let Ok(re_sw) = Regex::new(r"swap chain\s+(\d+x\d+)\s+on a\s+(\d+x\d+)\s+monitor") {
         if let Some(cap) = re_sw.captures_iter(text).last() {
             configured_resolution = Some(cap[1].to_string());
@@ -1392,6 +1418,7 @@ pub fn extract_telemetry(text: &str, on_disk_blob_files: Option<u64>) -> LogTele
         copy_queue_wait_ms,
         lists_per_frame,
         configured_resolution,
+        internal_render_resolution,
         monitor_resolution_from_log,
         supersampling_mismatch,
     }
@@ -1431,7 +1458,7 @@ pub fn export_technical_report(
         redact_username(&serde_json::to_string_pretty(report)?)
     } else {
         let mut md = String::new();
-        md.push_str("# Relatório Técnico de Diagnóstico — Nexus LARP Launcher v1.0.10\n\n");
+        md.push_str("# Relatório Técnico de Diagnóstico — Nexus LARP Launcher v1.0.11\n\n");
         md.push_str(&format!("- **Gerado em:** {}\n", report.analyzed_at));
         md.push_str(&format!(
             "- **Shader Heap NVIDIA:** {}\n",
@@ -1637,6 +1664,7 @@ mod tests {
         fs::create_dir_all(&data).unwrap();
         let sample = "\
 settings       E:\\Data\\settings.ini: 30 of 103 options set: resolution=2560x1440, frame_generation=4x
+dlss           DLSS: feature made render=960x544 output=1920x1080 perf_quality=0 preset=\"E\"
 dlss           frame generation by DLSS at the start, 1 generated to each frame (2x)
 2026-12-09T05:27:01.605152Z  INFO larp_gpu::host: swap chain 2560x1440 on a 1920x1080 monitor (larger than the monitor: scaled down to show)
 2026-12-09T06:28:39.078799Z  INFO larp_gpu::host: times between presents over 108 frames: shortest 25.8 ms, median 48.7, 95th percentile 57.2, 99th 82.7, longest 118.4;
@@ -1662,6 +1690,8 @@ ID 1047 UpdateTileMappings 0x887A0006 GPU page fault
         assert_eq!(rep.telemetry.fg_multiplier_effective, 2);
         assert_eq!(rep.telemetry.aggregates.estimated_presented_fps, Some(42.0));
         assert!(rep.telemetry.supersampling_mismatch);
+        assert_eq!(rep.telemetry.internal_render_resolution.as_deref(), Some("960x544"));
+        assert!(rep.play_log_signature.is_some());
         assert!(rep.telemetry.card_times_detected);
         assert_eq!(rep.telemetry.between_lists_ms, Some(9.8));
         assert_eq!(rep.telemetry.lists_per_frame, Some(240));

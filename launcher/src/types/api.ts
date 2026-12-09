@@ -82,10 +82,17 @@ export interface LauncherConfig {
   adaptive_streaming_enabled: boolean;
   nvme_cache_limit_gb: number;
   auto_clamp_oversized_resolution: boolean;
+  experimental_wait_spin_us: number;
   diag_card_times: boolean;
   diag_d3d12_debug: boolean;
   active_project_id: string;
   active_project_version: string;
+  launcher_monitor_id: string;
+  game_monitor_id: string;
+  game_picture_monitor_id: string;
+  start_in_game_picture: boolean;
+  always_start_maximized: boolean;
+  dismissed_pager_log_signature: string;
 }
 
 export interface BackgroundJobProgress {
@@ -132,6 +139,27 @@ export interface DxgiMemorySnapshot {
   local_usage_mb: number;
   nonlocal_budget_mb: number;
   nonlocal_usage_mb: number;
+  scope_note?: string;
+}
+
+export interface MonitorDisplayInfo {
+  id: string;
+  friendly_name: string;
+  index: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  work_x: number;
+  work_y: number;
+  work_width: number;
+  work_height: number;
+  is_primary: boolean;
+}
+
+export interface WindowMonitorMoveResult {
+  fell_back_to_primary: boolean;
+  target_monitor_label: string;
 }
 
 export interface MemoryModuleInfo {
@@ -171,6 +199,7 @@ export interface HardwareInfo {
   dxgi_memory?: DxgiMemorySnapshot | null;
   memory_topology?: MemoryTopologyInfo | null;
   pcie_link?: PcieLinkInfo | null;
+  monitors?: MonitorDisplayInfo[];
 }
 
 export interface BuildInfo {
@@ -498,6 +527,10 @@ export interface BackgroundVramReport {
   gpu_used_mb: number | null;
   gpu_total_mb: number | null;
   gpu_free_mb: number | null;
+  game_running?: boolean;
+  game_process_vram_mb?: number | null;
+  non_game_vram_mb?: number | null;
+  vram_measurement_source?: string;
   heavy_apps: HeavyBackgroundApp[];
 }
 
@@ -607,6 +640,7 @@ export interface LogTelemetrySummary {
   copy_queue_wait_ms?: number | null;
   lists_per_frame?: number | null;
   configured_resolution?: string | null;
+  internal_render_resolution?: string | null;
   monitor_resolution_from_log?: string | null;
   supersampling_mismatch?: boolean;
 }
@@ -635,6 +669,9 @@ export interface AdaptiveStreamingPlan {
   monitor_resolution: string;
   configured_resolution: string;
   suggested_clamp_resolution: string | null;
+  pixel_overshoot_pct?: number | null;
+  pixel_reduction_pct?: number | null;
+  target_monitor_label?: string | null;
   pager_saturated_last_run: boolean;
   reasons: string[];
   warnings: string[];
@@ -743,6 +780,7 @@ export interface DiagnosticsReport {
   crash_entries: string[];
   timeline: TimelineEvent[];
   correlated_incidents?: CorrelatedIncident[];
+  play_log_signature?: string | null;
 }
 
 export interface DryRunResult {

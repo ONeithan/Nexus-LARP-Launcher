@@ -33,8 +33,9 @@
 ### 2.2. Super-Sampling Acidental Acima da Resolução Física do Monitor
 - **Evidência Direta (Confirmada no `play.log`):**
   `WARN larp_gpu::host: swap chain 2560x1440 on a 1920x1080 monitor ... 44% of each generated frame's pixels are made beyond what the window shows`.
-- **Impacto:** Gasto de ~44% a mais de pixels e render targets em 1440p sobre tela 1080p, saturando a GPU em `97–99%` (~21 FPS base) e apertando os 8 GB de VRAM (`6809 / 6870 MB`).
-- **Correção na `v1.0.10`:** Detector `resolution_overshoot_monitor` em `diagnostics.rs` + `auto_clamp_oversized_resolution` (`LARP_RESOLUTION` ajustado automaticamente à resolução máxima do monitor quando `execution_mode != original`) + botão 1-clique na Home.
+- **Impacto Matemático Correto:** Uma swap chain em `2560x1440` (`3.686.400` px) possui **`+77.78%` mais pixels** do que um painel `1920x1080` (`2.073.600` px). Voltar para `1080p` reduz em **`-43.75%`** os pixels renderizados/apresentados na swap chain (o aviso de `44%` do próprio motor arredonda essa redução), aliviando VRAM e largura de banda GPU. Quando o usuário joga em monitor secundário, espelhamento de projetor ou DSR, o Nexus respeita a escolha sem forçar clamp silencioso (`auto_clamp_oversized_resolution = false` por padrão na `v1.0.11`).
+- **Correção na `v1.0.11`:** Detector `resolution_overshoot_monitor` em `diagnostics.rs` atualizado com matemática exata (`+77.78%` / `-43.75%`), separação explícita entre resolução interna (`render=...`) e swap chain (`output=...`), e botão informativo na Home desacoplado do pager.
 
-### 2.3. Separação Honesta entre FPS Base e FPS Apresentado
-- `diagnostics.rs` agora registra separadamente **FPS Base (Título)** (`aggregates.avg_fps`, `1% low`, `P50/P95/P99`) de **FPS Apresentado** (`estimated_presented_fps`), comparando explicitamente `frame_generation` pedido no `settings.ini` contra o multiplicador efetivo reportado pelo runtime no `play.log`.
+### 2.3. Separação Honesta entre FPS Base, FPS Apresentado e Telemetria VRAM
+- `diagnostics.rs` registra separadamente **FPS Base (Título)** (`aggregates.avg_fps`, `1% low`, `P50/P95/P99`) de **FPS Apresentado** (`estimated_presented_fps`), comparando explicitamente `frame_generation` pedido no `settings.ini` contra o multiplicador efetivo reportado pelo runtime no `play.log`.
+- `hardware.rs` esclarece que `IDXGIAdapter3::QueryVideoMemoryInfo` reflete o orçamento WDDM global do adaptador e uso local do processo chamador (launcher), utilizando contadores **PDH `\GPU Process Memory(*)\Local Usage`** para isolar VRAM do `larp.exe` versus aplicativos em 2º plano (banner exibido na Home apenas quando `non_game_vram_mb > 4096 MB`).

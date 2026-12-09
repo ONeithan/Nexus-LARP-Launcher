@@ -23,6 +23,7 @@ import type {
   MigrationExecuteRequest,
   MigrationPlan,
   MigrationResult,
+  MonitorDisplayInfo,
   NvidiaShaderHeapStatus,
   OperationHistoryEntry,
   PreparedUpdate,
@@ -249,8 +250,20 @@ export const api = {
     invoke<AppSnapshot>('mark_whats_new_seen_cmd', { version }),
   getAdaptiveStreamingPlan: () =>
     invoke<AdaptiveStreamingPlan>('get_adaptive_streaming_plan_cmd'),
-  applyRecommendedStreamingFix: () =>
-    invoke<AppSnapshot>('apply_recommended_streaming_fix_cmd'),
+  applyRecommendedStreamingFix: (clampResolution?: boolean, logSignature?: string | null) =>
+    invoke<AppSnapshot>('apply_recommended_streaming_fix_cmd', {
+      clampResolution: clampResolution ?? false,
+      logSignature: logSignature ?? null,
+    }),
+  dismissPagerBanner: (logSignature: string) =>
+    invoke<AppSnapshot>('dismiss_pager_banner_cmd', { logSignature }),
+  listMonitors: () => invoke<MonitorDisplayInfo[]>('list_monitors_cmd'),
+  applyWindowMonitor: (monitorId: string, fullscreen: boolean, maximize: boolean) =>
+    invoke<{ fell_back_to_primary: boolean; target_monitor_label: string }>('apply_window_monitor_cmd', {
+      monitorId,
+      fullscreen,
+      maximize,
+    }),
   listManagedProjects: () => invoke<ManagedProject[]>('list_managed_projects_cmd'),
   discoverProjectFromSource: (sourceInput: string, customName?: string) =>
     invoke<ManagedProject>('discover_project_from_source_cmd', {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { FirstRunWizard } from './components/FirstRunWizard';
+import { GamePictureMode } from './components/GamePictureMode';
 import { Modal } from './components/Modal';
 import { Sidebar } from './components/Sidebar';
 import { StorageMigrationModal } from './components/StorageMigrationModal';
@@ -18,7 +19,6 @@ import { HomePage } from './pages/HomePage';
 import { ModsPage } from './pages/ModsPage';
 import { ProfilesPage } from './pages/ProfilesPage';
 import { ProjectsPage } from './pages/ProjectsPage';
-import { RoomMode } from './pages/RoomMode';
 import { SavesPage } from './pages/SavesPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { UpdatesPage } from './pages/UpdatesPage';
@@ -193,12 +193,17 @@ export default function App() {
 
     const unlisten = listen<GameExitedEvent>('game-exited', (ev) => {
       const code = ev.payload.exit_code;
+      const en = langRef.current === 'en-US';
       const bakNote = ev.payload.post_exit_backup_id
-        ? ` Backup pós-sessão: ${ev.payload.post_exit_backup_id}.`
+        ? en
+          ? ` Post-session backup: ${ev.payload.post_exit_backup_id}.`
+          : ` Backup pós-sessão: ${ev.payload.post_exit_backup_id}.`
         : '';
       pushToast(
         code === 0 ? 'info' : 'error',
-        `Sessão encerrada (${ev.payload.duration_seconds}s, código ${code ?? '—'}).${bakNote}`,
+        en
+          ? `Session ended (${ev.payload.duration_seconds}s, exit code ${code ?? '—'}).${bakNote}`
+          : `Sessão encerrada (${ev.payload.duration_seconds}s, código ${code ?? '—'}).${bakNote}`,
       );
       refreshAll();
     });
@@ -373,7 +378,12 @@ export default function App() {
         } else if (fp && fp !== lastFingerprintRef.current) {
           lastFingerprintRef.current = fp;
           const meta = await api.createSaveBackup('auto-on-change');
-          pushToast('info', `Alteração em save detectada — backup automático ${meta.id} criado.`);
+          pushToast(
+            'info',
+            langRef.current === 'en-US'
+              ? `Save change detected — automatic backup ${meta.id} created.`
+              : `Alteração em save detectada — backup automático ${meta.id} criado.`,
+          );
           refreshAll();
         }
       } catch {
@@ -473,14 +483,45 @@ export default function App() {
     }
   }
 
+  const startAppliedRef = useRef(false);
+  useEffect(() => {
+    if (!snapshot || startAppliedRef.current) return;
+    startAppliedRef.current = true;
+    if (snapshot.config.start_in_game_picture && !snapshot.config.room_mode_enabled) {
+      api
+        .saveLauncherConfig({ ...snapshot.config, room_mode_enabled: true })
+        .then(setSnapshot)
+        .catch(() => {});
+    }
+  }, [snapshot]);
+
   async function toggleRoomMode(goRoute?: NavRoute) {
     if (!snapshot) return;
     try {
+      const entering = !snapshot.config.room_mode_enabled;
+      const targetMon = entering
+        ? snapshot.config.game_picture_monitor_id || 'primary'
+        : snapshot.config.launcher_monitor_id || 'primary';
+      const moveRes = await api
+        .applyWindowMonitor(
+          targetMon,
+          entering,
+          entering || snapshot.config.always_start_maximized,
+        )
+        .catch(() => null);
       const next = await api.saveLauncherConfig({
         ...snapshot.config,
-        room_mode_enabled: !snapshot.config.room_mode_enabled,
+        room_mode_enabled: entering,
       });
       setSnapshot(next);
+      if (moveRes?.fell_back_to_primary) {
+        pushToast(
+          'info',
+          isEn
+            ? `Saved display unavailable; opened on primary display: ${moveRes.target_monitor_label}`
+            : `Monitor salvo desconectado; aberto no monitor padrão: ${moveRes.target_monitor_label}`,
+        );
+      }
       if (goRoute) setRoute(goRoute);
     } catch (e) {
       pushToast('error', formatError(e));
@@ -526,11 +567,25 @@ export default function App() {
       />
 
       {snapshot.config.room_mode_enabled ? (
-        <RoomMode
+        <GamePictureMode
           snapshot={snapshot}
           controllers={controllers}
           saves={saves}
-          onExitRoomMode={(goRoute) => toggleRoomMode(goRoute)}
+          updateState={updateState}
+          launcherUpdate={launcherUpdate}
+          onExitGamePicture={(goRoute) => toggleRoomMode(goRoute)}
+          onApplyLauncherUpdate={async () =>
+            askModal({
+              title: isEn
+                ? `Update Launcher to ${launcherUpdate?.latest_version ?? ''}?`
+                : `Atualizar Launcher para ${launcherUpdate?.latest_version ?? ''}?`,
+              body: isEn
+                ? 'Downloads the new Nexus-LARP-Launcher.exe from GitHub (SHA-256 verified) and restarts cleanly.'
+                : 'Baixa o novo Nexus-LARP-Launcher.exe do GitHub (com verificação SHA-256) e reinicia o launcher automaticamente.',
+              onConfirm: () => applyLauncherUpdateNow(false),
+            })
+          }
+          onCheckUpdates={() => checkForUpdates(false, undefined, true)}
           onRefresh={refreshAll}
           onToast={pushToast}
         />

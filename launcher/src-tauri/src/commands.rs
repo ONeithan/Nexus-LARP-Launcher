@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
-use tauri::{Emitter, State};
+use tauri::{Emitter, Manager, State};
 
 use crate::adaptive_streaming::AdaptiveStreamingPlan;
 use crate::atomic::{atomic_write_str, dir_size_and_count};
@@ -1745,13 +1745,20 @@ pub async fn get_adaptive_streaming_plan_cmd(
 }
 
 #[tauri::command]
-pub fn apply_recommended_streaming_fix_cmd(state: State<'_, AppState>) -> AppResult<AppSnapshot> {
+pub fn apply_recommended_streaming_fix_cmd(
+    state: State<'_, AppState>,
+    clamp_resolution: Option<bool>,
+    log_signature: Option<String>,
+) -> AppResult<AppSnapshot> {
     ensure_not_running(&state.process)?;
     let mut cfg = state.config.lock().unwrap().clone();
     let plan = build_adaptive_streaming_plan_for_config(&cfg);
     cfg.execution_mode = "nexus_optimized".to_string();
     cfg.adaptive_streaming_enabled = true;
-    cfg.auto_clamp_oversized_resolution = true;
+    let should_clamp = clamp_resolution.unwrap_or(false);
+    if should_clamp {
+        cfg.auto_clamp_oversized_resolution = true;
+    }
     if cfg.memory_profile.trim().is_empty()
         || cfg.memory_profile == "original"
         || cfg.memory_profile == "balanced"
@@ -1768,7 +1775,7 @@ pub fn apply_recommended_streaming_fix_cmd(state: State<'_, AppState>) -> AppRes
     );
     let title_id = read_title_id_from_game_dir(Path::new(cfg.game_dir.trim()));
     let title_data = Path::new(&val.effective_data_dir).join(&title_id);
-    if title_data.is_dir() {
+    if should_clamp && title_data.is_dir() {
         let set_path = title_data.join("settings.ini");
         if set_path.is_file() && plan.resolution_exceeds_monitor {
             if let Some(ref clamped) = plan.suggested_clamp_resolution {
@@ -1779,11 +1786,27 @@ pub fn apply_recommended_streaming_fix_cmd(state: State<'_, AppState>) -> AppRes
         }
     }
 
+    if let Some(sig) = log_signature.filter(|s| !s.trim().is_empty()) {
+        cfg.dismissed_pager_log_signature = sig;
+    } else if let Ok(meta) = fs::metadata(Path::new(runtime_dir.trim()).join("logs").join("play.log"))
+    {
+        let mod_secs = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        cfg.dismissed_pager_log_signature = format!("{mod_secs}:{}", meta.len());
+    }
+
     save_config(&cfg)?;
     *state.config.lock().unwrap() = cfg;
     append_launcher_log(
         "INFO",
-        "Correção Adaptive Streaming aplicada (stream_budget adaptativo + proteção de texturas e resolução).",
+        &format!(
+            "Correção Adaptive Streaming aplicada (stream_budget adaptativo{}; resolução alterada={should_clamp}).",
+            plan.recommended_stream_budget_mb
+        ),
     );
     append_operation_history(
         "config",
@@ -1791,6 +1814,47 @@ pub fn apply_recommended_streaming_fix_cmd(state: State<'_, AppState>) -> AppRes
         "Modo Nexus Optimized + Integridade de Texturas ativados contra recusas do pager.",
         true,
     );
+    get_app_state(state)
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct WindowMonitorMoveResult {
+    pub fell_back_to_primary: bool,
+    pub target_monitor_label: String,
+}
+
+#[tauri::command]
+pub fn list_monitors_cmd() -> Vec<crate::hardware::MonitorDisplayInfo> {
+    crate::hardware::list_monitors()
+}
+
+#[tauri::command]
+pub fn apply_window_monitor_cmd(
+    app: tauri::AppHandle,
+    monitor_id: String,
+    fullscreen: bool,
+    maximize: bool,
+) -> AppResult<WindowMonitorMoveResult> {
+    let win = app
+        .get_webview_window("main")
+        .ok_or_else(|| AppError::Process("Janela principal indisponível.".into()))?;
+    let (fell_back_to_primary, target_monitor_label) =
+        crate::position_launcher_window_on_monitor(&win, &monitor_id, fullscreen, maximize);
+    Ok(WindowMonitorMoveResult {
+        fell_back_to_primary,
+        target_monitor_label,
+    })
+}
+
+#[tauri::command]
+pub fn dismiss_pager_banner_cmd(
+    state: State<'_, AppState>,
+    log_signature: String,
+) -> AppResult<AppSnapshot> {
+    let mut cfg = state.config.lock().unwrap().clone();
+    cfg.dismissed_pager_log_signature = log_signature;
+    save_config(&cfg)?;
+    *state.config.lock().unwrap() = cfg;
     get_app_state(state)
 }
 

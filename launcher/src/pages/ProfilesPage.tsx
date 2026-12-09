@@ -35,7 +35,7 @@ interface ProfilesPageProps {
   onAskModal: (opts: { title: string; body: string; onConfirm?: () => Promise<void> }) => void;
 }
 
-function getProfileVisual(id: string) {
+function getProfileVisual(id: string, isEn: boolean) {
   switch (id) {
     case 'series-s-padrao':
       return {
@@ -53,20 +53,22 @@ function getProfileVisual(id: string) {
     case 'series-x-estabilidade':
       return {
         icon: ShieldCheck,
-        tag: id === 'series-x-estabilidade' ? 'Estabilidade · Series X' : 'Estabilidade · Series S',
+        tag: id === 'series-x-estabilidade'
+          ? isEn ? 'Stability · Series X' : 'Estabilidade · Series X'
+          : isEn ? 'Stability · Series S' : 'Estabilidade · Series S',
         accent: 'from-emerald-500/20 to-teal-500/5 border-emerald-500/35',
       };
     case 'desempenho-maximo':
     case 'series-x-desempenho':
       return {
         icon: Flame,
-        tag: id === 'series-x-desempenho' ? 'FPS Máximo · Series X' : 'FPS Máximo · Series S',
+        tag: id === 'series-x-desempenho' ? 'FPS Max · Series X' : 'FPS Max · Series S',
         accent: 'from-amber-500/20 to-orange-500/5 border-amber-500/35',
       };
     case 'equilibrado':
       return {
         icon: Gauge,
-        tag: 'Equilibrado',
+        tag: isEn ? 'Balanced' : 'Equilibrado',
         accent: 'from-sky-500/20 to-indigo-500/5 border-sky-500/35',
       };
     case 'qualidade-grafica':
@@ -78,13 +80,13 @@ function getProfileVisual(id: string) {
     case 'qualidade-series-s':
       return {
         icon: Sparkles,
-        tag: 'Qualidade · Series S',
+        tag: isEn ? 'Quality · Series S' : 'Qualidade · Series S',
         accent: 'from-fuchsia-500/20 to-violet-500/5 border-fuchsia-500/35',
       };
     default:
       return {
         icon: Sliders,
-        tag: 'Personalizado',
+        tag: isEn ? 'Custom' : 'Personalizado',
         accent: 'from-white/10 to-white/[0.02] border-white/15',
       };
   }
@@ -156,13 +158,13 @@ export function ProfilesPage({
     const copy: LaunchProfile = {
       ...p,
       id: `custom-${Date.now()}`,
-      name: `${p.name} (Cópia)`,
+      name: `${p.name} (${tr('Cópia', 'Copy')})`,
       builtin: false,
     };
     try {
       await api.saveProfile(copy);
       await onRefresh();
-      onToast('success', 'Perfil duplicado.');
+      onToast('success', tr('Perfil duplicado.', 'Profile duplicated.'));
     } catch (e) {
       onToast('error', formatError(e));
     }
@@ -174,20 +176,20 @@ export function ProfilesPage({
       await api.saveProfile(editing);
       setEditing(null);
       await onRefresh();
-      onToast('success', 'Perfil salvo.');
+      onToast('success', tr('Perfil salvo.', 'Profile saved.'));
     } catch (e) {
       onToast('error', formatError(e));
     }
   }
 
   async function handleExport(p: LaunchProfile) {
-    const dest = await api.saveFile('Exportar perfil JSON', `${p.id}.json`, [
+    const dest = await api.saveFile(tr('Exportar perfil JSON', 'Export profile JSON'), `${p.id}.json`, [
       { name: 'JSON', extensions: ['json'] },
     ]);
     if (!dest) return;
     try {
       await api.exportProfile(p, dest);
-      onToast('success', 'Perfil exportado.');
+      onToast('success', tr('Perfil exportado.', 'Profile exported.'));
     } catch (e) {
       onToast('error', formatError(e));
     }
@@ -364,7 +366,7 @@ export function ProfilesPage({
           .map((p) => {
           const isSelected = p.id === activeProfileId;
           const isSynced = isSelected && effective.profile_in_sync;
-          const vis = getProfileVisual(p.id);
+          const vis = getProfileVisual(p.id, lang === 'en-US');
           const Icon = vis.icon;
 
           return (
@@ -491,7 +493,7 @@ export function ProfilesPage({
                           },
                         })
                       }
-                      title="Restaurar original"
+                      title={tr('Restaurar original', 'Restore default')}
                       className="p-2 rounded-lg text-[#A1A1AA] hover:text-amber-300 hover:bg-white/10"
                     >
                       <RotateCcw className="w-4 h-4" />
@@ -501,16 +503,16 @@ export function ProfilesPage({
                       type="button"
                       onClick={() =>
                         onAskModal({
-                          title: `Excluir "${p.name}"?`,
-                          body: 'Remove este perfil personalizado da lista.',
+                          title: tr(`Excluir "${p.name}"?`, `Delete "${p.name}"?`),
+                          body: tr('Remove este perfil personalizado da lista.', 'Removes this custom profile from the list.'),
                           onConfirm: async () => {
                             await api.deleteProfile(p.id);
                             await onRefresh();
-                            onToast('info', 'Perfil excluído.');
+                            onToast('info', tr('Perfil excluído.', 'Profile deleted.'));
                           },
                         })
                       }
-                      title="Excluir"
+                      title={tr('Excluir', 'Delete')}
                       className="p-2 rounded-lg text-[#A1A1AA] hover:text-rose-400 hover:bg-white/10"
                     >
                       <Trash2 className="w-4 h-4" />
@@ -526,7 +528,7 @@ export function ProfilesPage({
       {/* Modal de edição */}
       <Modal
         open={Boolean(editing)}
-        title={editing ? `Editar Perfil: ${editing.name}` : ''}
+        title={editing ? `${tr('Editar Perfil:', 'Edit Profile:')} ${editing.name}` : ''}
         onClose={() => setEditing(null)}
         maxWidthClass="max-w-2xl"
         footer={
@@ -536,14 +538,14 @@ export function ProfilesPage({
               onClick={() => setEditing(null)}
               className="px-4 py-2 rounded-xl text-sm text-[#A1A1AA]"
             >
-              Cancelar
+              {tr('Cancelar', 'Cancel')}
             </button>
             <button
               type="button"
               onClick={handleSaveEdit}
               className="nexus-play-glow px-5 py-2 rounded-xl text-sm font-semibold text-white"
             >
-              Salvar perfil
+              {tr('Salvar perfil', 'Save profile')}
             </button>
           </>
         }
@@ -552,7 +554,7 @@ export function ProfilesPage({
           <div className="space-y-4 text-xs">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <label className="space-y-1">
-                <span className="text-[#A1A1AA]">Nome</span>
+                <span className="text-[#A1A1AA]">{tr('Nome', 'Name')}</span>
                 <input
                   value={editing.name}
                   onChange={(e) => setEditing({ ...editing, name: e.target.value })}
@@ -571,7 +573,7 @@ export function ProfilesPage({
                 </select>
               </label>
               <label className="space-y-1">
-                <span className="text-[#A1A1AA]">Resolução</span>
+                <span className="text-[#A1A1AA]">{tr('Resolução', 'Resolution')}</span>
                 <select
                   value={editing.resolution}
                   onChange={(e) => setEditing({ ...editing, resolution: e.target.value })}
@@ -585,7 +587,7 @@ export function ProfilesPage({
                 </select>
               </label>
               <label className="space-y-1">
-                <span className="text-[#A1A1AA]">Limite de FPS</span>
+                <span className="text-[#A1A1AA]">{tr('Limite de FPS', 'FPS Cap')}</span>
                 <select
                   value={editing.frame_rate}
                   onChange={(e) => setEditing({ ...editing, frame_rate: e.target.value })}
@@ -606,34 +608,34 @@ export function ProfilesPage({
                   <option value="dlss">NVIDIA DLSS</option>
                   <option value="fsr3">AMD FSR 3</option>
                   <option value="xess">Intel XeSS</option>
-                  <option value="taau">TAAU Nativo</option>
+                  <option value="taau">{tr('TAAU Nativo', 'Native TAAU')}</option>
                 </select>
               </label>
               <label className="space-y-1">
-                <span className="text-[#A1A1AA]">Modo Upscaler</span>
+                <span className="text-[#A1A1AA]">{tr('Modo Upscaler', 'Upscaler Mode')}</span>
                 <select
                   value={editing.upscaler_mode}
                   onChange={(e) => setEditing({ ...editing, upscaler_mode: e.target.value })}
                   className="w-full bg-[#09090F] border border-white/15 rounded-xl px-3 py-2 text-sm text-white"
                 >
-                  <option value="quality">Qualidade</option>
-                  <option value="balanced">Equilibrado</option>
-                  <option value="performance">Desempenho</option>
+                  <option value="quality">{tr('Qualidade', 'Quality')}</option>
+                  <option value="balanced">{tr('Equilibrado', 'Balanced')}</option>
+                  <option value="performance">{tr('Desempenho', 'Performance')}</option>
                 </select>
               </label>
               <label className="space-y-1">
-                <span className="text-[#A1A1AA]">Geração de quadros</span>
+                <span className="text-[#A1A1AA]">{tr('Geração de quadros', 'Frame Generation')}</span>
                 <select
                   value={editing.frame_generation}
                   onChange={(e) => setEditing({ ...editing, frame_generation: e.target.value })}
                   className="w-full bg-[#09090F] border border-white/15 rounded-xl px-3 py-2 text-sm text-white"
                 >
-                  <option value="off">Desativado</option>
+                  <option value="off">{tr('Desativado', 'Off')}</option>
                   <option value="2x">2× (DLSS FG / FSR 3 FG)</option>
                 </select>
               </label>
               <label className="space-y-1">
-                <span className="text-[#A1A1AA]">Stream Budget (MB ou default)</span>
+                <span className="text-[#A1A1AA]">Stream Budget (MB / default)</span>
                 <input
                   value={editing.stream_budget}
                   onChange={(e) => setEditing({ ...editing, stream_budget: e.target.value })}
@@ -642,7 +644,7 @@ export function ProfilesPage({
               </label>
             </div>
             <label className="block space-y-1">
-              <span className="text-[#A1A1AA]">Descrição</span>
+              <span className="text-[#A1A1AA]">{tr('Descrição', 'Description')}</span>
               <textarea
                 rows={2}
                 value={editing.description}

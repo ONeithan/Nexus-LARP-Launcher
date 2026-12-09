@@ -361,18 +361,18 @@ export function SavesPage({
                     </div>
 
                     <StatusBadge tone={backups.length > 0 ? 'success' : 'neutral'}>
-                      {backups.length > 0 ? 'Backup disponível' : 'Sem backup ainda'}
+                      {backups.length > 0 ? tr('Backup disponível', 'Backup available') : tr('Sem backup ainda', 'No backup yet')}
                     </StatusBadge>
                   </div>
 
-                  {/* 5 dimensões reais de verificação — sem afirmar "100% compatível"! */}
+                  {/* 5 dimensões reais de verificação */}
                   <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 text-[11px]">
                     {[
-                      { label: 'Estrutura', ok: v.structure_valid },
-                      { label: 'IDs XUID/Hash', ok: v.ids_compatible },
-                      { label: 'Esquema ASAV', ok: v.schema_compatible },
-                      { label: 'Reconh. Jogo', ok: v.game_recognition_verified, pending: true },
-                      { label: 'Carga Gameplay', ok: v.gameplay_load_verified, pending: true },
+                      { label: tr('Estrutura', 'Structure'), ok: v.structure_valid },
+                      { label: tr('IDs XUID/Hash', 'XUID/Hash IDs'), ok: v.ids_compatible },
+                      { label: tr('Esquema ASAV', 'ASAV Schema'), ok: v.schema_compatible },
+                      { label: tr('Reconh. Jogo', 'Game Load Check'), ok: v.game_recognition_verified, pending: true },
+                      { label: tr('Carga Gameplay', 'Gameplay Load'), ok: v.gameplay_load_verified, pending: true },
                     ].map((dim) => (
                       <div
                         key={dim.label}
@@ -385,7 +385,13 @@ export function SavesPage({
                         }`}
                       >
                         <div className="font-semibold">{dim.label}</div>
-                        <div>{dim.ok ? 'Verificado' : dim.pending ? 'Aguardando teste' : 'Divergente'}</div>
+                        <div>
+                          {dim.ok
+                            ? tr('Verificado', 'Verified')
+                            : dim.pending
+                            ? tr('Aguardando teste', 'Pending test')
+                            : tr('Divergente', 'Mismatch')}
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -408,12 +414,12 @@ export function SavesPage({
                     className="text-xs text-[#A1A1AA] hover:text-white flex items-center gap-1.5"
                   >
                     {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                    {expanded ? 'Ocultar detalhes técnicos' : 'Detalhes técnicos do container'}
+                    {expanded ? tr('Ocultar detalhes técnicos', 'Hide technical details') : tr('Detalhes técnicos do container', 'Container technical details')}
                   </button>
 
                   {expanded && (
                     <div className="rounded-xl bg-[#09090F] border border-white/10 p-3 text-xs font-mono text-[#D4D4D8] space-y-1">
-                      <div>Container: {c.container_name} ({c.folder_name}) · Versão ativa: {c.active_version}</div>
+                      <div>Container: {c.container_name} ({c.folder_name}) · {tr('Versão ativa:', 'Active version:')} {c.active_version}</div>
                       <div>XUID: {c.xuid} · SCID: {c.scid}</div>
                       <div>Blobs ({c.blob_count}): {c.blob_names.join(', ')}</div>
                       <div>
@@ -460,7 +466,7 @@ export function SavesPage({
 
           <div className="grid grid-cols-2 gap-3 pt-2">
             <label className="text-xs space-y-1">
-              <span className="text-[#A1A1AA]">Intervalo (seg)</span>
+              <span className="text-[#A1A1AA]">{tr('Intervalo (seg)', 'Interval (sec)')}</span>
               <input
                 type="number"
                 min={15}
@@ -475,7 +481,7 @@ export function SavesPage({
               />
             </label>
             <label className="text-xs space-y-1">
-              <span className="text-[#A1A1AA]">Retenção máx. (versões)</span>
+              <span className="text-[#A1A1AA]">{tr('Retenção máx. (versões)', 'Max retention (versions)')}</span>
               <input
                 type="number"
                 min={3}
@@ -496,7 +502,7 @@ export function SavesPage({
           <div className="flex items-center justify-between">
             <div className="text-sm font-bold text-[#F4F4F5] flex items-center gap-2">
               <History className="w-4 h-4 text-[#A78BFA]" />
-              Backups Versionados ({backups.length})
+              {tr('Backups Versionados', 'Versioned Backups')} ({backups.length})
             </div>
             {config.backups_dir && (
               <button
@@ -504,14 +510,14 @@ export function SavesPage({
                 onClick={() => api.openFolder(config.backups_dir!)}
                 className="text-xs text-[#A78BFA] hover:underline"
               >
-                Abrir pasta de backups
+                {tr('Abrir pasta de backups', 'Open backups folder')}
               </button>
             )}
           </div>
 
           {backups.length === 0 ? (
             <div className="text-sm text-[#A1A1AA] py-8 text-center">
-              Nenhum backup criado pelo Nexus ainda. Clique em "Criar Backup Agora".
+              {tr('Nenhum backup criado pelo Nexus ainda. Clique em "Criar Backup Agora".', 'No Nexus backups created yet. Click "Create Backup Now".')}
             </div>
           ) : (
             <div className="space-y-2 max-h-[320px] overflow-y-auto pr-1">
@@ -527,7 +533,7 @@ export function SavesPage({
                       <StatusBadge tone="info">{b.reason}</StatusBadge>
                     </div>
                     <div className="text-xs text-[#A1A1AA]">
-                      {new Date(b.created_at).toLocaleString('pt-BR')} · {b.file_count} arquivos ·{' '}
+                      {new Date(b.created_at).toLocaleString()} · {b.file_count} {tr('arquivos', 'files')} ·{' '}
                       {formatBytes(b.total_size_bytes)} · LARP {b.larp_version}
                     </div>
                   </div>
@@ -542,19 +548,22 @@ export function SavesPage({
                     }
                     onClick={() =>
                       onAskModal({
-                        title: `Restaurar backup ${b.id}?`,
-                        body: 'Por segurança, um novo backup do estado atual será criado automaticamente antes de restaurar este snapshot.',
+                        title: tr(`Restaurar backup ${b.id}?`, `Restore backup ${b.id}?`),
+                        body: tr(
+                          'Por segurança, um novo backup do estado atual será criado automaticamente antes de restaurar este snapshot.',
+                          'For safety, a fresh backup of the current state will be created automatically before restoring this snapshot.',
+                        ),
                         onConfirm: async () => {
                           await api.restoreSaveBackup(b.id);
                           await reloadSaves();
-                          onToast('success', `Backup ${b.id} restaurado.`);
+                          onToast('success', tr(`Backup ${b.id} restaurado.`, `Backup ${b.id} restored.`));
                         },
                       })
                     }
                     className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#191927] border border-white/15 hover:border-[#8B5CF6] text-white flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
-                    Restaurar
+                    {tr('Restaurar', 'Restore')}
                   </button>
                 </div>
               ))}

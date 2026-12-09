@@ -65,6 +65,64 @@ fn isolated_webview2_folder_name() -> String {
     format!("WebView2-{short}")
 }
 
+#[cfg(windows)]
+pub fn position_launcher_window_on_monitor(
+    win: &tauri::WebviewWindow,
+    saved_monitor_id: &str,
+    fullscreen: bool,
+    maximize: bool,
+) -> (bool, String) {
+    let monitors = hardware::list_monitors();
+    let (target_opt, fell_back) = hardware::resolve_target_monitor(saved_monitor_id, &monitors);
+    let label = target_opt
+        .as_ref()
+        .map(|m| m.friendly_name.clone())
+        .unwrap_or_else(|| "Monitor Padrão".to_string());
+
+    if let Some(mon) = target_opt {
+        if let Err(e) = win.set_fullscreen(false) {
+            config::append_launcher_log("WARN", &format!("Falha ao resetar fullscreen: {e}"));
+        }
+        let _ = win.unmaximize();
+        let _ = win.set_position(tauri::Position::Physical(tauri::PhysicalPosition {
+            x: mon.work_x + 40,
+            y: mon.work_y + 40,
+        }));
+    }
+
+    if fullscreen {
+        let _ = win.set_fullscreen(true);
+    } else if maximize {
+        let _ = win.maximize();
+    }
+
+    if fell_back {
+        config::append_launcher_log(
+            "WARN",
+            &format!(
+                "Monitor salvo '{}' indisponível; launcher movido automaticamente para o monitor padrão '{}'.",
+                saved_monitor_id, label
+            ),
+        );
+    }
+    (fell_back, label)
+}
+
+#[cfg(not(windows))]
+pub fn position_launcher_window_on_monitor(
+    win: &tauri::WebviewWindow,
+    _saved_monitor_id: &str,
+    fullscreen: bool,
+    maximize: bool,
+) -> (bool, String) {
+    if fullscreen {
+        let _ = win.set_fullscreen(true);
+    } else if maximize {
+        let _ = win.maximize();
+    }
+    (false, "Default".to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     if std::env::var_os("WEBVIEW2_USER_DATA_FOLDER").is_none() {
@@ -73,7 +131,7 @@ pub fn run() {
         std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", wv_dir);
     }
 
-    config::append_launcher_log("INFO", "Nexus LARP Launcher v1.0.10 iniciado.");
+    config::append_launcher_log("INFO", "Nexus LARP Launcher v1.0.11 iniciado.");
     let app_state = commands::init_app_state();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -87,6 +145,20 @@ pub fn run() {
                 }
                 #[cfg(windows)]
                 apply_native_taskbar_icon(&win);
+
+                let st = app.state::<commands::AppState>();
+                let cfg_snap = st.config.lock().unwrap().clone();
+                let target_mon = if cfg_snap.start_in_game_picture {
+                    cfg_snap.game_picture_monitor_id.as_str()
+                } else {
+                    cfg_snap.launcher_monitor_id.as_str()
+                };
+                position_launcher_window_on_monitor(
+                    &win,
+                    target_mon,
+                    cfg_snap.start_in_game_picture,
+                    cfg_snap.always_start_maximized,
+                );
             }
             process::start_game_icon_watcher(app.handle().clone());
 
@@ -189,6 +261,9 @@ pub fn run() {
             commands::uninstall_project_version_cmd,
             commands::export_adapter_manifest_cmd,
             commands::import_adapter_manifest_cmd,
+            commands::list_monitors_cmd,
+            commands::apply_window_monitor_cmd,
+            commands::dismiss_pager_banner_cmd,
         ])
         .run(tauri::generate_context!())
         .expect("Erro ao executar Nexus LARP Launcher");

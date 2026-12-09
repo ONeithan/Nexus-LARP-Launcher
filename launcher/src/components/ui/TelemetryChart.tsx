@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useI18n } from '../../i18n';
 
 export interface ChartSeriesPoint {
   label: string;
@@ -27,6 +28,7 @@ export function TelemetryChart({
   maxOverride,
   height = 170,
 }: TelemetryChartProps) {
+  const { tr } = useI18n();
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
   if (points.length === 0) {
@@ -34,7 +36,7 @@ export function TelemetryChart({
       <div className="nexus-panel rounded-2xl p-4 flex flex-col justify-between min-h-[200px]">
         <div className="text-sm font-semibold text-[#F4F4F5]">{title}</div>
         <div className="text-sm text-[#A1A1AA] py-8 text-center">
-          Indisponível no log atual (nenhuma amostra registrada).
+          {tr('Indisponível no log atual (nenhuma amostra registrada).', 'Unavailable in current log (no telemetry samples recorded).')}
         </div>
       </div>
     );

@@ -509,6 +509,52 @@ pub fn builtin_managed_projects() -> Vec<ManagedProject> {
             last_checked_at: None,
             is_builtin: true,
         },
+        ManagedProject {
+            manifest: UniversalAdapterManifest {
+                id: "nexus-larp-exp".to_string(),
+                name: "Nexus LARP Experimental (Upstream main + PR #2811)".to_string(),
+                description: "Build experimental isolada compilada localmente via LLVM/DXC/xwin com PR #2811 (correção objetos pretos/flickering NVIDIA), #432 (tiled shadows), #3758 (CFG shader opt), #3986 (descriptor sweep) e #3951 (DirectStorage 4x)."
+                    .to_string(),
+                author: "Nexus + LarpCity upstream".to_string(),
+                icon_url: None,
+                source_kind: "local_dir".to_string(),
+                source_url: "https://github.com/larpcity/larp".to_string(),
+                compatibility: "native_larp".to_string(),
+                compatibility_reasons: vec![
+                    "Canal experimental isolado preservando a instalação original intacta.".to_string(),
+                    "Inclui PR #2811 (USER_ZERO em mesh-shader pixel stages NVIDIA) + shaders DXIL recompilados.".to_string(),
+                ],
+                executable_rel_path: "bin\\larp.exe".to_string(),
+                launch_args_template: vec!["run".into(), "{game_exe}".into(), "--execute".into()],
+                env_prefix: "LARP_".to_string(),
+                extra_env: BTreeMap::new(),
+                working_dir_mode: "runtime_root".to_string(),
+                shares_larp_game_dir: true,
+                isolated_cache_subdir: "nexus-larp-exp".to_string(),
+                capabilities: EngineCapabilities {
+                    pipeline_list: false,
+                    pipeline_compile: false,
+                    external_cache: true,
+                    graphics_settings_ini: true,
+                    stream_budget_cli: true,
+                    card_budget_cli: true,
+                    card_times: true,
+                    dred: true,
+                    f10_menu: true,
+                },
+                pipeline_contract: Some("larp-auto".to_string()),
+            },
+            installed_versions: Vec::new(),
+            active_version: None,
+            latest_remote_tag: None,
+            latest_remote_published_at: None,
+            readme_excerpt: Some(
+                "Compilação experimental local isolada em engines\\nexus-larp-exp\\ (requer teste A/B antes de promover para estável)."
+                    .to_string(),
+            ),
+            last_checked_at: None,
+            is_builtin: true,
+        },
     ]
 }
 
@@ -545,6 +591,78 @@ pub fn load_projects_at(registry_path: &Path) -> Vec<ManagedProject> {
             projects.push(builtin);
         }
     }
+
+    // Descobre automaticamente builds locais em engines\nexus-larp-exp\<tag>\ e a instalação padrão do LARP
+    let mut candidate_roots: Vec<PathBuf> = vec![app_data_dir().join("engines")];
+    if let Some(ws_parent) = app_data_dir().parent() {
+        candidate_roots.push(ws_parent.join("engines"));
+        let orig_larp = ws_parent.join("larp");
+        let orig_exe = orig_larp.join("bin").join("larp.exe");
+        if orig_exe.is_file() {
+            if let Some(official) = projects.iter_mut().find(|p| p.manifest.id == "larpcity-larp")
+            {
+                let orig_dir_s = orig_larp.to_string_lossy().to_string();
+                if !official
+                    .installed_versions
+                    .iter()
+                    .any(|v| v.install_dir.eq_ignore_ascii_case(&orig_dir_s))
+                {
+                    let size_bytes = fs::metadata(&orig_exe).map(|m| m.len()).unwrap_or(0);
+                    let ver_tag = fs::read_to_string(orig_larp.join("build_version.txt"))
+                        .ok()
+                        .and_then(|s| s.lines().next().map(|l| l.trim().to_string()))
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or_else(|| "v1.3.0-original".to_string());
+                    official.installed_versions.push(InstalledProjectVersion {
+                        tag: ver_tag.clone(),
+                        install_dir: orig_dir_s,
+                        installed_at: Local::now().to_rfc3339(),
+                        executable_path: orig_exe.to_string_lossy().to_string(),
+                        sha256: None,
+                        size_bytes,
+                    });
+                    if official.active_version.is_none() {
+                        official.active_version = Some(ver_tag);
+                    }
+                }
+            }
+        }
+    }
+    if let Some(exp_proj) = projects.iter_mut().find(|p| p.manifest.id == "nexus-larp-exp") {
+        for eng_root in candidate_roots {
+            let exp_base = eng_root.join("nexus-larp-exp");
+            if let Ok(entries) = fs::read_dir(&exp_base) {
+                for entry in entries.flatten() {
+                    let vdir = entry.path();
+                    if !vdir.is_dir() {
+                        continue;
+                    }
+                    let exe = vdir.join("bin").join("larp.exe");
+                    if !exe.is_file() {
+                        continue;
+                    }
+                    let tag = entry.file_name().to_string_lossy().to_string();
+                    let dir_str = vdir.to_string_lossy().to_string();
+                    if !exp_proj
+                        .installed_versions
+                        .iter()
+                        .any(|v| v.tag == tag || v.install_dir.eq_ignore_ascii_case(&dir_str))
+                    {
+                        let size_bytes = fs::metadata(&exe).map(|m| m.len()).unwrap_or(0);
+                        exp_proj.installed_versions.push(InstalledProjectVersion {
+                            tag,
+                            install_dir: dir_str,
+                            installed_at: Local::now().to_rfc3339(),
+                            executable_path: exe.to_string_lossy().to_string(),
+                            sha256: None,
+                            size_bytes,
+                        });
+                    }
+                }
+            }
+        }
+    }
+
     projects
 }
 

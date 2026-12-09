@@ -258,7 +258,7 @@ export function ModsPage({ snapshot, diagnostics, onRefresh, onToast }: ModsPage
                   'Nexus Execution Mode & Adaptive Streaming (RAM + VRAM + NVMe)',
                 )}
               </h3>
-              <StatusBadge tone="info">v1.0.10</StatusBadge>
+              <StatusBadge tone="info">v1.0.11</StatusBadge>
             </div>
             <p className="text-xs text-[#D4D4D8]">
               {tr(
@@ -368,6 +368,42 @@ export function ModsPage({ snapshot, diagnostics, onRefresh, onToast }: ModsPage
                 { value: '100', label: '100 GB' },
               ]}
             />
+            <div className="rounded-xl bg-[#09090F] border border-white/10 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+              <div>
+                <div className="font-semibold text-[#F4F4F5]">
+                  {tr('Spin Wait Experimental (`LARP_WAIT_SPIN_US`)', 'Experimental Spin Wait (`LARP_WAIT_SPIN_US`)')}
+                </div>
+                <div className="text-[11px] text-[#A1A1AA]">
+                  {tr(
+                    'Opt-in experimental (0 = padrão off, máx 200 µs em waits.rs). Requer benchmark A/B no seu processador antes de declarar benefício.',
+                    'Experimental opt-in (0 = default off, max 200 µs in waits.rs). Requires host A/B benchmarking before claiming gains.',
+                  )}
+                </div>
+              </div>
+              <SegmentedControl
+                size="sm"
+                value={String(config.experimental_wait_spin_us || 0)}
+                disabled={busy || running_status.running || config.execution_mode === 'original'}
+                onChange={async (v) => {
+                  try {
+                    setBusy(true);
+                    await api.saveLauncherConfig({ ...config, experimental_wait_spin_us: Number(v) });
+                    await onRefresh();
+                  } catch (e) {
+                    onToast('error', formatError(e));
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                options={[
+                  { value: '0', label: 'Off (0)' },
+                  { value: '25', label: '25 µs' },
+                  { value: '50', label: '50 µs' },
+                  { value: '100', label: '100 µs' },
+                ]}
+              />
+            </div>
+
             {streamingPlan && (
               <div className="rounded-xl bg-[#09090F] border border-white/10 p-2.5 text-[11px] space-y-1 text-[#D4D4D8]">
                 <div className="flex flex-wrap gap-2">
@@ -387,9 +423,14 @@ export function ModsPage({ snapshot, diagnostics, onRefresh, onToast }: ModsPage
                   </span>
                 </div>
                 <div className="text-[#A1A1AA]">
-                  WDDM: {streamingPlan.wddm_budget_mb} MB · NVMe livre: {streamingPlan.nvme_free_gb.toFixed(1)} GB (teto seguro: {streamingPlan.nvme_safe_cap_gb} GB)
+                  {tr('Orçamento WDDM:', 'WDDM Budget:')} {streamingPlan.wddm_budget_mb} MB ·{' '}
+                  {tr('NVMe livre:', 'Free NVMe:')} {streamingPlan.nvme_free_gb.toFixed(1)} GB (
+                  {tr('teto seguro:', 'safe cap:')} {streamingPlan.nvme_safe_cap_gb} GB)
                   {streamingPlan.recommended_wait_spin_us ? ` · WAIT_SPIN=${streamingPlan.recommended_wait_spin_us}µs` : ''}
                 </div>
+                {hardware.dxgi_memory?.scope_note && (
+                  <div className="text-[10px] text-[#71717A]">{hardware.dxgi_memory.scope_note}</div>
+                )}
               </div>
             )}
           </div>
@@ -427,8 +468,11 @@ export function ModsPage({ snapshot, diagnostics, onRefresh, onToast }: ModsPage
                 setBusy(false);
               }
             }}
-            label={tr('Alinhar resolução ao monitor (evita super-sampling)', 'Clamp oversized resolution to monitor')}
-            description={tr('Impede 1440p/4K em monitor 1080p via LARP_RESOLUTION quando settings.ini excede a tela.', 'Prevents wasted GPU pixels when INI exceeds monitor size.')}
+            label={tr('Alinhar swap chain ao monitor do jogo (opt-in)', 'Align swap chain to target game monitor (opt-in)')}
+            description={tr(
+              'Desligado por padrão para preservar espelhamento, display secundário maior ou supersampling/DSR intencional.',
+              'Off by default so multi-display setups, mirroring, or intentional DSR supersampling stay untouched.',
+            )}
           />
           <ToggleSwitch
             checked={config.diag_card_times || config.execution_mode === 'nexus_research'}
@@ -749,11 +793,11 @@ export function ModsPage({ snapshot, diagnostics, onRefresh, onToast }: ModsPage
         </div>
       </div>
 
-      {/* Monitor & Liberador de VRAM em 2º Plano (PC com 8 GB VRAM) */}
+      {/* Monitor & Liberador de VRAM em 2º Plano */}
       {bgVram && (bgVram.gpu_used_mb !== null || bgVram.heavy_apps.length > 0) && (
         <div
           className={`rounded-2xl border p-5 space-y-3 ${
-            is8GbOrLessVram && (bgVram.gpu_used_mb ?? 0) >= 1800
+            is8GbOrLessVram && (bgVram.non_game_vram_mb ?? 0) > 4096
               ? 'bg-gradient-to-br from-amber-500/15 to-[#11111B] border-amber-400/45'
               : 'nexus-panel'
           }`}
@@ -765,25 +809,25 @@ export function ModsPage({ snapshot, diagnostics, onRefresh, onToast }: ModsPage
                 <h3 className="text-base font-bold text-white">
                   {tr('Monitor & Liberador de VRAM em 2º Plano', 'Background VRAM Monitor & Liberator')}
                 </h3>
-                {bgVram.gpu_used_mb !== null && bgVram.gpu_total_mb !== null && (
+                {(bgVram.non_game_vram_mb ?? bgVram.gpu_used_mb) !== null && bgVram.gpu_total_mb !== null && (
                   <StatusBadge
                     tone={
-                      is8GbOrLessVram && bgVram.gpu_used_mb >= 1800
+                      is8GbOrLessVram && (bgVram.non_game_vram_mb ?? 0) > 4096
                         ? 'warning'
                         : 'success'
                     }
                   >
                     {tr(
-                      `${(bgVram.gpu_used_mb / 1024).toFixed(1)} / ${(bgVram.gpu_total_mb / 1024).toFixed(1)} GB em uso`,
-                      `${(bgVram.gpu_used_mb / 1024).toFixed(1)} / ${(bgVram.gpu_total_mb / 1024).toFixed(1)} GB in use`,
+                      `${(((bgVram.non_game_vram_mb ?? bgVram.gpu_used_mb) ?? 0) / 1024).toFixed(1)} / ${(bgVram.gpu_total_mb / 1024).toFixed(1)} GB fora do jogo`,
+                      `${(((bgVram.non_game_vram_mb ?? bgVram.gpu_used_mb) ?? 0) / 1024).toFixed(1)} / ${(bgVram.gpu_total_mb / 1024).toFixed(1)} GB non-game`,
                     )}
                   </StatusBadge>
                 )}
               </div>
               <p className="text-xs text-[#A1A1AA]">
                 {tr(
-                  'Aplicativos abertos em 2º plano (NVIDIA Broadcast, Wallpaper Engine, Overlays, navegadores) roubam até 2–3 GB de VRAM da sua RTX/RX antes do jogo abrir, encolhendo o orçamento do WDDM e causando engasgos no PCIe.',
-                  'Background apps (NVIDIA Broadcast, Wallpaper Engine, Overlays, browsers) reserve up to 2–3 GB of VRAM before the game launches, shrinking WDDM budget and causing PCIe stutters.',
+                  'Alerta na Tela Inicial só aparece acima de 4 GB ocupados fora do jogo. Apps gráficos em 2º plano podem ser fechados aqui.',
+                  'Home banner alerts only above 4 GB non-game VRAM. Close heavy background GPU apps below.',
                 )}
               </p>
             </div>
@@ -1055,7 +1099,7 @@ export function ModsPage({ snapshot, diagnostics, onRefresh, onToast }: ModsPage
                   {is8GbOrLessVram || config.mod_shader_kept_mips_mb === 0
                     ? 'auto (nativo LARP ~297 MB)'
                     : config.mod_shader_kept_mips_mb} · Dualidade:{' '}
-                  {config.mod_shader_isolate_cache_by_version ? 'Isolado (c/ pré-seed)' : 'Pool Compartilhado (ON)'}
+                  {config.mod_shader_isolate_cache_by_version ? tr('Isolado (c/ pré-seed)', 'Isolated (w/ pre-seed)') : tr('Pool Compartilhado (ON)', 'Shared Pool (ON)')}
                 </div>
                 <div>
                   • LARP_TRAINER={config.larp_trainer_enabled ? '1' : '0'} · LARP_HDR={config.larp_hdr_enabled ? '1' : '0'}
@@ -1302,6 +1346,16 @@ export function ModsPage({ snapshot, diagnostics, onRefresh, onToast }: ModsPage
           </div>
         </div>
 
+        {activeEdition !== 'amd' ? (
+          <div className="rounded-xl bg-[#09090F] border border-white/10 p-3.5 text-xs text-[#A1A1AA] flex flex-wrap items-center justify-between gap-2">
+            <span>
+              {tr(
+                'Opções exclusivas AMD (`LARP_COMPILER_GUARD`, `LARP_PIPELINE_HOLD=drawn`, `XeSS 2× / FSR 2×`, `LARP_ANTILAG2`) permanecem desativadas e NÃO são injetadas enquanto a Edição NVIDIA estiver selecionada.',
+                'AMD-exclusive options (`LARP_COMPILER_GUARD`, `LARP_PIPELINE_HOLD=drawn`, `XeSS 2× / FSR 2×`, `LARP_ANTILAG2`) stay inactive and are NOT injected while NVIDIA Edition is active.',
+              )}
+            </span>
+          </div>
+        ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div className="rounded-xl bg-[#09090F] border border-white/10 p-3.5 space-y-2.5">
             <ToggleSwitch
@@ -1394,6 +1448,7 @@ export function ModsPage({ snapshot, diagnostics, onRefresh, onToast }: ModsPage
             />
           </div>
         </div>
+        )}
       </div>
     </div>
   );

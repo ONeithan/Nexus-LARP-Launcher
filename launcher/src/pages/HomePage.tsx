@@ -108,6 +108,8 @@ export function HomePage({
   const [discordModalOpen, setDiscordModalOpen] = useState(false);
   const [discordAppIdDraft, setDiscordAppIdDraft] = useState(snapshot.config.discord_app_id || '');
   const [bgVram, setBgVram] = useState<BackgroundVramReport | null>(null);
+  const [pagerFixJustApplied, setPagerFixJustApplied] = useState(false);
+  const [resNoticeDismissed, setResNoticeDismissed] = useState(false);
 
   const heroSrc = config.custom_cover_path
     ? convertFileSrc(config.custom_cover_path)
@@ -201,8 +203,8 @@ export function HomePage({
       onToast(
         res.success ? 'success' : 'error',
         res.success
-          ? 'Dry-run concluído sem iniciar a janela do jogo (código 0).'
-          : `Dry-run retornou código ${res.exit_code ?? '—'}.`,
+          ? tr('Dry-run concluído sem iniciar a janela do jogo (código 0).', 'Dry-run finished cleanly without launching the game window (exit 0).')
+          : tr(`Dry-run retornou código ${res.exit_code ?? '—'}.`, `Dry-run returned exit code ${res.exit_code ?? '—'}.`),
       );
     } catch (e) {
       onToast('error', formatError(e));
@@ -212,14 +214,14 @@ export function HomePage({
   }
 
   async function pickCoverImage() {
-    const picked = await api.pickFile('Selecionar imagem de capa local', [
-      { name: 'Imagens', extensions: ['png', 'jpg', 'jpeg', 'webp'] },
+    const picked = await api.pickFile(tr('Selecionar imagem de capa local', 'Select local cover image'), [
+      { name: tr('Imagens', 'Images'), extensions: ['png', 'jpg', 'jpeg', 'webp'] },
     ]);
     if (!picked) return;
     try {
       await api.saveLauncherConfig({ ...config, custom_cover_path: picked });
       await onRefresh();
-      onToast('success', 'Capa atualizada.');
+      onToast('success', tr('Capa atualizada.', 'Cover image updated.'));
     } catch (e) {
       onToast('error', formatError(e));
     }
@@ -497,67 +499,135 @@ export function HomePage({
             </div>
           )}
 
-          {((diagnostics?.telemetry.streamed_metrics.refusals_count ?? 0) >= 1000 ||
-            diagnostics?.telemetry.supersampling_mismatch) && (
-            <div className="rounded-xl bg-rose-500/15 border border-rose-400/45 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-100">
-              <div className="min-w-0 flex-1 space-y-0.5">
-                <div className="font-bold text-white">
-                  {tr(
-                    'Alerta do Último Log: Texturas recusadas / Resolução acima do monitor',
-                    'Last Session Alert: Pager Texture Refusals / Resolution Overshoot',
-                  )}
+          {(() => {
+            const hasPagerCritical =
+              Boolean(diagnostics?.findings.some((f) => f.id === 'pager-saturation-critical')) &&
+              (!diagnostics?.play_log_signature ||
+                config.dismissed_pager_log_signature !== diagnostics.play_log_signature);
+
+            if (pagerFixJustApplied) {
+              return (
+                <div className="rounded-xl bg-emerald-500/15 border border-emerald-400/45 px-3 py-2 flex items-center justify-between gap-2 text-xs text-emerald-100">
+                  <span className="flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0" />
+                    {tr(
+                      'Nexus Adaptive Streaming aplicado (3000–3200 MB em 8 GB)! O resultado será validado na próxima sessão do jogo.',
+                      'Nexus Adaptive Streaming applied (3000–3200 MB on 8 GB)! Results will be verified on your next game session.',
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setPagerFixJustApplied(false)}
+                    className="p-1 rounded-md hover:bg-white/10 text-emerald-200"
+                    title={tr('Fechar', 'Close')}
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
                 </div>
-                <div className="text-[11px] text-rose-200">
-                  {(diagnostics?.telemetry.streamed_metrics.refusals_count ?? 0) >= 1000
-                    ? tr(
-                        `${diagnostics?.telemetry.streamed_metrics.refusals_count?.toLocaleString()} recusas do pager em ${diagnostics?.telemetry.streamed_metrics.active_budget_mb?.toFixed(0) ?? '2376'} MB (causa texturas faltando pós-prólogo). `,
-                        `${diagnostics?.telemetry.streamed_metrics.refusals_count?.toLocaleString()} pager refusals at ${diagnostics?.telemetry.streamed_metrics.active_budget_mb?.toFixed(0) ?? '2376'} MB. `,
-                      )
-                    : ''}
-                  {diagnostics?.telemetry.supersampling_mismatch
-                    ? tr(
-                        `Swap chain em ${diagnostics.telemetry.configured_resolution} num monitor ${diagnostics.telemetry.monitor_resolution_from_log} (-44% GPU).`,
-                        `Swap chain ${diagnostics.telemetry.configured_resolution} on a ${diagnostics.telemetry.monitor_resolution_from_log} monitor.`,
-                      )
-                    : ''}
+              );
+            }
+
+            if (!hasPagerCritical) return null;
+
+            return (
+              <div className="rounded-xl bg-rose-500/15 border border-rose-400/45 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-100">
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="font-bold text-white">
+                    {tr(
+                      'Alerta do Último Log: Saturação do Pager (Texturas recusadas)',
+                      'Last Session Alert: Pager Saturation (Refused Textures)',
+                    )}
+                  </div>
+                  <div className="text-[11px] text-rose-200">
+                    {tr(
+                      `${diagnostics?.telemetry.streamed_metrics.refusals_count?.toLocaleString('pt-BR')} recusas do pager em ${diagnostics?.telemetry.streamed_metrics.active_budget_mb?.toFixed(0) ?? '2376'} MB (causa texturas faltando pós-prólogo). Não altera sua resolução.`,
+                      `${diagnostics?.telemetry.streamed_metrics.refusals_count?.toLocaleString('en-US')} pager refusals at ${diagnostics?.telemetry.streamed_metrics.active_budget_mb?.toFixed(0) ?? '2376'} MB (causes missing textures post-prologue). Leaves resolution untouched.`,
+                    )}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    disabled={busy || running_status.running}
+                    onClick={async () => {
+                      try {
+                        setBusy(true);
+                        await api.applyRecommendedStreamingFix(
+                          false,
+                          diagnostics?.play_log_signature ?? null,
+                        );
+                        setPagerFixJustApplied(true);
+                        await onRefresh();
+                        onToast(
+                          'success',
+                          tr(
+                            'Nexus Adaptive Streaming (3000–3200 MB) aplicado sem alterar sua resolução!',
+                            'Nexus Adaptive Streaming (3000–3200 MB) applied without changing resolution!',
+                          ),
+                        );
+                      } catch (e) {
+                        onToast('error', formatError(e));
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded-lg text-[11px] font-bold bg-rose-500/25 hover:bg-rose-500/40 border border-rose-400/50 text-white shrink-0 disabled:opacity-40"
+                  >
+                    {tr('Corrigir Texturas (1 Clique)', 'Fix Textures (1 Click)')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (diagnostics?.play_log_signature) {
+                        api.dismissPagerBanner(diagnostics.play_log_signature).then(() => onRefresh()).catch(() => {});
+                      }
+                    }}
+                    className="p-1.5 rounded-lg hover:bg-white/10 text-rose-200"
+                    title={tr('Dispensar alerta para este log', 'Dismiss alert for this log')}
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
                 </div>
               </div>
-              <button
-                type="button"
-                disabled={busy || running_status.running}
-                onClick={async () => {
-                  try {
-                    setBusy(true);
-                    await api.applyRecommendedStreamingFix();
-                    await onRefresh();
-                    onToast(
-                      'success',
-                      tr(
-                        'Nexus Adaptive Streaming (3000–3200 MB) + Resolução nativa do monitor aplicados!',
-                        'Nexus Adaptive Streaming & monitor resolution alignment applied!',
-                      ),
-                    );
-                  } catch (e) {
-                    onToast('error', formatError(e));
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-                className="px-3 py-1.5 rounded-lg text-[11px] font-bold bg-rose-500/25 hover:bg-rose-500/40 border border-rose-400/50 text-white shrink-0 disabled:opacity-40"
-              >
-                {tr('Corrigir Texturas & Resolução (1 Clique)', 'Fix Textures & Resolution')}
-              </button>
+            );
+          })()}
+
+          {diagnostics?.telemetry.supersampling_mismatch && !resNoticeDismissed && (
+            <div className="rounded-xl bg-sky-500/10 border border-sky-400/35 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-sky-100">
+              <span className="min-w-0 flex-1">
+                {tr(
+                  `Swap chain ${diagnostics.telemetry.configured_resolution} num monitor ${diagnostics.telemetry.monitor_resolution_from_log} (+77,78% pixels). Se estiver usando monitor secundário/espelhamento ou DSR intencional, pode manter.`,
+                  `Swap chain ${diagnostics.telemetry.configured_resolution} on a ${diagnostics.telemetry.monitor_resolution_from_log} display (+77.78% pixels). Safe to ignore when using a larger secondary display, mirroring, or intentional DSR.`,
+                )}
+              </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('settings')}
+                  className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-sky-100"
+                >
+                  {tr('Monitores', 'Monitors')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setResNoticeDismissed(true)}
+                  className="p-1 rounded-md hover:bg-white/10 text-sky-200"
+                  title={tr('Fechar', 'Close')}
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
           )}
 
           {hardware.gpu.vram_mb > 0 &&
             hardware.gpu.vram_mb <= 8500 &&
-            (bgVram?.gpu_used_mb ?? 0) >= 1800 && (
+            (bgVram?.non_game_vram_mb ?? 0) > 4096 && (
               <div className="rounded-xl bg-amber-500/10 border border-amber-400/35 px-3 py-1.5 flex items-center justify-between gap-2 text-xs text-amber-200">
                 <span>
                   {tr(
-                    `VRAM alta em 2º plano: ${((bgVram?.gpu_used_mb ?? 0) / 1024).toFixed(1)} GB já usados antes de abrir o jogo (${bgVram?.heavy_apps.length ?? 0} apps gráficos detectados).`,
-                    `High background VRAM: ${((bgVram?.gpu_used_mb ?? 0) / 1024).toFixed(1)} GB already in use before launch.`,
+                    `VRAM alta em 2º plano (> 4 GB): ${((bgVram?.non_game_vram_mb ?? 0) / 1024).toFixed(1)} GB em uso fora do jogo (${bgVram?.heavy_apps.length ?? 0} apps gráficos detectados).`,
+                    `High non-game VRAM (> 4 GB): ${((bgVram?.non_game_vram_mb ?? 0) / 1024).toFixed(1)} GB in use outside the game.`,
                   )}
                 </span>
                 <button
@@ -764,10 +834,10 @@ export function HomePage({
         <section className="nexus-panel rounded-2xl p-4 space-y-2.5">
           <div className="flex items-center justify-between text-xs font-semibold text-[#F4F4F5]">
             <span className="flex items-center gap-2">
-              <Terminal className="w-4 h-4 text-[#A78BFA]" /> Prévia Técnica Exata de Inicialização
+              <Terminal className="w-4 h-4 text-[#A78BFA]" /> {tr('Prévia Técnica Exata de Inicialização', 'Exact Launch Command Preview')}
             </span>
             <button type="button" onClick={() => setPreviewOpen(false)} className="text-[#A1A1AA] hover:text-white">
-              Fechar
+              {tr('Fechar', 'Close')}
             </button>
           </div>
           <div className="bg-[#09090F] border border-white/10 rounded-xl p-2.5 font-mono text-xs text-emerald-300 overflow-x-auto">
@@ -876,92 +946,112 @@ export function HomePage({
         </button>
       </section>
 
-      {/* Campo Dedicado na Tela Inicial: Monitoramento Contínuo de Atualizações do LARP */}
+      {/* Campo Dedicado na Tela Inicial: Central de Atualizações (LARP + Nexus Launcher) */}
       <section
-        className={`rounded-xl border px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs ${
-          updateState.availableUpdate
+        className={`rounded-xl border px-4 py-3 space-y-2 text-xs ${
+          updateState.availableUpdate || launcherUpdate?.update_available
             ? 'bg-gradient-to-r from-amber-500/15 via-[#8B5CF6]/15 to-[#11111B] border-amber-400/45 shadow-[0_0_20px_rgba(245,158,11,0.12)]'
             : 'nexus-surface'
         }`}
       >
-        <div className="flex items-center gap-2.5 min-w-0">
-          {updateState.checking ? (
-            <RefreshCw className="w-4 h-4 text-[#A78BFA] animate-spin shrink-0" />
-          ) : updateState.availableUpdate ? (
-            <Download className="w-4 h-4 text-amber-300 shrink-0" />
-          ) : (
-            <CheckCircle2 className="w-4 h-4 text-[#34D399] shrink-0" />
-          )}
-          <div className="min-w-0 truncate">
-            <span className="font-semibold text-[#F4F4F5]">
-              {tr('Atualizações do LARP', 'LARP Updates')}:
-            </span>{' '}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
             {updateState.checking ? (
-              <span className="text-[#D4D4D8]">
-                {tr('Verificando novas versões no GitHub...', 'Checking GitHub for new releases...')}
-              </span>
-            ) : updateState.availableUpdate ? (
-              <span className="text-amber-200 font-medium">
-                {tr(
-                  `Nova versão disponível (${larp_validation.build_info?.version ?? '—'} → ${updateState.availableUpdate.tag_name})`,
-                  `New version available (${larp_validation.build_info?.version ?? '—'} → ${updateState.availableUpdate.tag_name})`,
-                )}
-              </span>
-            ) : updateState.error ? (
-              <span className="text-[#A1A1AA]">
-                {tr('Sem conexão no momento para checar updates.', 'Unable to reach GitHub right now.')}
-              </span>
+              <RefreshCw className="w-4 h-4 text-[#A78BFA] animate-spin shrink-0" />
+            ) : updateState.availableUpdate || launcherUpdate?.update_available ? (
+              <Download className="w-4 h-4 text-amber-300 shrink-0" />
             ) : (
-              <span className="text-[#D4D4D8]">
-                {tr(
-                  `Atualizado (${larp_validation.build_info?.version ?? '—'})`,
-                  `Up to date (${larp_validation.build_info?.version ?? '—'})`,
-                )}
-                {updateState.lastCheckedAt && (
+              <CheckCircle2 className="w-4 h-4 text-[#34D399] shrink-0" />
+            )}
+            <div className="min-w-0 space-y-0.5">
+              <div className="truncate">
+                <span className="font-semibold text-[#F4F4F5]">
+                  {tr('Atualizações do LARP', 'LARP Updates')}:
+                </span>{' '}
+                {updateState.checking ? (
+                  <span className="text-[#D4D4D8]">
+                    {tr('Verificando novas versões no GitHub...', 'Checking GitHub for new releases...')}
+                  </span>
+                ) : updateState.availableUpdate ? (
+                  <span className="text-amber-200 font-semibold">
+                    {tr(
+                      `Nova versão do LARP disponível (${larp_validation.build_info?.version ?? '—'} → ${updateState.availableUpdate.tag_name})`,
+                      `New LARP release available (${larp_validation.build_info?.version ?? '—'} → ${updateState.availableUpdate.tag_name})`,
+                    )}
+                  </span>
+                ) : updateState.error ? (
                   <span className="text-[#A1A1AA]">
-                    {' '}
-                    · {tr('Última verificação:', 'Last check:')}{' '}
-                    {new Date(updateState.lastCheckedAt).toLocaleTimeString(lang === 'en-US' ? 'en-US' : 'pt-BR', {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
+                    {tr('Sem conexão no momento para checar updates.', 'Unable to reach GitHub right now.')}
+                  </span>
+                ) : (
+                  <span className="text-[#D4D4D8]">
+                    {tr(
+                      `LARP atualizado (${larp_validation.build_info?.version ?? '—'})`,
+                      `LARP up to date (${larp_validation.build_info?.version ?? '—'})`,
+                    )}
                   </span>
                 )}
-              </span>
-            )}
+              </div>
+              <div className="truncate text-[11px]">
+                <span className="font-semibold text-[#A1A1AA]">
+                  {tr('Nexus Launcher', 'Nexus Launcher')}:
+                </span>{' '}
+                {launcherUpdate?.update_available ? (
+                  <span className="text-emerald-300 font-semibold">
+                    {tr(
+                      `Nova versão disponível (${launcherUpdate.current_version} → ${launcherUpdate.latest_version}) — clique para instalar com confirmação`,
+                      `New launcher release available (${launcherUpdate.current_version} → ${launcherUpdate.latest_version}) — click to review & install`,
+                    )}
+                  </span>
+                ) : (
+                  <span className="text-[#A1A1AA]">
+                    {tr('Atualizado', 'Up to date')}
+                    {updateState.lastCheckedAt && (
+                      <>
+                        {' '}· {tr('Última verificação:', 'Last check:')}{' '}
+                        {new Date(updateState.lastCheckedAt).toLocaleTimeString(
+                          lang === 'en-US' ? 'en-US' : 'pt-BR',
+                          { hour: '2-digit', minute: '2-digit' },
+                        )}
+                      </>
+                    )}
+                  </span>
+                )}
+              </div>
+            </div>
           </div>
-        </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          {launcherUpdate?.update_available && (
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {launcherUpdate?.update_available && (
+              <button
+                type="button"
+                onClick={onApplyLauncherUpdate}
+                className="px-3 py-1.5 rounded-lg font-semibold bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 hover:bg-emerald-500/30 flex items-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5" />
+                {tr(`Atualizar Launcher ${launcherUpdate.latest_version}`, `Update Launcher ${launcherUpdate.latest_version}`)}
+              </button>
+            )}
+            {updateState.availableUpdate && (
+              <button
+                type="button"
+                onClick={() => onNavigate('updates')}
+                className="nexus-play-glow px-3.5 py-1.5 rounded-lg font-semibold text-white flex items-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5" />
+                {tr(`Atualizar LARP (${updateState.availableUpdate.tag_name})`, `Update LARP (${updateState.availableUpdate.tag_name})`)}
+              </button>
+            )}
             <button
               type="button"
-              onClick={onApplyLauncherUpdate}
-              className="px-3 py-1.5 rounded-lg font-semibold bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 hover:bg-emerald-500/30 flex items-center gap-1.5"
+              disabled={updateState.checking}
+              onClick={() => onCheckUpdates()}
+              className="px-3 py-1.5 rounded-lg bg-[#09090F] border border-white/15 hover:border-[#8B5CF6] text-[#F4F4F5] font-medium flex items-center gap-1.5 disabled:opacity-40"
             >
-              <Download className="w-3.5 h-3.5" />
-              {tr(`Atualizar Launcher ${launcherUpdate.latest_version}`, `Update Launcher ${launcherUpdate.latest_version}`)}
+              <RefreshCw className={`w-3.5 h-3.5 ${updateState.checking ? 'animate-spin' : ''}`} />
+              {tr('Verificar', 'Check')}
             </button>
-          )}
-          {updateState.availableUpdate && (
-            <button
-              type="button"
-              onClick={() => onNavigate('updates')}
-              className="nexus-play-glow px-3.5 py-1.5 rounded-lg font-semibold text-white flex items-center gap-1.5"
-            >
-              <Download className="w-3.5 h-3.5" />
-              {tr('Atualizar agora', 'Update now')}
-            </button>
-          )}
-          <button
-            type="button"
-            disabled={updateState.checking}
-            onClick={() => onCheckUpdates()}
-            className="px-3 py-1.5 rounded-lg bg-[#09090F] border border-white/15 hover:border-[#8B5CF6] text-[#F4F4F5] font-medium flex items-center gap-1.5 disabled:opacity-40"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${updateState.checking ? 'animate-spin' : ''}`} />
-            {tr('Verificar', 'Check')}
-          </button>
+          </div>
         </div>
       </section>
 
@@ -1180,11 +1270,11 @@ export function HomePage({
               Dry-run LARP (exit {dryRun.exit_code ?? '—'})
             </span>
             <button type="button" onClick={() => setDryRun(null)} className="underline">
-              Fechar
+              {tr('Fechar', 'Close')}
             </button>
           </div>
           <pre className="whitespace-pre-wrap font-mono text-[11px] max-h-24 overflow-y-auto mt-1">
-            {dryRun.output || '(sem saída)'}
+            {dryRun.output || tr('(sem saída)', '(no output)')}
           </pre>
         </section>
       )}

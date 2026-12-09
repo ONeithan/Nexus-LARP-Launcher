@@ -384,26 +384,27 @@ pub fn build_adaptive_streaming_plan_for_config(cfg: &LauncherConfig) -> Adaptiv
         .map(|d| (d.local_budget_mb, d.local_usage_mb))
         .unwrap_or((0, 0));
 
-    let hw = crate::hardware::detect_hardware(larp_dir.to_string_lossy().as_ref(), &cfg.game_dir);
-    let nvme_free_gb = hw
-        .larp_storage
-        .as_ref()
-        .or(hw.game_storage.as_ref())
-        .map(|s| s.free_gb)
+    let nvme_free_gb = crate::hardware::detect_storage_free_gb_fast(&runtime_dir_str)
+        .or_else(|| crate::hardware::detect_storage_free_gb_fast(&cfg.game_dir))
         .unwrap_or(187.0);
 
-    let bg_report = crate::hardware::inspect_background_vram();
-    let diag = crate::diagnostics::analyze_logs(
-        &runtime_dir_str,
-        &val.effective_data_dir,
-        &val.effective_cache_dir,
-        &title_id,
-    );
-    let pager_refusals_last_run = diag
-        .telemetry
+    let monitors = crate::hardware::list_monitors();
+    let (resolved_monitor, _) =
+        crate::hardware::resolve_target_monitor(&cfg.game_monitor_id, &monitors);
+    let (monitor_width, monitor_height, target_monitor_name) = resolved_monitor
+        .map(|m| (m.width, m.height, Some(m.friendly_name)))
+        .unwrap_or((1920, 1080, None));
+
+    // Leitura leve direta do play.log sem disparar PowerShell/nv-profile durante previews
+    let play_log_text = std::fs::read_to_string(larp_dir.join("logs").join("play.log"))
+        .map(|s| crate::diagnostics::strip_ansi(&s))
+        .unwrap_or_default();
+    let log_summary = crate::diagnostics::extract_telemetry(&play_log_text, None);
+    let pager_refusals_last_run = log_summary.streamed_refusals_count.unwrap_or(0);
+    let last_stream_budget_mb = log_summary
         .streamed_metrics
-        .refusals_count
-        .unwrap_or(0);
+        .active_budget_mb
+        .map(|b| b.round() as u64);
 
     compute_adaptive_streaming_plan(&AdaptiveStreamingInput {
         gpu_vram_mb,
@@ -411,17 +412,20 @@ pub fn build_adaptive_streaming_plan_for_config(cfg: &LauncherConfig) -> Adaptiv
         wddm_budget_mb: if wddm_budget_mb > 0 {
             wddm_budget_mb
         } else {
-            diag.telemetry.vram_budget_mb.unwrap_or(0)
+            log_summary.vram_budget_mb.unwrap_or(0)
         },
         wddm_used_mb,
-        background_vram_mb: bg_report.gpu_used_mb,
-        monitor_width: hw.monitor_width,
-        monitor_height: hw.monitor_height,
+        background_vram_mb: None,
+        monitor_width,
+        monitor_height,
+        target_monitor_name,
         configured_resolution,
         nvme_free_gb,
         nvme_cache_limit_gb: cfg.nvme_cache_limit_gb,
         memory_profile: cfg.memory_profile.clone(),
         pager_refusals_last_run,
+        last_stream_budget_mb,
+        experimental_wait_spin_us: cfg.experimental_wait_spin_us,
     })
 }
 
@@ -909,8 +913,10 @@ pub fn build_launch_preview(cfg: &LauncherConfig, execute: bool) -> LaunchPrevie
                     } else {
                         env_vars.push(("LARP_RESOLUTION".to_string(), clamped.clone()));
                     }
+                    let over = plan.pixel_overshoot_pct.unwrap_or(0.0);
+                    let red = plan.pixel_reduction_pct.unwrap_or(0.0);
                     resolution_clamped_msg = Some(format!(
-                        "Auto-ajuste de resolução: settings.ini estava em {} acima do monitor {} — limitado para {} via LARP_RESOLUTION para eliminar 44%+ de desperdício de GPU/VRAM.",
+                        "Auto-ajuste de resolução: swap chain configurada em {} (+{over:.2}% pixels acima do monitor {}); alinhada para {} via LARP_RESOLUTION (redução de {red:.2}% dos pixels).",
                         plan.configured_resolution, plan.monitor_resolution, clamped
                     ));
                 }

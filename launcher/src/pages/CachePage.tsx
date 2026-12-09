@@ -57,17 +57,25 @@ export function CachePage({
   }, [snapshot.config.larp_dir, snapshot.config.persistent_cache_dir]);
 
   function handleNvHeap(mb: number | null) {
-    const label = mb ? `${mb} MiB` : 'remover perfil (voltar ao padrão 512 MiB)';
+    const label = mb
+      ? `${mb} MiB`
+      : tr('remover perfil (voltar ao padrão 512 MiB)', 'remove profile (revert to 512 MiB default)');
     onAskModal({
-      title: 'Autorizar alteração do NVIDIA Shader Heap (UAC)',
-      body: `Executa pontualmente "larp.exe nv-profile ${mb ? `--mb ${mb}` : '--remove'}" como Administrador para configurar ${label}. O Nexus continua rodando sem privilégios administrativos.`,
+      title: tr(
+        'Autorizar alteração do NVIDIA Shader Heap (UAC)',
+        'Authorize NVIDIA Shader Heap change (UAC)',
+      ),
+      body: tr(
+        `Executa pontualmente "larp.exe nv-profile ${mb ? `--mb ${mb}` : '--remove'}" como Administrador para configurar ${label}. O Nexus continua rodando sem privilégios administrativos.`,
+        `Runs "larp.exe nv-profile ${mb ? `--mb ${mb}` : '--remove'}" once as Administrator to set ${label}. Nexus itself stays non-elevated.`,
+      ),
       onConfirm: async () => {
         try {
           setBusy(true);
           const res = await api.setNvShaderHeap(mb);
           await reload();
           await onRefresh();
-          onToast('success', `NVIDIA Shader Heap confirmado: ${res.raw_output}`);
+          onToast('success', tr(`NVIDIA Shader Heap confirmado: ${res.raw_output}`, `NVIDIA Shader Heap confirmed: ${res.raw_output}`));
         } catch (e) {
           onToast('error', formatError(e));
         } finally {
@@ -79,14 +87,17 @@ export function CachePage({
 
   function handleClearCategory(id: string, label: string, sizeBytes: number) {
     onAskModal({
-      title: `Limpar ${label}?`,
-      body: `Deseja remover "${label}" (${formatBytes(sizeBytes)})? Seus saves não serão tocados, mas shaders/pipelines limpos precisarão ser recompilados ao abrir o jogo.`,
+      title: tr(`Limpar ${label}?`, `Clear ${label}?`),
+      body: tr(
+        `Deseja remover "${label}" (${formatBytes(sizeBytes)})? Seus saves não serão tocados, mas shaders/pipelines limpos precisarão ser recompilados ao abrir o jogo.`,
+        `Remove "${label}" (${formatBytes(sizeBytes)})? Your saves remain untouched, though cleared shaders/pipelines will recompile on next game launch.`,
+      ),
       onConfirm: async () => {
         try {
           setBusy(true);
           const freed = await api.clearCacheCategory(id);
           await reload();
-          onToast('success', `${label} limpo (${formatBytes(freed)} liberados).`);
+          onToast('success', tr(`${label} limpo (${formatBytes(freed)} liberados).`, `${label} cleared (${formatBytes(freed)} freed).`));
         } catch (e) {
           onToast('error', formatError(e));
         } finally {

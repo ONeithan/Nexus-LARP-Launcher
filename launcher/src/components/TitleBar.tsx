@@ -139,7 +139,7 @@ export function TitleBar({
         <button
           type="button"
           onClick={onToggleRoomMode}
-          title={tr('Alternar Modo TV / Controle (F11)', 'Toggle TV / Couch Mode (F11)')}
+          title={tr('Alternar Modo Game Picture (tela cheia p/ controle · F11)', 'Toggle Game Picture Mode (fullscreen controller UI · F11)')}
           className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold border transition-all ${
             roomMode
               ? 'bg-gradient-to-r from-[#8B5CF6] to-[#6366F1] text-white border-violet-400/50 shadow-[0_0_14px_rgba(139,92,246,0.45)]'
@@ -148,7 +148,7 @@ export function TitleBar({
         >
           <MonitorPlay className="w-3.5 h-3.5" />
           <span className="hidden md:inline">
-            {roomMode ? tr('Sair Modo TV', 'Exit TV Mode') : tr('Modo TV', 'TV Mode')}
+            {roomMode ? tr('Sair Game Picture', 'Exit Game Picture') : tr('Game Picture', 'Game Picture')}
           </span>
         </button>
 

@@ -2,6 +2,40 @@
 
 Todas as alterações relevantes deste projeto estão documentadas em ordem cronológica reversa.
 
+## [1.0.11] (Canal Experimental `v1.3.0-exp.1`, Auditoria V1.0.10, Modo Game Picture, Multi-Monitor & 100% `en-US`) - 2026-12-09
+
+### Correções internas do motor (canal experimental isolado `v1.3.0-exp.1`)
+- **Toolchain isolada configurada sem alteração global do SO**: `stable-x86_64-pc-windows-msvc 1.100.1`, Microsoft `DXC v1.10.2611`, `LLVM 23.1.7` (`clang-cl`, `lld-link`, `llvm-lib`), `xwin 0.10.0` (Windows SDK `10.0.26100` + MSVC CRT) e `PresentMon 2.6.1 x64`.
+- **Build experimental `v1.3.0-exp.1` (`engines\nexus-larp-exp\v1.3.0-exp.1\`)**: compilada a partir do upstream `larpcity/larp main` (`commit 1243a7b09f00129114726d15fea8db49b944b666`), incorporando **PR `#2811` (`038c34ec` — correção de objetos pretos / flickering em mesh shaders NVIDIA)** e correções pós-`v1.3.0` (`#432`, `#3758`, `#3986`, `#3951`, `#4414`, `#4418`, `#4420`, `#4434`, `#4179`, `#3586`), além de `155` artefatos `bin\shader-replace\*` (`86 .dxil`, `64 .views`, `5 .interface`). Instalação `v1.3.0` original preservada intacta e cache invalidado seletivamente por hash BLAKE3 / driver sem tocar em saves.
+
+### Otimizações externas do launcher & Auditoria Técnica (`hardware.rs`, `adaptive_streaming.rs`, `effective_settings.rs`, `diagnostics.rs`, `process.rs`)
+- **Telemetria VRAM corrigida**: adicionado `scope_note` em `DxgiMemorySnapshot` esclarecendo o escopo de `IDXGIAdapter3::QueryVideoMemoryInfo` no processo chamador + leitura **PDH `\GPU Process Memory(*)\Local Usage`** para separar `game_process_vram_mb` de `non_game_vram_mb`; alerta da Home agora dispara apenas quando `non_game_vram_mb > 4096 MB` (> 4 GB fora do jogo).
+- **Matemática de resolução & Swap Chain vs Render Interno**: corrigida documentação e cálculos (`2560x1440` tem **`+77.78%` pixels** vs `1920x1080`; reduzir para `1080p` corta **`-43.75%`** pixels); adicionado `internal_render_resolution` em `diagnostics.rs`; `auto_clamp_oversized_resolution` agora inicia `false` para não bloquear espelhamento, projetor ou DSR/DLDSR; banner do pager calibrado para não gerar alarme em sessões saudáveis (`2.200` recusas @ `3200 MB`) e desacoplado do clamp de resolução.
+- **`LARP_WAIT_SPIN_US` opt-in & Handoff de Foco/Cursor**: mantido em `0` por padrão (`experimental_wait_spin_us: Option<u32>`) até medição A/B; spawn do jogo movido para fora da thread GUI (elimina cursor ocupado prolongado) e posicionamento/foco via `route_game_window_to_monitor_and_focus` (sem roubo contínuo de foco no Pause/Config).
+
+### Interface, Game Picture, Multi-Monitor & 100% `en-US`
+- **Seletor Multi-Monitor c/ Fallback Primário (`hardware.rs`, `SettingsPage.tsx`, `lib.rs`, `process.rs`)**: seleção independente de monitor para **Launcher**, **Jogo** e **Game Picture** via `list_monitors` / `resolve_target_monitor`, retornando automaticamente ao monitor primário do Windows se o display salvo estiver desconectado; launcher configurado para iniciar sempre maximizado (`always_start_maximized: true` padrão).
+- **Modo Game Picture (`GamePictureMode.tsx`, `TitleBar.tsx`, `App.tsx`)**: interface fullscreen estilo console navegável 100% via gamepad XInput e teclado (`Play`, `Profiles & Mods`, `Engines`, `Displays & Screen`, `Updates`).
+- **Home, Mods & `en-US` 100% (`HomePage.tsx`, `ModsPage.tsx`, `WhatsNewModal.tsx`, `check-i18n.mjs`)**: cards de atualização LARP + Launcher agrupados na Home; banner de texturas ocultado/confirmado por assinatura do `play.log`; escopo visual limpo AMD vs NVIDIA em `ModsPage`; tradução completa `pt-BR` ↔ `en-US` verificada automaticamente (`PT_KEYS=27`, `EN_KEYS=27`, `MISSING_IN_EN=0`, `EXTRA_IN_EN=0`, `UNTRANSLATED_TSX_HITS=0`).
+
+### Melhorias comprovadas (por testes automatizados & auditoria de logs)
+- Em `play.log` real pós-prólogo (`v1.0.10`), `--stream-budget 3200` reduziu recusas do `larp_gpu::pager` de **`21.871.167`** para **`2.200`** (`288,2 MB` livres no pool).
+- Build upstream `v1.3.0-exp.1` aprovou os testes unitários upstream (`user_zero_is_for_nvidia_graphics_stages_only`, `legacy_windows_blobs_are_ignored_and_incomplete_identity_reuses_only_memory`) e compilou limpo (`larp.exe` `18.168.320` bytes, `SHA-256: ac72f575f54c5b3b79d3414ad0eb2c0b3a06a3c5d14ab933ebed22b29d1186bb`).
+- Suíte backend Rust (`60 passed; 0 failed; 1 ignored`), `npx tsc --noEmit`, `npm run build` (`1635` módulos), `check-i18n.mjs --strict` e smoke test isolado Zero-AppData (`CONFIG_FILE=config.json`, `PORTABLE_WEBVIEW2=True`, `APPDATA_NEW_WEBVIEW2_COUNT=0`) todos aprovados.
+
+### Funcionalidades experimentais
+- Canal local `engines\nexus-larp-exp\v1.3.0-exp.1\` (upstream `main 1243a7b0` + PR `#2811`).
+- Controle `LARP_WAIT_SPIN_US` (`0 / 25 / 50`) em *Mods & Boost* / Config (`default = 0`).
+- Protocolo e script de matriz comparativa (`docs/BENCHMARK_PROTOCOL_V11.md` + `scripts/run-benchmark-matrix.ps1`).
+
+### Problemas conhecidos & Limitações restantes
+- **Meta de 30 FPS base reais em mundo aberto ainda NÃO atingida/validada:** em sessão real `v1.0.10` pós-prólogo (`1920x1080` + `DLSS Preset E`, render `960x544`, FG OFF no cálculo base), o motor ainda operou em **`18.2–23.2 FPS` (`43.1–54.8 ms/frame`, CPU `preparing 8.1–14.7 ms`, GPU `79–82%` busy, `4748–11107` draws/frame)**.
+- Alterações internas no algoritmo de retry/eviction de `larp-gpu::pager` e otimização direta do tempo `preparing` de CPU permanecem **pendentes**, dependendo primeiramente da medição A/B real de `v1.3.0-exp.1` vs `v1.3.0` original e capturas `LARP_CARD_TIMES=1` + `PresentMon`.
+- A validação A/B controlada in-game (`v1.3.0` original vs `v1.3.0-exp.1` com `2376/2700/3000/3200 MB`, `FG OFF`) ainda precisa ser executada no jogo para comprovar estabilidade, integridade visual e eventual avanço rumo aos 30 FPS base reais.
+
+### Empacotamento `dist's/v1.0.11/`
+- **`Nexus-LARP-Launcher.exe`**: `9.017.344` bytes · `SHA-256: f5ac69404b04b3baa8995121d2380d9868d0131db39640c3bfdf5475b01daff3` · `FileVersion/ProductVersion: 1.0.11` + `SHA256SUMS.txt`.
+
 ## [1.0.10] (Nexus Adaptive Streaming, Nexus Project Manager, Hardware Intelligence & Failure Forensics) - 2026-12-09
 
 ### Adicionado / Corrigido

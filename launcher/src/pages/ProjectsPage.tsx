@@ -651,10 +651,13 @@ export function ProjectsPage({
           <div className="space-y-3 text-xs">
             <div className="grid grid-cols-2 gap-2">
               {[
-                ['Executável', manifestProject.manifest.executable_rel_path || '—'],
-                ['Prefixo Env', manifestProject.manifest.env_prefix || 'Nenhum'],
-                ['Contrato Pipelines', manifestProject.manifest.pipeline_contract || 'none'],
-                ['Compartilha pasta do jogo', manifestProject.manifest.shares_larp_game_dir ? 'Sim' : 'Não (Isolado)'],
+                [tr('Executável', 'Executable'), manifestProject.manifest.executable_rel_path || '—'],
+                [tr('Prefixo Env', 'Env Prefix'), manifestProject.manifest.env_prefix || tr('Nenhum', 'None')],
+                [tr('Contrato Pipelines', 'Pipeline Contract'), manifestProject.manifest.pipeline_contract || 'none'],
+                [
+                  tr('Compartilha pasta do jogo', 'Shares Game Directory'),
+                  manifestProject.manifest.shares_larp_game_dir ? tr('Sim', 'Yes') : tr('Não (Isolado)', 'No (Isolated)'),
+                ],
               ].map(([k, v]) => (
                 <div key={k} className="bg-[#09090F] border border-white/10 rounded-xl p-2.5">
                   <div className="text-[11px] text-[#A1A1AA]">{k}</div>

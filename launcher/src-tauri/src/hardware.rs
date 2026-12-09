@@ -37,6 +37,24 @@ pub struct DxgiMemorySnapshot {
     pub local_usage_mb: u64,
     pub nonlocal_budget_mb: u64,
     pub nonlocal_usage_mb: u64,
+    #[serde(default)]
+    pub scope_note: String,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct MonitorDisplayInfo {
+    pub id: String,
+    pub friendly_name: String,
+    pub index: usize,
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+    pub work_x: i32,
+    pub work_y: i32,
+    pub work_width: i32,
+    pub work_height: i32,
+    pub is_primary: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -83,6 +101,8 @@ pub struct HardwareInfo {
     pub memory_topology: Option<MemoryTopologyInfo>,
     #[serde(default)]
     pub pcie_link: Option<PcieLinkInfo>,
+    #[serde(default)]
+    pub monitors: Vec<MonitorDisplayInfo>,
 }
 
 fn vendor_from_id(id: u32) -> String {
@@ -203,6 +223,8 @@ pub fn query_dxgi_memory_snapshot() -> Option<DxgiMemorySnapshot> {
                 } else {
                     0
                 },
+                scope_note: "Orçamento WDDM para o adaptador + consumo do processo chamador (Launcher); o consumo específico de `larp.exe` é medido via PDH GPU Process Memory / `play.log`."
+                    .to_string(),
             });
         }
     }
@@ -355,6 +377,170 @@ fn detect_monitor_resolution() -> (i32, i32) {
     (1920, 1080)
 }
 
+#[cfg(windows)]
+unsafe extern "system" fn enum_monitor_cb(
+    hmon: windows::Win32::Graphics::Gdi::HMONITOR,
+    _hdc: windows::Win32::Graphics::Gdi::HDC,
+    _rect: *mut windows::Win32::Foundation::RECT,
+    lparam: windows::Win32::Foundation::LPARAM,
+) -> windows::Win32::Foundation::BOOL {
+    use windows::Win32::Foundation::BOOL;
+    use windows::Win32::Graphics::Gdi::{
+        EnumDisplayDevicesW, GetMonitorInfoW, DISPLAY_DEVICEW, MONITORINFOEXW,
+    };
+
+    let list = &mut *(lparam.0 as *mut Vec<MonitorDisplayInfo>);
+    let mut mi = MONITORINFOEXW::default();
+    mi.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
+    if GetMonitorInfoW(hmon, &mut mi as *mut _ as *mut _).as_bool() {
+        let rc = mi.monitorInfo.rcMonitor;
+        let wk = mi.monitorInfo.rcWork;
+        let is_primary = (mi.monitorInfo.dwFlags & 1) != 0; // MONITORINFOF_PRIMARY
+        let raw_dev = String::from_utf16_lossy(&mi.szDevice)
+            .trim_end_matches('\0')
+            .trim()
+            .to_string();
+        let mut friendly = String::new();
+        let mut dd = DISPLAY_DEVICEW::default();
+        dd.cb = std::mem::size_of::<DISPLAY_DEVICEW>() as u32;
+        if EnumDisplayDevicesW(
+            windows::core::PCWSTR(mi.szDevice.as_ptr()),
+            0,
+            &mut dd,
+            0,
+        )
+        .as_bool()
+        {
+            friendly = String::from_utf16_lossy(&dd.DeviceString)
+                .trim_end_matches('\0')
+                .trim()
+                .to_string();
+        }
+        let idx = list.len() + 1;
+        let w = (rc.right - rc.left).max(640);
+        let h = (rc.bottom - rc.top).max(360);
+        let display_name = if friendly.is_empty() {
+            format!("Monitor {idx} ({w}x{h})")
+        } else {
+            format!("{friendly} ({w}x{h})")
+        };
+        list.push(MonitorDisplayInfo {
+            id: if raw_dev.is_empty() {
+                format!("DISPLAY-{idx}")
+            } else {
+                raw_dev
+            },
+            friendly_name: display_name,
+            index: idx,
+            x: rc.left,
+            y: rc.top,
+            width: w,
+            height: h,
+            work_x: wk.left,
+            work_y: wk.top,
+            work_width: (wk.right - wk.left).max(640),
+            work_height: (wk.bottom - wk.top).max(360),
+            is_primary,
+        });
+    }
+    BOOL(1)
+}
+
+#[cfg(windows)]
+pub fn list_monitors() -> Vec<MonitorDisplayInfo> {
+    use windows::Win32::Foundation::LPARAM;
+    use windows::Win32::Graphics::Gdi::EnumDisplayMonitors;
+
+    let mut list: Vec<MonitorDisplayInfo> = Vec::new();
+    unsafe {
+        let _ = EnumDisplayMonitors(
+            None,
+            None,
+            Some(enum_monitor_cb),
+            LPARAM(&mut list as *mut _ as isize),
+        );
+    }
+    list.sort_by_key(|m| (!m.is_primary, m.index));
+    list
+}
+
+#[cfg(not(windows))]
+pub fn list_monitors() -> Vec<MonitorDisplayInfo> {
+    vec![MonitorDisplayInfo {
+        id: "primary".to_string(),
+        friendly_name: "Primary Display (1920x1080)".to_string(),
+        index: 1,
+        x: 0,
+        y: 0,
+        width: 1920,
+        height: 1080,
+        work_x: 0,
+        work_y: 0,
+        work_width: 1920,
+        work_height: 1040,
+        is_primary: true,
+    }]
+}
+
+/// Resolve o monitor alvo garantindo fallback automático para o monitor padrão (primário) do Windows
+/// caso o monitor salvo esteja desconectado ou indisponível.
+pub fn resolve_target_monitor(
+    saved_id: &str,
+    monitors: &[MonitorDisplayInfo],
+) -> (Option<MonitorDisplayInfo>, bool) {
+    if monitors.is_empty() {
+        return (None, false);
+    }
+    let trimmed = saved_id.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("primary") {
+        let primary = monitors
+            .iter()
+            .find(|m| m.is_primary)
+            .cloned()
+            .or_else(|| monitors.first().cloned());
+        return (primary, false);
+    }
+    if let Some(exact) = monitors
+        .iter()
+        .find(|m| m.id.eq_ignore_ascii_case(trimmed))
+        .cloned()
+    {
+        return (Some(exact), false);
+    }
+    let fallback = monitors
+        .iter()
+        .find(|m| m.is_primary)
+        .cloned()
+        .or_else(|| monitors.first().cloned());
+    (fallback, true)
+}
+
+pub fn detect_storage_free_gb_fast(path_str: &str) -> Option<f64> {
+    if path_str.trim().is_empty() {
+        return None;
+    }
+    let p = Path::new(path_str);
+    let drive_letter = p.components().find_map(|c| {
+        let s = c.as_os_str().to_string_lossy();
+        let bytes = s.as_bytes();
+        if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+            Some((bytes[0] as char).to_ascii_uppercase())
+        } else {
+            None
+        }
+    })?;
+    let disks = Disks::new_with_refreshed_list();
+    let drive_prefix = format!("{drive_letter}:");
+    for d in disks.list() {
+        let mp = d.mount_point().to_string_lossy().to_uppercase();
+        if mp.starts_with(&drive_prefix) {
+            let free_gb = (d.available_space() as f64) / 1_073_741_824.0;
+            return Some((free_gb * 10.0).round() / 10.0);
+        }
+    }
+    None
+}
+
 pub fn detect_storage_for_path(path_str: &str) -> Option<StorageInfo> {
     if path_str.trim().is_empty() {
         return None;
@@ -455,6 +641,7 @@ pub fn detect_hardware(larp_dir: &str, game_dir: &str) -> HardwareInfo {
     gpu.driver_version = detect_gpu_driver_version();
 
     let (monitor_width, monitor_height) = detect_monitor_resolution();
+    let monitors = list_monitors();
     let dxgi_memory = query_dxgi_memory_snapshot();
     let memory_topology = detect_memory_topology();
     let pcie_link = if gpu.vendor == "NVIDIA" {
@@ -477,6 +664,7 @@ pub fn detect_hardware(larp_dir: &str, game_dir: &str) -> HardwareInfo {
         dxgi_memory,
         memory_topology,
         pcie_link,
+        monitors,
     }
 }
 
@@ -496,6 +684,14 @@ pub struct BackgroundVramReport {
     pub gpu_used_mb: Option<u64>,
     pub gpu_total_mb: Option<u64>,
     pub gpu_free_mb: Option<u64>,
+    #[serde(default)]
+    pub game_running: bool,
+    #[serde(default)]
+    pub game_process_vram_mb: Option<u64>,
+    #[serde(default)]
+    pub non_game_vram_mb: Option<u64>,
+    #[serde(default)]
+    pub vram_measurement_source: String,
     pub heavy_apps: Vec<HeavyBackgroundApp>,
 }
 
@@ -584,15 +780,84 @@ fn query_nvidia_vram_usage() -> (Option<u64>, Option<u64>, Option<u64>) {
     (None, None, None)
 }
 
+pub fn compute_non_game_vram_mb(
+    adapter_used_mb: Option<u64>,
+    game_pid_vram_mb: Option<u64>,
+    game_running: bool,
+) -> Option<u64> {
+    match (game_running, adapter_used_mb, game_pid_vram_mb) {
+        (true, Some(total_used), Some(game_used)) => Some(total_used.saturating_sub(game_used)),
+        (true, Some(_), None) => None,
+        (true, None, _) => None,
+        (false, Some(total_used), _) => Some(total_used),
+        (false, None, _) => None,
+    }
+}
+
+#[cfg(windows)]
+fn query_pdh_game_process_vram_mb(game_pids: &[u32]) -> (Option<u64>, Option<u64>) {
+    if game_pids.is_empty() {
+        return (None, None);
+    }
+    let pid_regex = game_pids
+        .iter()
+        .map(|p| format!("pid_{p}_"))
+        .collect::<Vec<_>>()
+        .join("|");
+    let script = format!(
+        "$game=0; (Get-Counter '\\GPU Process Memory(*)\\Local Usage' -ErrorAction SilentlyContinue).CounterSamples | Where-Object {{ $_.InstanceName -match '{pid_regex}' }} | ForEach-Object {{ $game += [math]::Round($_.CookedValue / 1MB) }}; \
+         $adp=(Get-Counter '\\GPU Adapter Memory(*)\\Dedicated Usage' -ErrorAction SilentlyContinue).CounterSamples | Measure-Object -Property CookedValue -Sum; \
+         $adpMb = if ($adp -and $adp.Sum -gt 0) {{ [math]::Round($adp.Sum / 1MB) }} else {{ -1 }}; \
+         Write-Output \"$game|$adpMb\""
+    );
+    let mut cmd = Command::new("powershell");
+    cmd.creation_flags(CREATE_NO_WINDOW)
+        .args(["-NoProfile", "-Command", &script]);
+    let Ok(out) = cmd.output() else {
+        return (None, None);
+    };
+    if !out.status.success() {
+        return (None, None);
+    }
+    let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    let parts: Vec<&str> = text.split('|').collect();
+    if parts.len() == 2 {
+        let game_mb = parts[0].trim().parse::<u64>().ok();
+        let adp_mb = parts[1]
+            .trim()
+            .parse::<i64>()
+            .ok()
+            .filter(|&v| v >= 0)
+            .map(|v| v as u64);
+        (game_mb, adp_mb)
+    } else {
+        (None, None)
+    }
+}
+
+#[cfg(not(windows))]
+fn query_pdh_game_process_vram_mb(_game_pids: &[u32]) -> (Option<u64>, Option<u64>) {
+    (None, None)
+}
+
 pub fn inspect_background_vram() -> BackgroundVramReport {
     let (gpu_used_mb, gpu_total_mb, gpu_free_mb) = query_nvidia_vram_usage();
     let mut sys = System::new();
     sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
 
+    let mut game_pids: Vec<u32> = Vec::new();
     let mut grouped: std::collections::BTreeMap<String, HeavyBackgroundApp> =
         std::collections::BTreeMap::new();
-    for (_pid, proc_) in sys.processes() {
+    for (pid, proc_) in sys.processes() {
         let raw_name = proc_.name().to_string_lossy().to_string();
+        let cmd_args: Vec<String> = proc_
+            .cmd()
+            .iter()
+            .map(|a| a.to_string_lossy().to_string())
+            .collect();
+        if crate::process::is_larp_game_process(&raw_name, &cmd_args) {
+            game_pids.push(pid.as_u32());
+        }
         let Some((canon_key, display, vram_note)) = allowlisted_vram_app_meta(&raw_name) else {
             continue;
         };
@@ -618,13 +883,34 @@ pub fn inspect_background_vram() -> BackgroundVramReport {
         entry.ram_mb = entry.ram_mb.saturating_add(ram_mb);
     }
 
+    let game_running = !game_pids.is_empty();
+    let (game_process_vram_mb, pdh_adapter_used_mb) = if game_running {
+        query_pdh_game_process_vram_mb(&game_pids)
+    } else {
+        (None, None)
+    };
+    let effective_adapter_used = gpu_used_mb.or(pdh_adapter_used_mb);
+    let non_game_vram_mb =
+        compute_non_game_vram_mb(effective_adapter_used, game_process_vram_mb, game_running);
+    let vram_measurement_source = if game_running {
+        "nvidia-smi global menos PDH GPU Process Memory (larp.exe)".to_string()
+    } else if gpu_used_mb.is_some() {
+        "nvidia-smi (uso dedicado global da GPU sem jogo aberto)".to_string()
+    } else {
+        "indisponível".to_string()
+    };
+
     let mut heavy_apps: Vec<HeavyBackgroundApp> = grouped.into_values().collect();
     heavy_apps.sort_by(|a, b| b.ram_mb.cmp(&a.ram_mb));
 
     BackgroundVramReport {
-        gpu_used_mb,
+        gpu_used_mb: effective_adapter_used,
         gpu_total_mb,
         gpu_free_mb,
+        game_running,
+        game_process_vram_mb,
+        non_game_vram_mb,
+        vram_measurement_source,
         heavy_apps,
     }
 }
@@ -749,5 +1035,54 @@ mod tests {
         ]);
         assert!(!sym.is_asymmetric_flex_mode);
         assert_eq!(sym.effective_speed_mts, Some(3200));
+    }
+
+    #[test]
+    fn non_game_vram_subtracts_game_and_respects_4gb_threshold() {
+        assert_eq!(compute_non_game_vram_mb(Some(7200), Some(6000), true), Some(1200));
+        assert_eq!(compute_non_game_vram_mb(Some(7200), None, true), None);
+        assert_eq!(compute_non_game_vram_mb(Some(4500), None, false), Some(4500));
+        assert!(compute_non_game_vram_mb(Some(1800), None, false).unwrap() <= 4096);
+    }
+
+    #[test]
+    fn monitor_resolver_falls_back_to_primary_when_saved_disconnected() {
+        let monitors = vec![
+            MonitorDisplayInfo {
+                id: "\\\\.\\DISPLAY1".into(),
+                friendly_name: "Primary".into(),
+                index: 1,
+                x: 0,
+                y: 0,
+                width: 1920,
+                height: 1080,
+                work_x: 0,
+                work_y: 0,
+                work_width: 1920,
+                work_height: 1040,
+                is_primary: true,
+            },
+            MonitorDisplayInfo {
+                id: "\\\\.\\DISPLAY2".into(),
+                friendly_name: "Secondary 4K".into(),
+                index: 2,
+                x: 1920,
+                y: 0,
+                width: 3840,
+                height: 2160,
+                work_x: 1920,
+                work_y: 0,
+                work_width: 3840,
+                work_height: 2120,
+                is_primary: false,
+            },
+        ];
+        let (sel, fell_back) = resolve_target_monitor("\\\\.\\DISPLAY2", &monitors);
+        assert!(!fell_back);
+        assert_eq!(sel.unwrap().id, "\\\\.\\DISPLAY2");
+
+        let (fb, fell_back2) = resolve_target_monitor("\\\\.\\DISPLAY99", &monitors);
+        assert!(fell_back2);
+        assert!(fb.unwrap().is_primary);
     }
 }

@@ -15,11 +15,12 @@
 
 ---
 
-## 2. Precedência Real de Configuração & Modos de Execução (`v1.0.10`)
+## 2. Precedência Real de Configuração & Modos de Execução (`v1.0.11`)
 
 1. **`Original`:** Preserva o comportamento padrão da engine selecionada — **não injeta** `--stream-budget` automático, `LARP_WAIT_SPIN_US`, `LARP_DLSS_PRESET`, nem mods de preset.
-2. **`Nexus Optimized` (Padrão):** Aplica **Nexus Adaptive Streaming** (3000–3200 MB em 8 GB com WDDM saudável, `LARP_RESOLUTION` alinhado ao monitor caso `settings.ini` exceda o monitor, `LARP_DSTORAGE_CACHE_GB` proporcional à RAM e guarda de `>= 100 GB` livres no NVMe, `LARP_DLSS_PRESET=E` em modos FPS de 8 GB e `LARP_WAIT_SPIN_US=50` apenas nos perfis `max_native_perf`/`adaptive_x3d`).
+2. **`Nexus Optimized` (Padrão):** Aplica **Nexus Adaptive Streaming** (3000–3200 MB em 8 GB com WDDM saudável), `LARP_RESOLUTION` respeitando o monitor de destino selecionado (`game_monitor_id` com fallback para monitor primário; auto-clamp desligado por padrão para não restringir espelhamento/projetor/DSR), `LARP_DSTORAGE_CACHE_GB` proporcional à RAM com guarda de `>= 100 GB` livres no NVMe, `LARP_DLSS_PRESET=E` em modos FPS de 8 GB e `LARP_WAIT_SPIN_US` **opt-in experimental (`0` por padrão)** até validação A/B.
 3. **`Nexus Research`:** Ativa **`LARP_CARD_TIMES=1`** (e `LARP_D3D12_DEBUG=1` quando marcado) emitindo aviso claro no preview de lançamento e nos diagnósticos para não confundir medições instrumentadas com benchmarks finais de FPS.
+4. **Canal `Nexus LARP Experimental (v1.3.0-exp.1)`:** Build local isolada (`upstream main 1243a7b0` + PR `#2811` `038c34ec`), descoberta automaticamente em `engines/nexus-larp-exp/` no Nexus Project Manager sem alterar a instalação original.
 
 ---
 

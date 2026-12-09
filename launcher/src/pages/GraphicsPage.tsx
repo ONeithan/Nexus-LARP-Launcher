@@ -47,16 +47,16 @@ type CategoryId =
   | 'avancadas'
   | 'experimentais';
 
-const CATEGORIES: { id: CategoryId; label: string }[] = [
-  { id: 'tela', label: 'Tela e resolução' },
-  { id: 'desempenho', label: 'Desempenho' },
-  { id: 'upscaling', label: 'Upscaling' },
-  { id: 'geracao_quadros', label: 'Geração de quadros' },
-  { id: 'qualidade', label: 'Qualidade gráfica' },
-  { id: 'memoria', label: 'Memória e streaming' },
-  { id: 'hud', label: 'HUD e câmera' },
-  { id: 'avancadas', label: 'Configurações avançadas' },
-  { id: 'experimentais', label: 'Experimentais' },
+const CATEGORIES: { id: CategoryId; label: string; labelEn: string }[] = [
+  { id: 'tela', label: 'Tela e resolução', labelEn: 'Display & resolution' },
+  { id: 'desempenho', label: 'Desempenho', labelEn: 'Performance' },
+  { id: 'upscaling', label: 'Upscaling', labelEn: 'Upscaling' },
+  { id: 'geracao_quadros', label: 'Geração de quadros', labelEn: 'Frame Generation' },
+  { id: 'qualidade', label: 'Qualidade gráfica', labelEn: 'Graphics quality' },
+  { id: 'memoria', label: 'Memória e streaming', labelEn: 'Memory & streaming' },
+  { id: 'hud', label: 'HUD e câmera', labelEn: 'HUD & camera' },
+  { id: 'avancadas', label: 'Configurações avançadas', labelEn: 'Advanced settings' },
+  { id: 'experimentais', label: 'Experimentais', labelEn: 'Experimental' },
 ];
 
 function mapItemToCategory(item: SettingOptionMeta): CategoryId {
@@ -96,10 +96,10 @@ function computeDynamicImpact(
 ): DynamicImpactResult {
   const txt = `${item.key} ${item.perf_impact_pt}`.toLowerCase();
   const val = (rawSelected || item.default_value || 'default').trim().toLowerCase();
-  let gpu = txt.includes('muito alto') ? 5 : txt.includes('gpu') || txt.includes('alto') ? 4 : txt.includes('médio') ? 3 : 1;
-  let cpu = txt.includes('cpu') ? 4 : txt.includes('frame_rate') ? 3 : 1;
-  let vram = txt.includes('vram') || txt.includes('texture') || txt.includes('budget') ? 5 : txt.includes('muito alto') ? 4 : 2;
-  let latency = txt.includes('frame_generat') || txt.includes('reflex') || txt.includes('latência') ? 4 : 1;
+  let gpu = txt.includes('muito alto') ? 5 : txt.includes('gpu') || txt.includes('alto') ? 4 : txt.includes('médio') ? 3 : 1; // i18n-internal
+  let cpu = txt.includes('cpu') ? 4 : txt.includes('frame_rate') ? 3 : 1; // i18n-internal
+  let vram = txt.includes('vram') || txt.includes('texture') || txt.includes('budget') ? 5 : txt.includes('muito alto') ? 4 : 2; // i18n-internal
+  let latency = txt.includes('frame_generat') || txt.includes('reflex') || txt.includes('latência') ? 4 : 1; // i18n-internal
 
   // Ajuste dinâmico pelo valor atualmente selecionado
   if (item.key === 'console') {
@@ -331,7 +331,7 @@ export function GraphicsPage({
         menu_style_ini,
       });
       await onRefresh();
-      onToast('success', 'Configurações gráficas gravadas com sucesso.');
+      onToast('success', tr('Configurações gráficas gravadas com sucesso.', 'Graphics settings saved successfully.'));
     } catch (e) {
       onToast('error', formatError(e));
     } finally {

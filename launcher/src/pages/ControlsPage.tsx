@@ -41,21 +41,25 @@ interface ControlsPageProps {
 interface HotspotMeta {
   id: string;
   label: string;
+  labelEn?: string;
   actionPt: string;
+  actionEn: string;
   xPct: number;
   yPct: number;
   isPressed?: (s: ControllerLiveState) => boolean;
 }
 
 const ASYMMETRIC_HOTSPOTS: HotspotMeta[] = [
-  { id: 'lb', label: 'LB', actionPt: 'Roda de armas / Atalho esquerdo', xPct: 24, yPct: 14, isPressed: (s) => s.lb },
-  { id: 'rb', label: 'RB', actionPt: 'Cobertura / Atalho direito', xPct: 76, yPct: 14, isPressed: (s) => s.rb },
-  { id: 'lt', label: 'LT', actionPt: 'Mirar / Frear / Ré', xPct: 22, yPct: 6, isPressed: (s) => s.lt > 0.12 },
-  { id: 'rt', label: 'RT', actionPt: 'Atirar / Acelerar', xPct: 78, yPct: 6, isPressed: (s) => s.rt > 0.12 },
+  { id: 'lb', label: 'LB', actionPt: 'Roda de armas / Atalho esquerdo', actionEn: 'Weapon wheel / Left bumper', xPct: 24, yPct: 14, isPressed: (s) => s.lb },
+  { id: 'rb', label: 'RB', actionPt: 'Cobertura / Atalho direito', actionEn: 'Cover / Right bumper', xPct: 76, yPct: 14, isPressed: (s) => s.rb },
+  { id: 'lt', label: 'LT', actionPt: 'Mirar / Frear / Ré', actionEn: 'Aim / Brake / Reverse', xPct: 22, yPct: 6, isPressed: (s) => s.lt > 0.12 },
+  { id: 'rt', label: 'RT', actionPt: 'Atirar / Acelerar', actionEn: 'Shoot / Accelerate', xPct: 78, yPct: 6, isPressed: (s) => s.rt > 0.12 },
   {
     id: 'ls',
     label: 'Analógico Esquerdo / L3',
+    labelEn: 'Left Stick / L3',
     actionPt: 'Movimento / Direção / Agachar (L3)',
+    actionEn: 'Move / Steer / Crouch (L3)',
     xPct: 27,
     yPct: 35,
     isPressed: (s) => s.ls || Math.hypot(s.lx, s.ly) > 0.18,
@@ -63,34 +67,40 @@ const ASYMMETRIC_HOTSPOTS: HotspotMeta[] = [
   {
     id: 'dpad',
     label: 'Direcional (D-Pad)',
+    labelEn: 'D-Pad',
     actionPt: 'Rádio / Celular / Habilidades',
+    actionEn: 'Radio / Phone / Abilities',
     xPct: 38,
     yPct: 54,
     isPressed: (s) => s.dpad_up || s.dpad_down || s.dpad_left || s.dpad_right,
   },
-  { id: 'view', label: 'View', actionPt: 'Alterar modo de câmera', xPct: 43, yPct: 33, isPressed: (s) => s.back },
-  { id: 'menu', label: 'Menu', actionPt: 'Menu de pausa e mapa', xPct: 57, yPct: 33, isPressed: (s) => s.start },
+  { id: 'view', label: 'View', actionPt: 'Alterar modo de câmera', actionEn: 'Cycle camera mode', xPct: 43, yPct: 33, isPressed: (s) => s.back },
+  { id: 'menu', label: 'Menu', actionPt: 'Menu de pausa e mapa', actionEn: 'Pause menu & map', xPct: 57, yPct: 33, isPressed: (s) => s.start },
   {
     id: 'rs',
     label: 'Analógico Direito / R3',
+    labelEn: 'Right Stick / R3',
     actionPt: 'Câmera livre / Olhar para trás (R3)',
+    actionEn: 'Free camera / Look behind (R3)',
     xPct: 61,
     yPct: 54,
     isPressed: (s) => s.rs || Math.hypot(s.rx, s.ry) > 0.18,
   },
-  { id: 'y', label: 'Y', actionPt: 'Entrar / Sair de veículo', xPct: 74, yPct: 24, isPressed: (s) => s.y },
-  { id: 'x', label: 'X', actionPt: 'Pular / Escalar / Trocar arma', xPct: 67.5, yPct: 34, isPressed: (s) => s.x },
-  { id: 'b', label: 'B', actionPt: 'Recarregar / Cancelar', xPct: 80.5, yPct: 34, isPressed: (s) => s.b },
-  { id: 'a', label: 'A', actionPt: 'Correr / Confirmar', xPct: 74, yPct: 43, isPressed: (s) => s.a },
+  { id: 'y', label: 'Y', actionPt: 'Entrar / Sair de veículo', actionEn: 'Enter / Exit vehicle', xPct: 74, yPct: 24, isPressed: (s) => s.y },
+  { id: 'x', label: 'X', actionPt: 'Pular / Escalar / Trocar arma', actionEn: 'Jump / Climb / Swap weapon', xPct: 67.5, yPct: 34, isPressed: (s) => s.x },
+  { id: 'b', label: 'B', actionPt: 'Recarregar / Cancelar', actionEn: 'Reload / Cancel', xPct: 80.5, yPct: 34, isPressed: (s) => s.b },
+  { id: 'a', label: 'A', actionPt: 'Correr / Confirmar', actionEn: 'Sprint / Confirm', xPct: 74, yPct: 43, isPressed: (s) => s.a },
 ];
 
 const SYMMETRIC_PS_HOTSPOTS: HotspotMeta[] = [
-  { id: 'lb', label: 'L1', actionPt: 'Roda de armas / Atalho esquerdo', xPct: 25, yPct: 12, isPressed: (s) => s.lb },
-  { id: 'rb', label: 'R1', actionPt: 'Cobertura / Atalho direito', xPct: 75, yPct: 12, isPressed: (s) => s.rb },
+  { id: 'lb', label: 'L1', actionPt: 'Roda de armas / Atalho esquerdo', actionEn: 'Weapon wheel / L1', xPct: 25, yPct: 12, isPressed: (s) => s.lb },
+  { id: 'rb', label: 'R1', actionPt: 'Cobertura / Atalho direito', actionEn: 'Cover / R1', xPct: 75, yPct: 12, isPressed: (s) => s.rb },
   {
     id: 'dpad',
     label: 'Direcional (D-Pad)',
+    labelEn: 'D-Pad',
     actionPt: 'Rádio / Celular / Habilidades',
+    actionEn: 'Radio / Phone / Abilities',
     xPct: 26,
     yPct: 35,
     isPressed: (s) => s.dpad_up || s.dpad_down || s.dpad_left || s.dpad_right,
@@ -98,7 +108,9 @@ const SYMMETRIC_PS_HOTSPOTS: HotspotMeta[] = [
   {
     id: 'ls',
     label: 'Analógico Esquerdo / L3',
+    labelEn: 'Left Stick / L3',
     actionPt: 'Movimento / Direção / Agachar (L3)',
+    actionEn: 'Move / Steer / Crouch (L3)',
     xPct: 37,
     yPct: 54,
     isPressed: (s) => s.ls || Math.hypot(s.lx, s.ly) > 0.18,
@@ -106,39 +118,41 @@ const SYMMETRIC_PS_HOTSPOTS: HotspotMeta[] = [
   {
     id: 'rs',
     label: 'Analógico Direito / R3',
+    labelEn: 'Right Stick / R3',
     actionPt: 'Câmera livre / Olhar para trás (R3)',
+    actionEn: 'Free camera / Look behind (R3)',
     xPct: 63,
     yPct: 54,
     isPressed: (s) => s.rs || Math.hypot(s.rx, s.ry) > 0.18,
   },
-  { id: 'view', label: 'Create / Share', actionPt: 'Alterar câmera', xPct: 32, yPct: 19, isPressed: (s) => s.back },
-  { id: 'menu', label: 'Options', actionPt: 'Menu de pausa e mapa', xPct: 68, yPct: 19, isPressed: (s) => s.start },
-  { id: 'y', label: 'Triângulo', actionPt: 'Entrar / Sair de veículo', xPct: 74, yPct: 25, isPressed: (s) => s.y },
-  { id: 'x', label: 'Quadrado', actionPt: 'Pular / Escalar', xPct: 67.5, yPct: 35, isPressed: (s) => s.x },
-  { id: 'b', label: 'Bola', actionPt: 'Recarregar / Cancelar', xPct: 80.5, yPct: 35, isPressed: (s) => s.b },
-  { id: 'a', label: 'X (Cross)', actionPt: 'Correr / Confirmar', xPct: 74, yPct: 45, isPressed: (s) => s.a },
+  { id: 'view', label: 'Create / Share', actionPt: 'Alterar câmera', actionEn: 'Cycle camera', xPct: 32, yPct: 19, isPressed: (s) => s.back },
+  { id: 'menu', label: 'Options', actionPt: 'Menu de pausa e mapa', actionEn: 'Pause menu & map', xPct: 68, yPct: 19, isPressed: (s) => s.start },
+  { id: 'y', label: 'Triângulo', labelEn: 'Triangle', actionPt: 'Entrar / Sair de veículo', actionEn: 'Enter / Exit vehicle', xPct: 74, yPct: 25, isPressed: (s) => s.y },
+  { id: 'x', label: 'Quadrado', labelEn: 'Square', actionPt: 'Pular / Escalar', actionEn: 'Jump / Climb', xPct: 67.5, yPct: 35, isPressed: (s) => s.x },
+  { id: 'b', label: 'Bola', labelEn: 'Circle', actionPt: 'Recarregar / Cancelar', actionEn: 'Reload / Cancel', xPct: 80.5, yPct: 35, isPressed: (s) => s.b },
+  { id: 'a', label: 'X (Cross)', actionPt: 'Correr / Confirmar', actionEn: 'Sprint / Confirm', xPct: 74, yPct: 45, isPressed: (s) => s.a },
 ];
 
-const KB_BINDINGS: { key: string; label: string }[] = [
-  { key: 'move_up', label: 'Mover para frente' },
-  { key: 'move_down', label: 'Mover para trás' },
-  { key: 'move_left', label: 'Mover para esquerda' },
-  { key: 'move_right', label: 'Mover para direita' },
-  { key: 'sprint', label: 'Correr (A)' },
-  { key: 'jump', label: 'Pular / Escalar (X)' },
-  { key: 'reload', label: 'Recarregar (B)' },
-  { key: 'enter_vehicle', label: 'Entrar / Sair veículo (Y)' },
-  { key: 'interact', label: 'Interagir' },
-  { key: 'weapon_wheel', label: 'Roda de armas (LB)' },
-  { key: 'cover', label: 'Cobertura (RB)' },
-  { key: 'crouch', label: 'Agachar (L3)' },
-  { key: 'look_behind', label: 'Olhar para trás (R3)' },
-  { key: 'focus', label: 'Habilidade especial (L3+R3)' },
-  { key: 'view', label: 'Câmera (View)' },
-  { key: 'pause', label: 'Pausa (Menu)' },
-  { key: 'map', label: 'Mapa' },
-  { key: 'aim_key', label: 'Mirar (tecla aux. LT)' },
-  { key: 'shoot_key', label: 'Atirar (tecla aux. RT)' },
+const KB_BINDINGS: { key: string; label: string; labelEn: string }[] = [
+  { key: 'move_up', label: 'Mover para frente', labelEn: 'Move forward' },
+  { key: 'move_down', label: 'Mover para trás', labelEn: 'Move backward' },
+  { key: 'move_left', label: 'Mover para esquerda', labelEn: 'Move left' },
+  { key: 'move_right', label: 'Mover para direita', labelEn: 'Move right' },
+  { key: 'sprint', label: 'Correr (A)', labelEn: 'Sprint (A)' },
+  { key: 'jump', label: 'Pular / Escalar (X)', labelEn: 'Jump / Climb (X)' },
+  { key: 'reload', label: 'Recarregar (B)', labelEn: 'Reload (B)' },
+  { key: 'enter_vehicle', label: 'Entrar / Sair veículo (Y)', labelEn: 'Enter / Exit vehicle (Y)' },
+  { key: 'interact', label: 'Interagir', labelEn: 'Interact' },
+  { key: 'weapon_wheel', label: 'Roda de armas (LB)', labelEn: 'Weapon wheel (LB)' },
+  { key: 'cover', label: 'Cobertura (RB)', labelEn: 'Cover (RB)' },
+  { key: 'crouch', label: 'Agachar (L3)', labelEn: 'Crouch (L3)' },
+  { key: 'look_behind', label: 'Olhar para trás (R3)', labelEn: 'Look behind (R3)' },
+  { key: 'focus', label: 'Habilidade especial (L3+R3)', labelEn: 'Special ability (L3+R3)' },
+  { key: 'view', label: 'Câmera (View)', labelEn: 'Camera (View)' },
+  { key: 'pause', label: 'Pausa (Menu)', labelEn: 'Pause (Menu)' },
+  { key: 'map', label: 'Mapa', labelEn: 'Map' },
+  { key: 'aim_key', label: 'Mirar (tecla aux. LT)', labelEn: 'Aim (aux LT key)' },
+  { key: 'shoot_key', label: 'Atirar (tecla aux. RT)', labelEn: 'Shoot (aux RT key)' },
 ];
 
 function StickPad({ label, x, y, pressed }: { label: string; x: number; y: number; pressed: boolean }) {
@@ -173,7 +187,8 @@ export function ControlsPage({
   onRefresh,
   onToast,
 }: ControlsPageProps) {
-  const { tr } = useI18n();
+  const { lang, tr } = useI18n();
+  const isEn = lang === 'en-US';
   const { config } = snapshot;
   const [subTab, setSubTab] = useState<'gamepad' | 'kbm'>('gamepad');
   const [visualModel, setVisualModel] = useState(
@@ -230,11 +245,11 @@ export function ControlsPage({
       const val = (ctrl[b.key] ?? '').trim().toUpperCase();
       if (!val || val === 'NONE') continue;
       const arr = used.get(val) ?? [];
-      arr.push(b.label);
+      arr.push(isEn ? b.labelEn : b.label);
       used.set(val, arr);
     }
     return Array.from(used.entries()).filter(([, labels]) => labels.length > 1);
-  }, [ctrl]);
+  }, [ctrl, isEn]);
 
   async function handleSaveAll() {
     try {
@@ -244,7 +259,7 @@ export function ControlsPage({
         await api.saveLauncherConfig({ ...config, controller_visual_profile: visualModel });
       }
       await onRefresh();
-      onToast('success', 'Preferências de controles e mapa KB+M gravados.');
+      onToast('success', tr('Preferências de controles e mapa KB+M gravados.', 'Controller preferences & KB+M bindings saved.'));
     } catch (e) {
       onToast('error', formatError(e));
     } finally {
@@ -255,7 +270,7 @@ export function ControlsPage({
   async function runVibration(left: number, right: number) {
     try {
       await api.testControllerVibration(selectedSlot, left, right, 380);
-      onToast('info', 'Pulso de vibração enviado ao controle ativo.');
+      onToast('info', tr('Pulso de vibração enviado ao controle ativo.', 'Vibration pulse sent to active controller.'));
     } catch (e) {
       onToast('error', formatError(e));
     }
@@ -361,7 +376,7 @@ export function ControlsPage({
                       type="button"
                       onMouseEnter={() => setHoveredHotspot(hs)}
                       onFocus={() => setHoveredHotspot(hs)}
-                      title={`${hs.label}: ${hs.actionPt}`}
+                      title={`${isEn && hs.labelEn ? hs.labelEn : hs.label}: ${isEn ? hs.actionEn : hs.actionPt}`}
                       style={{ left: `${hs.xPct}%`, top: `${hs.yPct}%` }}
                       className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-full transition-all duration-100 ${
                         pressed
@@ -378,16 +393,24 @@ export function ControlsPage({
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div className="bg-[#09090F] border border-white/10 rounded-xl p-3.5">
-                <div className="text-xs text-[#A78BFA] font-semibold">Botão selecionado no palco</div>
-                <div className="text-sm font-bold text-white mt-0.5">{hoveredHotspot.label}</div>
-                <div className="text-xs text-[#A1A1AA] mt-0.5">{hoveredHotspot.actionPt}</div>
+                <div className="text-xs text-[#A78BFA] font-semibold">
+                  {tr('Botão selecionado no palco', 'Selected stage button')}
+                </div>
+                <div className="text-sm font-bold text-white mt-0.5">
+                  {isEn && hoveredHotspot.labelEn ? hoveredHotspot.labelEn : hoveredHotspot.label}
+                </div>
+                <div className="text-xs text-[#A1A1AA] mt-0.5">
+                  {isEn ? hoveredHotspot.actionEn : hoveredHotspot.actionPt}
+                </div>
               </div>
               <div className="bg-[#09090F] border border-white/10 rounded-xl p-3.5 flex items-center justify-between gap-2">
                 <div className="min-w-0">
                   <div className="text-xs text-[#A78BFA] font-semibold flex items-center gap-1.5">
-                    <Vibrate className="w-3.5 h-3.5 shrink-0" /> Vibração XInput
+                    <Vibrate className="w-3.5 h-3.5 shrink-0" /> {tr('Vibração XInput', 'XInput Rumble')}
                   </div>
-                  <div className="text-xs text-[#A1A1AA] mt-0.5">Pulso ao slot {selectedSlot + 1}</div>
+                  <div className="text-xs text-[#A1A1AA] mt-0.5">
+                    {tr(`Pulso ao slot ${selectedSlot + 1}`, `Pulse slot ${selectedSlot + 1}`)}
+                  </div>
                 </div>
                 <div className="flex gap-1.5 shrink-0">
                   <button
@@ -537,37 +560,51 @@ export function ControlsPage({
             </div>
 
             <div className="nexus-panel rounded-2xl p-4 sm:p-5 space-y-4 min-w-0">
-              <div className="text-sm font-bold text-[#F4F4F5]">Modo de Entrada e Ícones (LARP)</div>
+              <div className="text-sm font-bold text-[#F4F4F5]">
+                {tr('Modo de Entrada e Ícones (LARP)', 'Input Mode & Button Prompts (LARP)')}
+              </div>
 
               <div className="space-y-2">
-                <div className="text-xs font-semibold text-[#D4D4D8]">Modo de entrada (`LARP_CONTROLS`)</div>
+                <div className="text-xs font-semibold text-[#D4D4D8]">
+                  {tr('Modo de entrada (`LARP_CONTROLS`)', 'Input mode (`LARP_CONTROLS`)')}
+                </div>
                 <SegmentedControl
                   size="sm"
                   value={menu.controls ?? 'auto'}
                   onChange={(v) => setMenu((m) => ({ ...m, controls: v }))}
                   options={[
-                    { value: 'auto', label: 'Automático' },
-                    { value: 'pad', label: 'Somente Controle' },
-                    { value: 'kb', label: 'Teclado' },
+                    { value: 'auto', label: tr('Automático', 'Automatic') },
+                    { value: 'pad', label: tr('Somente Controle', 'Controller Only') },
+                    { value: 'kb', label: tr('Teclado', 'Keyboard') },
                   ]}
                 />
               </div>
 
               <div className="space-y-2">
-                <div className="text-xs font-semibold text-[#D4D4D8]">Ícones na tela (`LARP_PROMPTS`)</div>
+                <div className="text-xs font-semibold text-[#D4D4D8]">
+                  {tr('Ícones na tela (`LARP_PROMPTS`)', 'On-screen button prompts (`LARP_PROMPTS`)')}
+                </div>
                 <SegmentedControl
                   size="sm"
                   value={menu.prompts ?? 'auto'}
                   onChange={(v) => setMenu((m) => ({ ...m, prompts: v }))}
                   options={[
-                    { value: 'auto', label: 'Auto (boot)' },
+                    { value: 'auto', label: tr('Auto (boot)', 'Auto (boot)') },
                     { value: 'xbox', label: 'Xbox' },
                     { value: 'ps', label: 'PlayStation' },
-                    { value: 'kb', label: 'Teclado' },
+                    { value: 'kb', label: tr('Teclado', 'Keyboard') },
                   ]}
                 />
                 <div className="text-xs text-[#FBBF24] bg-[#FBBF24]/10 border border-[#FBBF24]/25 rounded-xl p-2.5 break-words">
-                  Hotplug funciona em jogo, porém <code>Auto</code> fixa os ícones ao iniciar. Escolha <strong>Xbox</strong> para sempre manter botões de controle visíveis.
+                  {isEn ? (
+                    <>
+                      Hotplug works in-game, but <code>Auto</code> locks prompts at boot. Choose <strong>Xbox</strong> to keep controller prompts visible permanently.
+                    </>
+                  ) : (
+                    <>
+                      Hotplug funciona em jogo, porém <code>Auto</code> fixa os ícones ao iniciar. Escolha <strong>Xbox</strong> para sempre manter botões de controle visíveis.
+                    </>
+                  )}
                 </div>
               </div>
 
@@ -577,19 +614,19 @@ export function ControlsPage({
                   await api.saveLauncherConfig({ ...config, warn_no_controller: checked });
                   await onRefresh();
                 }}
-                label="Avisar ao clicar em JOGAR sem controle conectado"
+                label={tr('Avisar ao clicar em JOGAR sem controle conectado', 'Warn on PLAY when no controller is connected')}
               />
 
               <div className="pt-2 border-t border-white/10 space-y-1">
                 <div className="text-xs font-semibold text-[#A1A1AA]">
-                  DualSense HID nativo (somente controle PS5 via USB/BT)
+                  {tr('DualSense HID nativo (somente controle PS5 via USB/BT)', 'Native DualSense HID (PS5 controller over USB/BT only)')}
                 </div>
                 <ToggleSwitch
                   checked={(menu.ds_triggers ?? '1') === '1'}
                   onChange={(checked) =>
                     setMenu((m) => ({ ...m, ds_triggers: checked ? '1' : '0' }))
                   }
-                  label="Gatilhos adaptativos e haptics DualSense"
+                  label={tr('Gatilhos adaptativos e haptics DualSense', 'DualSense adaptive triggers & haptics')}
                 />
               </div>
             </div>
@@ -602,7 +639,15 @@ export function ControlsPage({
           <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 p-3.5 text-xs text-amber-200 flex items-start gap-2.5">
             <Info className="w-4 h-4 shrink-0 mt-0.5 text-amber-300" />
             <div>
-              <strong>Sobre remapeamento:</strong> o <code>controls.ini</code> remapeia apenas <strong>teclado e mouse</strong> para botões virtuais Xbox. O LARP não remapeia botões de gamepads XInput/8BitDo fisicamente.
+              {isEn ? (
+                <>
+                  <strong>About remapping:</strong> <code>controls.ini</code> remaps <strong>keyboard &amp; mouse</strong> inputs to virtual Xbox buttons only. LARP does not physically remap XInput/8BitDo gamepad buttons.
+                </>
+              ) : (
+                <>
+                  <strong>Sobre remapeamento:</strong> o <code>controls.ini</code> remapeia apenas <strong>teclado e mouse</strong> para botões virtuais Xbox. O LARP não remapeia botões de gamepads XInput/8BitDo fisicamente.
+                </>
+              )}
             </div>
           </div>
 
@@ -610,7 +655,7 @@ export function ControlsPage({
             <div className="rounded-xl bg-rose-500/15 border border-rose-500/30 p-3 text-xs text-rose-200 flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0" />
               <span>
-                Teclas duplicadas:{' '}
+                {tr('Teclas duplicadas:', 'Duplicate keys:')}{' '}
                 {duplicateKeys.map(([k, labels]) => `${k} (${labels.join(' + ')})`).join('; ')}
               </span>
             </div>
@@ -618,7 +663,7 @@ export function ControlsPage({
 
           <div className="flex items-center gap-2 text-sm font-bold text-[#F4F4F5]">
             <Keyboard className="w-4 h-4 text-[#A78BFA]" />
-            Mapeamento Teclado e Mouse (`controls.ini`)
+            {tr('Mapeamento Teclado e Mouse (`controls.ini`)', 'Keyboard & Mouse Mapping (`controls.ini`)')}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
@@ -627,7 +672,7 @@ export function ControlsPage({
                 key={b.key}
                 className="flex items-center justify-between gap-3 bg-[#09090F] border border-white/10 rounded-xl px-3.5 py-2.5"
               >
-                <span className="text-xs text-[#D4D4D8] truncate">{b.label}</span>
+                <span className="text-xs text-[#D4D4D8] truncate">{isEn ? b.labelEn : b.label}</span>
                 <input
                   type="text"
                   value={ctrl[b.key] ?? ''}
