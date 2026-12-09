@@ -2,6 +2,15 @@
 
 Todas as alterações relevantes deste projeto estão documentadas em ordem cronológica reversa.
 
+## [1.0.7] (Pronto p/ LARP `v1.3.0` NVIDIA & AMD, Remoção Doomsday, Cache GitHub Zero-403, Confirmação Update, Discord 2 Estados & Pause Seguro) - 2026-12-08
+
+### Adicionado / Corrigido
+- **Suporte `larpcity/larp` (`v1.3.0` NVIDIA & AMD) + Cache GitHub Zero-403 (`updater.rs`, `launcher_updater.rs`, `commands.rs`, `UpdatesPage.tsx`, `App.tsx`)**: `RELEASES_API` atualizado para `larpcity/larp`; novo parser SHA-256 suportando formato texto plano `v1.3.0+`; canal AMD exibindo builds oficiais `v1.3.0-amd` junto ao fork `iceboerg00/larp-amd`; cache em disco de 30 min + `If-None-Match` ETag + fallback silencioso em `403`/`429` e monitoramento espaçado para 60 min (sem polling em foco).
+- **Remoção da UI Doomsday & Booster LARP `v1.3.0+` (`config.rs`, `effective_settings.rs`, `HomePage.tsx`, `ModsPage.tsx`, `TitleBar.tsx`)**: removidos switcher, banners e importador Doomsday; `effective_runtime_engine` fixado em `"larp"`; Booster passa a injetar `LARP_OPT_SKIP_UNTOUCHED_LISTS=1`, `LARP_DSTORAGE_CACHE_GB=4/8` (`16+`/`24+ GB RAM`) e `LARP_ONE_QUEUE=1` opt-in.
+- **Pause Seguro (`40+ FPS`), Limpeza `profiles.json` & Aviso Series X (`mods.rs`, `profiles.rs`, `ProfilesPage.tsx`)**: removidas chaves `When::Reset` + `motion_blur` do tier `ultra_40fps`; `sanitize_builtin_profiles_list` corrige perfis embutidos antigos (`card_budget=6144`, `stream_budget=2000/2560`) dentro do `profiles.json`, ajusta `desempenho-maximo` para `1664x936` + `Balanced` + `default`, e exibe alerta de VRAM em perfis Series X para GPUs `<= 8.5 GB`.
+- **Confirmação Obrigatória de Auto-Update & Discord 2 Estados (`App.tsx`, `SettingsPage.tsx`, `discord_rpc.rs`)**: modal perguntando antes de baixar/reiniciar o launcher; Discord diferencia `"No Nexus LARP Launcher v1.0.7 (Launcher aberto)"` de `"Jogando Grand Theft Auto VI"`.
+- **Empacotamento `dist's/v1.0.7/`**: `Nexus-LARP-Launcher.exe` (`8.718.848` bytes · SHA-256 `9c43bcf27cd6895f5e615b70dd69a87b7cfe01a353245f58609d192da5da6d29`) + `SHA256SUMS.txt`.
+
 ## [1.0.6] (Fim Definitivo de Texturas & Luz/Sombra Piscando: Sem `--card-budget 6144`, Sem `LARP_KEPT_MIPS_MB=0` & Auto-Limpeza na Abertura) - 2026-12-08
 
 ### Adicionado / Corrigido

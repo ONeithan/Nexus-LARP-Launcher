@@ -1,5 +1,16 @@
 # PROGRESS — Nexus LARP Launcher
 
+## 2026-12-08 — v1.0.7 (LARP `v1.3.0` Ready NVIDIA/AMD, Limpeza LARP-Only, Zero-403 Cache GitHub, Perguntar antes de Atualizar & Discord 2 Estados em `dist's/v1.0.7/` — Concluída)
+
+### Entregas e Verificações Reais
+- **Análise `LARP v1.3.0` & Remoção UI Doomsday:** validado pacote `larp-v1.3.0-windows-FULL` (Defender `DEFENDER_EXIT=0`, SHA-256 `486050ec...4115c`); removida interface Doomsday mantendo o launcher 100% LARP (`NVIDIA & AMD`) e trazendo os novos flags nativos para o Booster (`LARP_OPT_SKIP_UNTOUCHED_LISTS=1`, `LARP_DSTORAGE_CACHE_GB`, `LARP_ONE_QUEUE=1` opt-in).
+- **Canais Oficiais `larpcity/larp` + Cache Zero-403:** suporte a releases NVIDIA & AMD oficiais da `v1.3.0+` + fork `iceboerg00/larp-amd`, parser SHA-256 de blocos texto plano, cache em disco de 30 min com ETag `304`, fallback silencioso em `HTTP 403/429`, checagem automática saudável a cada 60 min e confirmação antes de atualizar o launcher.
+- **Pause Seguro, Migração `profiles.json` & Discord 2 Estados:** `40+ FPS` sem chaves `When::Reset`, limpeza automática de `card_budget=6144`/`stream_budget=2000/2560` dentro do `profiles.json`, `Desempenho máximo` em `1664x936`, alerta Series X em 8 GB VRAM e Discord RPC diferenciando `"No Nexus LARP Launcher"` vs `"Jogando Grand Theft Auto VI"`.
+- **Artefato em `dist's/v1.0.7/`:** `Nexus-LARP-Launcher.exe` (`8.718.848` bytes · SHA-256 `9c43bcf27cd6895f5e615b70dd69a87b7cfe01a353245f58609d192da5da6d29`) + `SHA256SUMS.txt`.
+- **Verificações:** `cargo test` (`46 passed / 0 failed / 1 ignored`, zero warnings), `tsc && vite build` (`1633` módulos, `exit 0`), smoke test isolado Zero-AppData (`PRODUCT_VERSION=1.0.7`, `WORKSPACE_CREATED=True`, `PORTABLE_WEBVIEW2=True`, `APPDATA_NEW_WEBVIEW2_COUNT=0`).
+
+---
+
 ## 2026-12-08 — v1.0.6 (Fim Definitivo de Texturas & Luz/Sombra Piscando + Auto-Limpeza em `dist's/v1.0.6/` — Concluída)
 
 ### Entregas e Verificações Reais

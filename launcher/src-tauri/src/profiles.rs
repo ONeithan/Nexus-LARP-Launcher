@@ -38,13 +38,13 @@ pub fn builtin_profiles() -> Vec<LaunchProfile> {
         LaunchProfile {
             id: "desempenho-maximo".into(),
             name: "Desempenho máximo".into(),
-            description: "Prioriza FPS mais alto e menor uso de VRAM com Series S, 720p e DLSS Performance.".into(),
+            description: "Melhor equilíbrio entre FPS estável (~19–23+ FPS) e nitidez em 936p com Series S, Upscaler Balanced e texturas 1 level down.".into(),
             builtin: true,
             console: "series-s".into(),
-            resolution: "1280x720".into(),
+            resolution: "1664x936".into(),
             frame_rate: "60".into(),
             upscaler: "dlss".into(),
-            upscaler_mode: "performance".into(),
+            upscaler_mode: "balanced".into(),
             upscaler_sharpening: "0.3".into(),
             frame_generation: "off".into(),
             frame_generator: "dlss".into(),
@@ -52,7 +52,7 @@ pub fn builtin_profiles() -> Vec<LaunchProfile> {
             texture_detail: "1 level down".into(),
             display_mode: "borderless".into(),
             perf_overlay: "mini".into(),
-            stream_budget: "2000".into(),
+            stream_budget: "default".into(),
             card_budget: "".into(),
             nvapi_cvv: "default".into(),
             extra_picture: BTreeMap::new(),
@@ -74,7 +74,7 @@ pub fn builtin_profiles() -> Vec<LaunchProfile> {
             texture_detail: "full".into(),
             display_mode: "borderless".into(),
             perf_overlay: "mini".into(),
-            stream_budget: "2500".into(),
+            stream_budget: "default".into(),
             card_budget: "".into(),
             nvapi_cvv: "default".into(),
             extra_picture: BTreeMap::new(),
@@ -258,31 +258,61 @@ pub fn builtin_profiles() -> Vec<LaunchProfile> {
     ]
 }
 
+fn sanitize_builtin_profiles_list(list: &mut Vec<LaunchProfile>) -> bool {
+    let mut migrated = false;
+    for p in list.iter_mut() {
+        if !p.builtin {
+            continue;
+        }
+        if p.id.ends_with("-sala") {
+            p.id = "series-s-padrao".to_string();
+            p.name = "Series S Padrão".to_string();
+            p.description = "Perfil padrão recomendado: console Series S, tela cheia sem bordas, DLSS Balanced e Reflex ativo em qualquer resolução.".to_string();
+            migrated = true;
+        }
+        if p.id == "qualidade-grafica" && p.name == "Qualidade gráfica" {
+            p.name = "Qualidade gráfica (Series X)".to_string();
+            migrated = true;
+        }
+        if matches!(p.card_budget.trim(), "6144" | "7168") {
+            p.card_budget.clear();
+            migrated = true;
+        }
+        if p.id == "desempenho-maximo" && p.stream_budget.trim() == "2000" {
+            p.resolution = "1664x936".to_string();
+            p.upscaler_mode = "balanced".to_string();
+            p.stream_budget = "default".to_string();
+            p.description = "Melhor equilíbrio entre FPS estável (~19–23+ FPS) e nitidez em 936p com Series S, Upscaler Balanced e texturas 1 level down.".to_string();
+            migrated = true;
+        }
+        if p.id == "equilibrado" && p.stream_budget.trim() == "2500" {
+            p.stream_budget = "default".to_string();
+            migrated = true;
+        }
+        if p.id == "qualidade-series-s" && p.stream_budget.trim() == "2560" {
+            p.stream_budget = "default".to_string();
+            migrated = true;
+        }
+        if p.id == "estabilidade" && p.stream_budget.trim() == "2000" {
+            p.stream_budget = "2500".to_string();
+            migrated = true;
+        }
+    }
+    for def_p in builtin_profiles() {
+        if !list.iter().any(|p| p.id == def_p.id) {
+            list.push(def_p);
+            migrated = true;
+        }
+    }
+    migrated
+}
+
 pub fn load_profiles() -> Vec<LaunchProfile> {
     let path = profiles_file_path();
     if let Ok(raw) = fs::read_to_string(&path) {
         if let Ok(mut list) = serde_json::from_str::<Vec<LaunchProfile>>(&raw) {
             if !list.is_empty() {
-                let mut migrated = false;
-                for p in &mut list {
-                    if p.builtin && p.id.ends_with("-sala") {
-                        p.id = "series-s-padrao".to_string();
-                        p.name = "Series S Padrão".to_string();
-                        p.description = "Perfil padrão recomendado: console Series S, tela cheia sem bordas, DLSS Balanced e Reflex ativo em qualquer resolução.".to_string();
-                        migrated = true;
-                    }
-                    if p.builtin && p.id == "qualidade-grafica" && p.name == "Qualidade gráfica" {
-                        p.name = "Qualidade gráfica (Series X)".to_string();
-                        migrated = true;
-                    }
-                }
-                for def_p in builtin_profiles() {
-                    if !list.iter().any(|p| p.id == def_p.id) {
-                        list.push(def_p);
-                        migrated = true;
-                    }
-                }
-                if migrated {
+                if sanitize_builtin_profiles_list(&mut list) {
                     let _ = save_profiles(&list);
                 }
                 return list;
@@ -418,5 +448,29 @@ mod tests {
         assert_eq!(stab.upscaler, "dlss");
         assert_eq!(stab.frame_generation, "off");
         assert_eq!(stab.reflex, "on");
+        let perf = list.iter().find(|p| p.id == "desempenho-maximo").unwrap();
+        assert_eq!(perf.resolution, "1664x936");
+        assert_eq!(perf.stream_budget, "default");
+        assert_eq!(perf.card_budget, "");
+    }
+
+    #[test]
+    fn sanitize_builtin_profiles_cleans_stale_card_and_stream_budget() {
+        let mut stale = builtin_profiles();
+        if let Some(p) = stale.iter_mut().find(|p| p.id == "qualidade-series-s") {
+            p.card_budget = "6144".into();
+            p.stream_budget = "2560".into();
+        }
+        if let Some(p) = stale.iter_mut().find(|p| p.id == "desempenho-maximo") {
+            p.stream_budget = "2000".into();
+            p.resolution = "1280x720".into();
+        }
+        assert!(sanitize_builtin_profiles_list(&mut stale));
+        let q = stale.iter().find(|p| p.id == "qualidade-series-s").unwrap();
+        assert_eq!(q.card_budget, "");
+        assert_eq!(q.stream_budget, "default");
+        let d = stale.iter().find(|p| p.id == "desempenho-maximo").unwrap();
+        assert_eq!(d.resolution, "1664x936");
+        assert_eq!(d.stream_budget, "default");
     }
 }

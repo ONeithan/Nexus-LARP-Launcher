@@ -2,6 +2,19 @@
 
 Consulte o histórico técnico detalhado em [`docs/CHANGELOG.md`](docs/CHANGELOG.md).
 
+## [1.0.7] (Pronto p/ LARP `v1.3.0` NVIDIA & AMD, Limpeza LARP-Only, Cache GitHub Zero-403, Perguntar antes de Atualizar, Discord 2 Estados & Pause Seguro) - 2026-12-08
+- **Suporte Completo ao LARP `v1.3.0` (`larpcity/larp`) para NVIDIA & AMD + Remoção do Motor Doomsday (`updater.rs`, `config.rs`, `effective_settings.rs`, `HomePage.tsx`, `UpdatesPage.tsx`, `ModsPage.tsx`):**
+  - Repositório oficial atualizado para **`larpcity/larp`**: o canal **NVIDIA** exibe `larp-v1.3.0-windows-*` e o canal **AMD** exibe tanto os pacotes **AMD Oficiais (`v1.3.0+`)** quanto o fork **`iceboerg00/larp-amd`**, com suporte ao novo parser de checksums SHA-256 da `v1.3.0`.
+  - Interface simplificada removendo o seletor/importador Doomsday; as otimizações compatíveis estudadas foram integradas nativamente ao **Nexus Turbo Booster** no LARP (`LARP_OPT_SKIP_UNTOUCHED_LISTS=1`, `LARP_DSTORAGE_CACHE_GB=4/8`, `LARP_ONE_QUEUE=1` opt-in, `LARP_CORES=fast`, `LARP_DSP_REVERB=0`, `LARP_AUDIO_LOCK=1`, `LARP_OPT_RELEASE_HELD=1`, `LARP_XMA_PRIORITY=1`, `LARP_DSTORAGE_STAGING_MB=64`).
+- **Pause Seguro (`40+ FPS`), Limpeza de `profiles.json` Antigo & Aviso Series X em 8 GB (`mods.rs`, `profiles.rs`, `ProfilesPage.tsx`):**
+  - Removidas as chaves `When::Reset` de recriação de targets do modo `40+ FPS` (`mirror_quality`, `volumetrics_lighting_quality`, `subsurface_scatter_quality`, `deepsurface_quality`, `water_lighting_quality`, `water_simulation_quality`, `alpha_transmission`, `motion_blur`), eliminando glitches no Pause e flicker.
+  - `load_profiles()` passa a limpar automaticamente `card_budget=6144` / `stream_budget=2000/2560` antigos já gravados no `profiles.json` em disco e calibra `Desempenho máximo` para `1664x936` + `Balanced` + `default`; perfis `Series X` agora exibem aviso claro em GPUs `<= 8.5 GB` VRAM.
+- **Zero `HTTP 403`, Confirmação antes de Atualizar & Discord 2 Estados (`updater.rs`, `launcher_updater.rs`, `discord_rpc.rs`, `App.tsx`, `SettingsPage.tsx`):**
+  - Cache em disco de 30 min + `ETag` (`If-None-Match`) + fallback para cache em `HTTP 403`/`429`, com intervalo automático saudável de 60 min (sem flood ao focar janela).
+  - Auto-atualização do launcher agora sempre abre modal perguntando **Confirmar / Cancelar** antes de baixar e reiniciar.
+  - Discord Rich Presence passa a exibir `"No Nexus LARP Launcher"` enquanto aberto no menu e alterna para `"Jogando Grand Theft Auto VI · via Nexus LARP Launcher"` quando o jogo inicia.
+- **Entrega final em `dist's/v1.0.7/`**: **`Nexus-LARP-Launcher.exe`** (`8.718.848` bytes · SHA-256 `9c43bcf27cd6895f5e615b70dd69a87b7cfe01a353245f58609d192da5da6d29`) + **`SHA256SUMS.txt`**.
+
 ## [1.0.6] (Fim Definitivo do Pisca-Pisca de Texturas & Luz/Sombra: Remoção de `--card-budget 6144` & `LARP_KEPT_MIPS_MB=0` + Auto-Limpeza na Abertura) - 2026-12-08
 - **Fim Definitivo do Pisca-Pisca de Texturas (Auditoria `pager.rs` & `mips.rs` — `mods.rs`, `effective_settings.rs`, `profiles.rs`):**
   - Confirmado em `larp-gpu/src/pager.rs` (`auto_stream_budget`) que passar `--card-budget 6144` fazia o LARP calcular `6144 / 3 = 2048 MB` para o streamer automaticamente mesmo com `stream_budget = default`, causando milhares de recusas e texturas alternando entre borradas e nítidas; `safe_card_budget_for_vram` agora retorna `None` e remove `card_budget` dos presets e perfis embutidos.

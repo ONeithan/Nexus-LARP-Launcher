@@ -134,8 +134,11 @@ export const api = {
   setNvShaderHeap: (mb: number | null) =>
     invoke<NvidiaShaderHeapStatus>('set_nv_shader_heap_cmd', { mb }),
 
-  fetchReleases: (edition?: 'nvidia' | 'amd') =>
-    invoke<ReleaseInfo[]>('fetch_releases_cmd', { edition: edition ?? null }),
+  fetchReleases: (edition?: 'nvidia' | 'amd', forceRefresh?: boolean) =>
+    invoke<ReleaseInfo[]>('fetch_releases_cmd', {
+      edition: edition ?? null,
+      forceRefresh: forceRefresh ?? null,
+    }),
   switchLarpEdition: (edition: 'nvidia' | 'amd') =>
     invoke<AppSnapshot>('switch_larp_edition_cmd', { edition }),
   downloadPrepareUpdate: (tagName: string, asset: ReleaseAssetInfo) =>
@@ -206,7 +209,10 @@ export const api = {
   saveDiscordRpcConfig: (enabled: boolean, appId: string) =>
     invoke<[AppSnapshot, DiscordRpcStatus]>('save_discord_rpc_config_cmd', { enabled, appId }),
 
-  checkLauncherUpdate: () => invoke<LauncherReleaseCheck>('check_launcher_update_cmd'),
+  checkLauncherUpdate: (forceRefresh?: boolean) =>
+    invoke<LauncherReleaseCheck>('check_launcher_update_cmd', {
+      forceRefresh: forceRefresh ?? null,
+    }),
   applyLauncherUpdate: () => invoke<LauncherUpdateApplyResult>('apply_launcher_update_cmd'),
 
   switchRuntimeEngine: (engine: 'larp' | 'doomsday', edition?: 'nvidia' | 'amd') =>

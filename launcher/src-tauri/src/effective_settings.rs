@@ -550,6 +550,7 @@ pub fn build_launch_preview(cfg: &LauncherConfig, execute: bool) -> LaunchPrevie
             for (k, v) in [
                 ("LARP_AUDIO_LOCK", "1"),
                 ("LARP_OPT_RELEASE_HELD", "1"),
+                ("LARP_OPT_SKIP_UNTOUCHED_LISTS", "1"),
                 ("LARP_CORES", "fast"),
                 ("LARP_DSP_REVERB", "0"),
                 ("LARP_XMA_PRIORITY", "1"),
@@ -560,6 +561,24 @@ pub fn build_launch_preview(cfg: &LauncherConfig, execute: bool) -> LaunchPrevie
                     existing.1 = v.to_string();
                 } else {
                     env_vars.push((k.to_string(), v.to_string()));
+                }
+            }
+            let total_ram_mb = crate::hardware::detect_total_ram_mb();
+            if total_ram_mb >= 16_000 {
+                let ds_gb = if total_ram_mb >= 24_000 { "8" } else { "4" };
+                if let Some(existing) =
+                    env_vars.iter_mut().find(|(ek, _)| ek == "LARP_DSTORAGE_CACHE_GB")
+                {
+                    existing.1 = ds_gb.to_string();
+                } else {
+                    env_vars.push(("LARP_DSTORAGE_CACHE_GB".to_string(), ds_gb.to_string()));
+                }
+            }
+            if cfg.doomsday_safe_queues {
+                if let Some(existing) = env_vars.iter_mut().find(|(ek, _)| ek == "LARP_ONE_QUEUE") {
+                    existing.1 = "1".to_string();
+                } else {
+                    env_vars.push(("LARP_ONE_QUEUE".to_string(), "1".to_string()));
                 }
             }
         }
@@ -976,78 +995,34 @@ mod tests {
     }
 
     #[test]
-    fn doomsday_runtime_and_nexus_booster_emit_expected_env_vars() {
-        let base = std::env::temp_dir().join(format!("nexus-doom-env-test-{}", std::process::id()));
-        let dd_amd = base.join("doomsday-0.7.1-amd");
-        let dd_nv = base.join("doomsday-0.7.1-nvidia");
-        let larp_amd = base.join("larp-amd");
+    fn nexus_booster_emits_larp_130_flags_and_amd_safety_override() {
+        let base = std::env::temp_dir().join(format!("nexus-larp130-env-test-{}", std::process::id()));
+        let larp_dir = base.join("larp");
         let game = base.join("game");
-        fs::create_dir_all(dd_amd.join("bin").join("streamline")).unwrap();
-        fs::write(dd_amd.join("bin").join("doomsday.exe"), b"MZ").unwrap();
-        fs::create_dir_all(dd_nv.join("bin").join("streamline")).unwrap();
-        fs::write(dd_nv.join("bin").join("doomsday.exe"), b"MZ").unwrap();
-        fs::create_dir_all(larp_amd.join("bin")).unwrap();
-        fs::write(larp_amd.join("bin").join("larp.exe"), b"MZ").unwrap();
+        fs::create_dir_all(larp_dir.join("bin")).unwrap();
+        fs::write(larp_dir.join("bin").join("larp.exe"), b"MZ").unwrap();
         fs::create_dir_all(&game).unwrap();
 
-        // 1) Doomsday NVIDIA com defaults -> multi-queue paralelo (sem ONE_QUEUE nem RECORD_SIDE=off forçado)
-        let cfg_dd_nv = LauncherConfig {
-            runtime_engine: "doomsday".to_string(),
+        let mut cfg_larp = LauncherConfig {
+            runtime_engine: "larp".to_string(),
             larp_edition: "nvidia".to_string(),
-            doomsday_nvidia_dir: dd_nv.to_string_lossy().to_string(),
+            larp_dir: larp_dir.to_string_lossy().to_string(),
             game_dir: game.to_string_lossy().to_string(),
             nexus_booster_enabled: true,
-            ..Default::default()
-        };
-        let p_dd_nv = build_launch_preview(&cfg_dd_nv, true);
-        assert!(p_dd_nv.larp_exe.ends_with("doomsday.exe"));
-        assert!(p_dd_nv.env_vars.iter().any(|(k, _)| k == "DOOMSDAY_STREAMLINE_DIR"));
-        assert!(p_dd_nv.env_vars.contains(&("DOOMSDAY_CORES".to_string(), "fast".to_string())));
-        assert!(p_dd_nv.env_vars.contains(&("DOOMSDAY_FEED_MERGE".to_string(), "1".to_string())));
-        assert!(!p_dd_nv.env_vars.iter().any(|(k, _)| k == "DOOMSDAY_ONE_QUEUE"));
-        assert!(!p_dd_nv.env_vars.iter().any(|(k, _)| k == "DOOMSDAY_RECORD_SIDE"));
-
-        // 2) Doomsday AMD automaticamente ativa Safe Queues contra RDNA device-hung
-        let cfg_dd = LauncherConfig {
-            runtime_engine: "doomsday".to_string(),
-            larp_edition: "amd".to_string(),
-            doomsday_amd_dir: dd_amd.to_string_lossy().to_string(),
-            game_dir: game.to_string_lossy().to_string(),
-            nexus_booster_enabled: true,
-            doomsday_audio_fix: true,
             doomsday_safe_queues: false,
             ..Default::default()
         };
-        let p_dd = build_launch_preview(&cfg_dd, true);
-        assert!(p_dd
-            .env_vars
-            .contains(&("DOOMSDAY_RECORD_SIDE".to_string(), "off".to_string())));
-        assert!(p_dd
-            .env_vars
-            .contains(&("DOOMSDAY_COPIES_ON_GRAPHICS".to_string(), "1".to_string())));
-        assert!(p_dd
-            .env_vars
-            .contains(&("DOOMSDAY_ONE_QUEUE".to_string(), "1".to_string())));
-        assert!(p_dd
-            .env_vars
-            .contains(&("DOOMSDAY_DSTORAGE_CACHE_GB".to_string(), "8".to_string())));
-        assert!(!p_dd.env_vars.iter().any(|(k, _)| k == "DOOMSDAY_PRIORITY_BOOST"));
-
-        let cfg_larp = LauncherConfig {
-            runtime_engine: "larp".to_string(),
-            larp_edition: "nvidia".to_string(),
-            larp_dir: larp_amd.to_string_lossy().to_string(),
-            game_dir: game.to_string_lossy().to_string(),
-            nexus_booster_enabled: true,
-            ..Default::default()
-        };
         let p_larp = build_launch_preview(&cfg_larp, true);
+        assert!(p_larp.larp_exe.ends_with("larp.exe"));
         assert!(p_larp
             .env_vars
             .contains(&("LARP_AUDIO_LOCK".to_string(), "1".to_string())));
         assert!(p_larp
             .env_vars
             .contains(&("LARP_OPT_RELEASE_HELD".to_string(), "1".to_string())));
+        assert!(p_larp
+            .env_vars
+            .contains(&("LARP_OPT_SKIP_UNTOUCHED_LISTS".to_string(), "1".to_string())));
         assert!(p_larp
             .env_vars
             .contains(&("LARP_CORES".to_string(), "fast".to_string())));
@@ -1063,6 +1038,7 @@ mod tests {
         assert!(p_larp
             .env_vars
             .contains(&("LARP_DSTORAGE_STAGING_MB".to_string(), "64".to_string())));
+        assert!(!p_larp.env_vars.iter().any(|(k, _)| k == "LARP_ONE_QUEUE"));
         for unsafe_key in [
             "LARP_COPY_MEMO",
             "LARP_QUAD_PREWARM",
@@ -1076,21 +1052,28 @@ mod tests {
             );
         }
 
-        // Safety override: GPU AMD com settings.ini ainda em `dlss` redireciona para `fsr`
-        let dd_data = dd_amd.join("data").join("7952987A");
-        fs::create_dir_all(&dd_data).unwrap();
+        // Escudo Fila Única opt-in (LARP_ONE_QUEUE=1) e legado runtime_engine='doomsday' resolve para LARP
+        cfg_larp.runtime_engine = "doomsday".to_string();
+        cfg_larp.doomsday_safe_queues = true;
+        cfg_larp.larp_edition = "amd".to_string();
+        let data = larp_dir.join("data").join("7952987A");
+        fs::create_dir_all(&data).unwrap();
         fs::write(
-            dd_data.join("settings.ini"),
+            data.join("settings.ini"),
             "[picture]\nupscaler = dlss\nframe_generator = dlss\n",
         )
         .unwrap();
-        let p_amd_override = build_launch_preview(&cfg_dd, true);
+        let p_amd_override = build_launch_preview(&cfg_larp, true);
+        assert!(p_amd_override.larp_exe.ends_with("larp.exe"));
         assert!(p_amd_override
             .env_vars
-            .contains(&("DOOMSDAY_UPSCALER".to_string(), "fsr".to_string())));
+            .contains(&("LARP_ONE_QUEUE".to_string(), "1".to_string())));
         assert!(p_amd_override
             .env_vars
-            .contains(&("DOOMSDAY_FRAME_GENERATOR".to_string(), "fsr".to_string())));
+            .contains(&("LARP_UPSCALER".to_string(), "fsr".to_string())));
+        assert!(p_amd_override
+            .env_vars
+            .contains(&("LARP_FRAME_GENERATOR".to_string(), "fsr".to_string())));
         assert!(p_amd_override
             .warnings
             .iter()

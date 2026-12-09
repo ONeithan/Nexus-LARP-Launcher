@@ -257,8 +257,6 @@ export function HomePage({
                   : hardware.gpu.vendor === 'AMD'
                   ? 'amd'
                   : 'nvidia';
-              const activeRuntime: 'larp' | 'doomsday' =
-                config.runtime_engine === 'doomsday' ? 'doomsday' : 'larp';
               const rawVer = larp_validation.build_info?.version ?? '';
               const displayVer =
                 !rawVer.trim() || /^(desconhecida|unknown)$/i.test(rawVer.trim())
@@ -267,8 +265,8 @@ export function HomePage({
               return (
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <StatusBadge tone={activeRuntime === 'doomsday' ? 'info' : 'purple'}>
-                      {activeRuntime === 'doomsday' ? 'Doomsday' : 'LARP'} {displayVer}
+                    <StatusBadge tone="purple">
+                      LARP {displayVer}
                     </StatusBadge>
                     <StatusBadge tone="info">ID {game_validation.title_id}</StatusBadge>
                     <StatusBadge tone={eff.profile_in_sync ? 'success' : 'warning'}>
@@ -292,63 +290,8 @@ export function HomePage({
                     <div
                       className="inline-flex items-center rounded-lg bg-[#09090F] border border-white/10 p-0.5 text-[11px] font-semibold"
                       title={tr(
-                        'Alterna o motor ativo entre LARP e Doomsday mantendo saves e configurações compartilhados.',
-                        'Switch active runtime engine between LARP and Doomsday while sharing saves & settings.',
-                      )}
-                    >
-                      {([
-                        { id: 'larp' as const, label: 'LARP' },
-                        { id: 'doomsday' as const, label: 'Doomsday' },
-                      ]).map((eng) => {
-                        const selected = activeRuntime === eng.id;
-                        return (
-                          <button
-                            key={eng.id}
-                            type="button"
-                            disabled={busy || running_status.running}
-                            onClick={async () => {
-                              if (selected) return;
-                              try {
-                                setBusy(true);
-                                await api.switchRuntimeEngine(eng.id, activeEdition);
-                                await onEditionChanged();
-                                onToast(
-                                  'success',
-                                  eng.id === 'doomsday'
-                                    ? tr(
-                                        `Motor Doomsday (${activeEdition.toUpperCase()}) ativado!`,
-                                        `Doomsday runtime (${activeEdition.toUpperCase()}) enabled!`,
-                                      )
-                                    : tr(
-                                        `Motor LARP (${activeEdition.toUpperCase()}) ativado!`,
-                                        `LARP runtime (${activeEdition.toUpperCase()}) enabled!`,
-                                      ),
-                                );
-                              } catch (e) {
-                                onToast('error', formatError(e));
-                              } finally {
-                                setBusy(false);
-                              }
-                            }}
-                            className={`px-2 py-0.5 rounded-md transition-colors cursor-pointer disabled:opacity-40 ${
-                              selected
-                                ? eng.id === 'doomsday'
-                                  ? 'bg-cyan-500/25 text-cyan-200 border border-cyan-500/40'
-                                  : 'bg-[#8B5CF6]/25 text-violet-200 border border-[#8B5CF6]/45'
-                                : 'text-[#A1A1AA] hover:text-white'
-                            }`}
-                          >
-                            {eng.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    <div
-                      className="inline-flex items-center rounded-lg bg-[#09090F] border border-white/10 p-0.5 text-[11px] font-semibold"
-                      title={tr(
-                        'Alterna entre builds NVIDIA e AMD Radeon para LARP e Doomsday, pré-carregando flags e settings.ini.',
-                        'Switch between NVIDIA and AMD Radeon editions across LARP & Doomsday.',
+                        'Alterna entre builds NVIDIA e AMD Radeon para LARP (incluindo v1.3.0+), pré-carregando flags e settings.ini.',
+                        'Switch between NVIDIA and AMD Radeon LARP editions (v1.3.0+ ready), preloading flags and settings.ini.',
                       )}
                     >
                       {(['nvidia', 'amd'] as const).map((ed) => {
@@ -500,92 +443,6 @@ export function HomePage({
             </button>
           </div>
 
-          {config.runtime_engine === 'doomsday' &&
-            (() => {
-              const activeEdition: 'nvidia' | 'amd' =
-                config.larp_edition === 'amd'
-                  ? 'amd'
-                  : config.larp_edition === 'nvidia'
-                  ? 'nvidia'
-                  : /amd/i.test(hardware.gpu.vendor)
-                  ? 'amd'
-                  : 'nvidia';
-              const hasDoomsdayDir = Boolean(
-                activeEdition === 'amd' ? config.doomsday_amd_dir.trim() : config.doomsday_nvidia_dir.trim(),
-              );
-              if (hasDoomsdayDir) return null;
-              return (
-                <div className="rounded-xl border border-cyan-400/45 bg-cyan-500/10 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <div className="text-cyan-100 min-w-0 flex-1">
-                    {tr(
-                      `Doomsday (${activeEdition.toUpperCase()}) ainda não importado (desbloqueia 30–45+ FPS base). Selecione a pasta ou .zip do pacote Doomsday:`,
-                      `Doomsday (${activeEdition.toUpperCase()}) not imported yet (unlocks 30–45+ base FPS). Pick the Doomsday folder or .zip:`,
-                    )}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={async () => {
-                        try {
-                          const dir = await api.pickDirectory(
-                            tr('Selecionar pasta do Doomsday (ex.: doomsday-0.7.1-nvidia)', 'Select Doomsday folder'),
-                          );
-                          if (!dir) return;
-                          setBusy(true);
-                          const [, info] = await api.importDoomsdayPackage(dir, activeEdition);
-                          await onEditionChanged();
-                          onToast(
-                            'success',
-                            tr(
-                              `Doomsday ${info.version} (${activeEdition.toUpperCase()}) importado! Clique em JOGAR.`,
-                              `Doomsday ${info.version} (${activeEdition.toUpperCase()}) imported! Click PLAY.`,
-                            ),
-                          );
-                        } catch (e) {
-                          onToast('error', formatError(e));
-                        } finally {
-                          setBusy(false);
-                        }
-                      }}
-                      className="nexus-play-glow px-3 py-1.5 rounded-lg text-[11px] font-bold text-white cursor-pointer disabled:opacity-40"
-                    >
-                      {tr('Importar Pasta do Doomsday (30–45+ FPS)', 'Import Doomsday Folder (30–45+ FPS)')}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={async () => {
-                        try {
-                          const zip = await api.pickFile(tr('Selecionar .zip do Doomsday', 'Select Doomsday .zip'), [
-                            { name: 'Zip', extensions: ['zip'] },
-                          ]);
-                          if (!zip) return;
-                          setBusy(true);
-                          const [, info] = await api.importDoomsdayPackage(zip, activeEdition);
-                          await onEditionChanged();
-                          onToast(
-                            'success',
-                            tr(
-                              `Doomsday ${info.version} (${activeEdition.toUpperCase()}) importado!`,
-                              `Doomsday ${info.version} (${activeEdition.toUpperCase()}) imported!`,
-                            ),
-                          );
-                        } catch (e) {
-                          onToast('error', formatError(e));
-                        } finally {
-                          setBusy(false);
-                        }
-                      }}
-                      className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-[#09090F] border border-cyan-400/40 text-cyan-200 hover:bg-cyan-500/20 cursor-pointer disabled:opacity-40"
-                    >
-                      {tr('Importar .zip', 'Import .zip')}
-                    </button>
-                  </div>
-                </div>
-              );
-            })()}
-
           {(!larp_validation.valid || !game_validation.valid) && (
             <div className="rounded-xl border border-[#FBBF24]/40 bg-[#FBBF24]/10 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex items-start gap-2 text-[#FDE68A] min-w-0 flex-1">
@@ -716,7 +573,7 @@ export function HomePage({
                       onToast(
                         'success',
                         v
-                          ? tr('Nexus Turbo Booster ativado (NVIDIA/AMD + LARP/Doomsday)!', 'Nexus Turbo Booster enabled!')
+                          ? tr('Nexus Turbo Booster ativado para LARP (NVIDIA/AMD)!', 'Nexus Turbo Booster enabled for LARP!')
                           : tr('Nexus Turbo Booster desativado.', 'Nexus Turbo Booster disabled.'),
                       );
                     } catch (e) {
@@ -732,8 +589,8 @@ export function HomePage({
             <div
               className="flex-1 min-w-[275px] rounded-xl bg-[#09090F] border border-white/10 p-1 flex items-center gap-1"
               title={tr(
-                'FPS 30+, Qual.+FPS e 40+ FPS são presets exclusivos entre si. "40+ FPS" combina alívio máximo de GPU/RT/Async Compute com o Nexus Turbo Booster.',
-                'FPS 30+, Qual.+FPS and 40+ FPS are mutually exclusive presets. "40+ FPS" combines full GPU/RT/Async Compute relief with the Nexus Turbo Booster.',
+                'FPS 30+, Qual.+FPS e 40+ FPS são presets exclusivos entre si. "40+ FPS" combina alívio seguro de GPU/RT (sem flicker e sem bugar o Pause) com o Nexus Turbo Booster.',
+                'FPS 30+, Qual.+FPS and 40+ FPS are mutually exclusive presets. "40+ FPS" combines flicker-free, pause-safe GPU/RT relief with Nexus Turbo Booster.',
               )}
             >
               {(
@@ -775,8 +632,8 @@ export function HomePage({
                             'success',
                             is8Gb
                               ? tr(
-                                  'Modo Ultra 40+ FPS (sem pisca) aplicado: stream_budget=default + texturas 1 level down + alívio GPU/RT. Para 30–45+ FPS base reais, mude para Doomsday no topo!',
-                                  'Ultra 40+ FPS (flicker-free) applied: stream_budget=default + 1 level down + GPU/RT relief. Switch to Doomsday above for 30–45+ real base FPS!',
+                                  'Modo 40+ FPS (zero-flicker + pause seguro) aplicado: stream_budget=default + 1 level down + Nexus Turbo Booster!',
+                                  '40+ FPS Mode (flicker-free & pause-safe) applied: stream_budget=default + 1 level down + Nexus Turbo Booster!',
                                 )
                               : tr(
                                   'Modo Ultra 40+ FPS + Nexus Turbo Booster aplicados!',

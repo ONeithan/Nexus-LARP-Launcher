@@ -881,6 +881,7 @@ pub fn set_nv_shader_heap_cmd(
 pub async fn fetch_releases_cmd(
     state: State<'_, AppState>,
     edition: Option<String>,
+    force_refresh: Option<bool>,
 ) -> AppResult<Vec<ReleaseInfo>> {
     let cfg = state.config.lock().unwrap().clone();
     let hw = detect_hardware(&cfg.larp_dir, &cfg.game_dir);
@@ -896,7 +897,7 @@ pub async fn fetch_releases_cmd(
             }
         })
         .unwrap_or_else(|| crate::config::effective_larp_edition(&cfg, &hw.gpu.vendor));
-    fetch_releases(&hw.gpu.vendor, chosen).await
+    fetch_releases(&hw.gpu.vendor, chosen, force_refresh.unwrap_or(false)).await
 }
 
 #[tauri::command]
@@ -1622,8 +1623,8 @@ pub fn mark_whats_new_seen_cmd(
 }
 
 #[tauri::command]
-pub async fn check_launcher_update_cmd() -> AppResult<LauncherReleaseCheck> {
-    check_launcher_update(None).await
+pub async fn check_launcher_update_cmd(force_refresh: Option<bool>) -> AppResult<LauncherReleaseCheck> {
+    check_launcher_update(None, force_refresh.unwrap_or(false)).await
 }
 
 #[tauri::command]
@@ -1634,7 +1635,11 @@ pub async fn apply_launcher_update_cmd(
 }
 
 pub fn init_app_state() -> AppState {
-    let cfg = load_config();
+    let mut cfg = load_config();
+    if cfg.runtime_engine.trim() != "larp" {
+        cfg.runtime_engine = "larp".to_string();
+        let _ = save_config(&cfg);
+    }
     crate::mods::sanitize_legacy_preset_artifacts(&cfg);
     AppState {
         config: Mutex::new(cfg),

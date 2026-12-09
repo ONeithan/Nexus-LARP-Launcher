@@ -9,7 +9,7 @@ interface WhatsNewModalProps {
   onClose: () => void;
 }
 
-export const CURRENT_LAUNCHER_VERSION = '1.0.6';
+export const CURRENT_LAUNCHER_VERSION = '1.0.7';
 
 export function WhatsNewModal({ open, onClose }: WhatsNewModalProps) {
   const { tr } = useI18n();
@@ -17,25 +17,25 @@ export function WhatsNewModal({ open, onClose }: WhatsNewModalProps) {
 
   const itemsV103 = [
     {
-      badge: 'v1.0.6 · Zero Pisca-Pisca Texturas',
+      badge: 'v1.0.7 · LARP v1.3.0 Oficial (NVIDIA & AMD)',
       title: tr(
-        'Fim definitivo do pisca-pisca de texturas (--card-budget 6144 & LARP_KEPT_MIPS_MB=0 removidos)',
-        'Permanent Texture Popping Fix (--card-budget 6144 & LARP_KEPT_MIPS_MB=0 Removed)',
+        'Suporte completo ao LarpCity v1.3.0 (NVIDIA & AMD) + Booster turbinado sem Doomsday no menu',
+        'Full LarpCity v1.3.0 Support (NVIDIA & AMD) + Native Booster Upgrades (Clean LARP-Only UI)',
       ),
       desc: tr(
-        'Auditoria real no pager.rs e mips.rs provou que --card-budget 6144 dividia o orçamento do streamer para 2048 MB automaticamente e LARP_KEPT_MIPS_MB=0 desativava o cache de mipmaps mesmo com o Booster desligado. Agora o LARP usa o orçamento real do SO e seu cache adaptativo de ~297 MB.',
-        'Source audit of pager.rs & mips.rs revealed --card-budget 6144 forced automatic stream_budget down to 2048 MB and LARP_KEPT_MIPS_MB=0 disabled mipmap caching even with Booster off. LARP now uses the real OS budget and adaptive ~297 MB mip cache.',
+        'Repositório atualizado para larpcity/larp exibindo NVIDIA v1.3.0 e AMD v1.3.0 Oficiais + fork iceboerg00/larp-amd, verificação SHA-256 dos checksums v1.3.0 e novos flags nativos do Booster (LARP_OPT_SKIP_UNTOUCHED_LISTS=1, LARP_DSTORAGE_CACHE_GB, LARP_ONE_QUEUE opt-in), removendo o switcher do Doomsday da interface.',
+        'Updated upstream to larpcity/larp showing official NVIDIA & AMD v1.3.0 builds alongside iceboerg00/larp-amd, v1.3.0 SHA-256 verification, and native v1.3.0 Booster flags (LARP_OPT_SKIP_UNTOUCHED_LISTS=1, LARP_DSTORAGE_CACHE_GB, opt-in LARP_ONE_QUEUE) while removing the Doomsday UI clutter.',
       ),
     },
     {
-      badge: 'v1.0.6 · Zero Flicker Luz/Sombra',
+      badge: 'v1.0.7 · Pause Seguro, Zero-403 & Discord 2 Estados',
       title: tr(
-        'Fim do pisca-pisca de iluminação/sombras + Auto-limpeza automática na abertura',
-        'Lighting & Shadow Flicker Fix + Automatic Upgrade Sanitizer',
+        'Preset 40+ FPS sem bugar Pause/Iluminação, Zero HTTP 403, Confirmação antes de Atualizar & Discord 2 Estados',
+        'Pause-Safe Zero-Flicker 40+ FPS, Zero-403 GitHub Cache, Ask-Before-Update & 2-State Discord RPC',
       ),
       desc: tr(
-        'Removidas 5 chaves centrais de iluminação/GI/sombras dos presets, eliminada a chave inválida grass_quality (substituída por grass_lod) e o bvh_quality=medium no preset Qualidade. Ao abrir, o launcher limpa automaticamente card_budget=6144, stream_budget=2048 e snapshots antigos herdados da v1.0.4/v1.0.5.',
-        'Removed 5 core lighting/GI/shadow keys from presets, fixed invalid grass_quality -> grass_lod and backwards bvh_quality=medium. On startup, the launcher automatically cleans legacy card_budget=6144, stream_budget=2048, and stale snapshots from v1.0.4/v1.0.5.',
+        'Removidas chaves When::Reset (mirror, water_simulation, subsurface, volumetrics_lighting) do 40+ FPS, limpeza automática de card_budget/stream_budget antigos dentro do profiles.json, Desempenho máximo calibrado para 936p, cache GitHub de 30 min + ETag contra HTTP 403, modal perguntando antes de atualizar o launcher e Discord diferenciando "Launcher aberto" vs "Jogando Grand Theft Auto VI".',
+        'Removed When::Reset keys from 40+ FPS to fix pause glitches, auto-cleaned legacy budgets inside profiles.json, tuned Max Performance to 936p, added 30-min GitHub disk cache + ETag against HTTP 403, added confirmation prompt before launcher self-update, and upgraded Discord RPC to show Launcher Open vs Playing GTA VI.',
       ),
     },
   ];
@@ -44,7 +44,7 @@ export function WhatsNewModal({ open, onClose }: WhatsNewModalProps) {
     <Modal
       open={open}
       onClose={onClose}
-      title={tr('O que há de novo — Nexus LARP Launcher v1.0.6', "What's New — Nexus LARP Launcher v1.0.6")}
+      title={tr('O que há de novo — Nexus LARP Launcher v1.0.7', "What's New — Nexus LARP Launcher v1.0.7")}
       footer={
         <button
           type="button"
@@ -60,8 +60,8 @@ export function WhatsNewModal({ open, onClose }: WhatsNewModalProps) {
           <Sparkles className="w-4 h-4 text-[#A78BFA] shrink-0" />
           <span>
             {tr(
-              'Resumo rápido das novidades instaladas nesta atualização. Você pode reabrir esta janela clicando em v1.0.6 na barra superior ou em Configurações.',
-              'Quick summary of new improvements in this update. Reopen anytime by clicking v1.0.6 in the title bar or Settings.',
+              'Resumo rápido das novidades instaladas nesta atualização. Você pode reabrir esta janela clicando em v1.0.7 na barra superior ou em Configurações.',
+              'Quick summary of new improvements in this update. Reopen anytime by clicking v1.0.7 in the title bar or Settings.',
             )}
           </span>
         </div>
@@ -91,10 +91,17 @@ export function WhatsNewModal({ open, onClose }: WhatsNewModalProps) {
             className="text-xs text-[#A78BFA] hover:underline flex items-center gap-1"
           >
             {showPrevious ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-            {tr('Ver novidades anteriores (v1.0.5, v1.0.4, v1.0.3, v1.0.2 e v1.0.1)', 'View earlier highlights (v1.0.5, v1.0.4, v1.0.3, v1.0.2 & v1.0.1)')}
+            {tr('Ver novidades anteriores (v1.0.6, v1.0.5, v1.0.4, v1.0.3, v1.0.2 e v1.0.1)', 'View earlier highlights (v1.0.6, v1.0.5, v1.0.4, v1.0.3, v1.0.2 & v1.0.1)')}
           </button>
           {showPrevious && (
             <div className="mt-2 space-y-1.5 text-[11px] text-[#A1A1AA] bg-[#09090F] rounded-xl p-3 border border-white/10">
+              <div>
+                <strong className="text-white">v1.0.6:</strong>{' '}
+                {tr(
+                  'Remoção de --card-budget 6144 e LARP_KEPT_MIPS_MB=0, remoção de 5 chaves de flicker de iluminação/sombras e auto-limpeza na abertura.',
+                  'Removed --card-budget 6144 and LARP_KEPT_MIPS_MB=0, removed 5 lighting/shadow flicker keys, and added startup INI auto-sanitizer.',
+                )}
+              </div>
               <div>
                 <strong className="text-white">v1.0.5:</strong>{' '}
                 {tr(

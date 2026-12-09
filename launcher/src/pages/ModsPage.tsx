@@ -195,7 +195,7 @@ export function ModsPage({ snapshot, diagnostics, onRefresh, onToast }: ModsPage
         )}
       </div>
 
-      {/* Super Card Unificado: Nexus Turbo Booster (NVIDIA & AMD — LARP & Doomsday) */}
+      {/* Super Card Unificado: Nexus Turbo Booster (NVIDIA & AMD — LARP v1.3.0+ Ready) */}
       <div className="nexus-panel rounded-2xl p-5 space-y-4 border border-[#8B5CF6]/45 bg-gradient-to-br from-[#8B5CF6]/15 via-[#11111B] to-cyan-500/10">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1 max-w-3xl">
@@ -203,8 +203,8 @@ export function ModsPage({ snapshot, diagnostics, onRefresh, onToast }: ModsPage
               <Zap className="w-5 h-5 text-[#FBBF24]" />
               <h3 className="text-base font-extrabold text-white">
                 {tr(
-                  'Nexus Turbo Booster (NVIDIA & AMD · LARP + Doomsday)',
-                  'Nexus Turbo Booster (NVIDIA & AMD · LARP + Doomsday)',
+                  'Nexus Turbo Booster (NVIDIA & AMD · LARP v1.3.0+ Ready)',
+                  'Nexus Turbo Booster (NVIDIA & AMD · LARP v1.3.0+ Ready)',
                 )}
               </h3>
               <StatusBadge tone={config.nexus_booster_enabled ? 'success' : 'neutral'}>
@@ -213,8 +213,8 @@ export function ModsPage({ snapshot, diagnostics, onRefresh, onToast }: ModsPage
             </div>
             <p className="text-xs text-[#D4D4D8] leading-relaxed">
               {tr(
-                'Combina os melhores ajustes verificados para NVIDIA e AMD em LARP e Doomsday: prioridade/núcleos rápidos (`LARP_CORES=fast` / `DOOMSDAY_CORES=fast`), cache de cópias e memória write-combined, áudio travado sem cortes (`LARP_AUDIO_LOCK=1` + `DOOMSDAY_RECORD_SIDE=off`) e Escudo Anti-Crash `0x887A0005` / `0x887A0006` (`DOOMSDAY_ONE_QUEUE=1` + `DOOMSDAY_COPIES_ON_GRAPHICS=1`).',
-                'Combines verified high-FPS engine flags for NVIDIA & AMD across both LARP and Doomsday: fast core affinity (`LARP_CORES=fast` / `DOOMSDAY_CORES=fast`), copy memoization & write-combined cache, stutter-free audio (`LARP_AUDIO_LOCK=1` + `DOOMSDAY_RECORD_SIDE=off`), and the `0x887A0005`/`0x887A0006` Safe Queue Shield.',
+                'Combina as otimizações de engenharia mais fortes disponíveis no LARP (`v1.2.4` / `v1.3.0+` NVIDIA e AMD): núcleos rápidos (`LARP_CORES=fast`), áudio travado sem reverb/cortes (`LARP_AUDIO_LOCK=1` + `LARP_DSP_REVERB=0`), salto de command-lists vazias (`LARP_OPT_SKIP_UNTOUCHED_LISTS=1`), cache DirectStorage em RAM (`LARP_DSTORAGE_CACHE_GB` em 16+ GB RAM) e liberação assíncrona (`LARP_OPT_RELEASE_HELD=1`).',
+                'Combines verified high-throughput LARP flags (`v1.2.4` / `v1.3.0+` NVIDIA & AMD): fast core affinity (`LARP_CORES=fast`), stutter-free audio (`LARP_AUDIO_LOCK=1` + `LARP_DSP_REVERB=0`), untouched list skipping (`LARP_OPT_SKIP_UNTOUCHED_LISTS=1`), DirectStorage RAM store (`LARP_DSTORAGE_CACHE_GB` on 16+ GB RAM), and background release (`LARP_OPT_RELEASE_HELD=1`).',
               )}
             </p>
           </div>
@@ -241,32 +241,7 @@ export function ModsPage({ snapshot, diagnostics, onRefresh, onToast }: ModsPage
             label={config.nexus_booster_enabled ? tr('Booster Ligado', 'Booster On') : tr('Ligar Booster', 'Enable Booster')}
           />
         </div>
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 text-xs">
-          <div className="rounded-xl bg-[#09090F] border border-white/10 p-3">
-            <ToggleSwitch
-              checked={config.doomsday_audio_fix}
-              disabled={busy || running_status.running}
-              onChange={async (v) => {
-                try {
-                  setBusy(true);
-                  await api.setNexusBooster(config.nexus_booster_enabled, v, config.doomsday_safe_queues);
-                  await onRefresh();
-                } catch (e) {
-                  onToast('error', formatError(e));
-                } finally {
-                  setBusy(false);
-                }
-              }}
-              label={tr(
-                'Correção de áudio cortando (`DOOMSDAY_RECORD_SIDE=off`)',
-                'Fix Doomsday audio stuttering (`DOOMSDAY_RECORD_SIDE=off`)',
-              )}
-              description={tr(
-                'Opt-in: só ative se ouvir áudio picotando (mantê-lo desligado preserva prioridade máxima nas threads do Doomsday NVIDIA).',
-                'Opt-in: enable only if audio crackles (keeping off preserves maximum Doomsday thread scheduling throughput).',
-              )}
-            />
-          </div>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 text-xs">
           <div className="rounded-xl bg-[#09090F] border border-white/10 p-3">
             <ToggleSwitch
               checked={config.doomsday_safe_queues}
@@ -283,21 +258,21 @@ export function ModsPage({ snapshot, diagnostics, onRefresh, onToast }: ModsPage
                 }
               }}
               label={tr(
-                'Escudo Anti-Crash 0x887A0005 / 0x887A0006',
-                'Anti-Crash 0x887A0005 / 0x887A0006 Shield',
+                'Escudo Fila Única (`LARP_ONE_QUEUE=1`) · Anti-Crash 0x887A0005 / 0x887A0006',
+                'Single-Queue Shield (`LARP_ONE_QUEUE=1`) · Anti-Crash 0x887A0005 / 0x887A0006',
               )}
               description={tr(
-                'Automático em AMD RDNA; em NVIDIA mantenha Off para máximo paralelismo multi-fila (ligue só se houver Device Hung).',
-                'Auto-enabled on AMD RDNA; keep Off on NVIDIA for full multi-queue throughput unless experiencing Device Hung crashes.',
+                'Opt-in (v1.3.0+): mantém Compute na fila Graphics. Em NVIDIA deixe Off para máximo paralelismo; ative somente se tiver Device Hung.',
+                'Opt-in (v1.3.0+): serializes Compute onto the Graphics host queue. Keep Off on NVIDIA for max throughput unless seeing Device Hung.',
               )}
             />
           </div>
           <div className="rounded-xl bg-[#09090F] border border-white/10 p-3 text-[#A1A1AA] space-y-1">
             <div className="font-semibold text-white">
-              {tr('Flags verificados sem flicker injetados automaticamente:', 'Zero-flicker Booster flags injected:')}
+              {tr('Flags reais sem flicker injetados no LARP:', 'Zero-flicker Booster flags injected:')}
             </div>
-            <div>• LARP: <code>LARP_CORES=fast</code>, <code>LARP_DSP_REVERB=0</code>, <code>LARP_AUDIO_LOCK=1</code>, <code>LARP_OPT_RELEASE_HELD=1</code>, <code>LARP_XMA_PRIORITY=1</code>, <code>LARP_DSTORAGE_STAGING_MB=64</code></div>
-            <div>• Doomsday: <code>DOOMSDAY_CORES=fast</code>, <code>DOOMSDAY_FEED_MERGE=1</code>, <code>DOOMSDAY_SEND_ONCE=1</code>, <code>DOOMSDAY_WC_KEEP_MB</code>, <code>DOOMSDAY_DSTORAGE_CACHE_GB=8</code>, <code>DOOMSDAY_STREAMLINE_DIR</code></div>
+            <div>• <code>LARP_CORES=fast</code> · <code>LARP_DSP_REVERB=0</code> · <code>LARP_AUDIO_LOCK=1</code> · <code>LARP_OPT_RELEASE_HELD=1</code></div>
+            <div>• <code>LARP_OPT_SKIP_UNTOUCHED_LISTS=1</code> · <code>LARP_DSTORAGE_CACHE_GB=4/8</code> · <code>LARP_XMA_PRIORITY=1</code> · <code>LARP_DSTORAGE_STAGING_MB=64</code>{config.doomsday_safe_queues ? ' · LARP_ONE_QUEUE=1' : ''}</div>
           </div>
         </div>
       </div>

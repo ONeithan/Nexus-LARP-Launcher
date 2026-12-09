@@ -141,10 +141,10 @@ export default function App() {
   }, [pushToast]);
 
   const checkForUpdates = useCallback(
-    async (silent = true, editionOverride?: 'nvidia' | 'amd') => {
+    async (silent = true, editionOverride?: 'nvidia' | 'amd', forceRefresh = false) => {
       setUpdateState((prev) => ({ ...prev, checking: true, error: null }));
       try {
-        const rels = await api.fetchReleases(editionOverride);
+        const rels = await api.fetchReleases(editionOverride, forceRefresh);
         const stableCandidates = rels
           .filter((r) => !r.prerelease && r.assets.some((a) => a.compatible_with_host))
           .sort((a, b) => compareSemver(b.tag_name, a.tag_name));
@@ -265,18 +265,29 @@ export default function App() {
   );
 
   const checkLauncherUpdateNow = useCallback(
-    async (silent = true) => {
+    async (silent = true, forceRefresh = false) => {
       try {
-        const res = await api.checkLauncherUpdate();
+        const res = await api.checkLauncherUpdate(forceRefresh);
         setLauncherUpdate(res);
-        if (
+        const shouldPrompt =
           res.update_available &&
-          snapshot?.config.auto_update_launcher &&
-          !snapshot.running_status.running &&
-          autoUpdateTriedRef.current !== res.latest_version
-        ) {
+          !snapshot?.running_status.running &&
+          (!silent || (snapshot?.config.auto_update_launcher && autoUpdateTriedRef.current !== res.latest_version));
+        if (shouldPrompt) {
           autoUpdateTriedRef.current = res.latest_version;
-          applyLauncherUpdateNow(true);
+          const isEn = langRef.current === 'en-US';
+          setModal({
+            open: true,
+            title: isEn
+              ? `Launcher Update Available (${res.latest_version})`
+              : `Nova atualização do Launcher disponível (${res.latest_version})`,
+            body: isEn
+              ? `A new version of Nexus LARP Launcher (${res.latest_version}) was found on GitHub. Would you like to download and restart now to update, or stay on v${res.current_version} for now?`
+              : `Uma nova versão do Nexus LARP Launcher (${res.latest_version}) foi encontrada no GitHub. Deseja baixar e reiniciar agora para atualizar ou continuar na v${res.current_version}?`,
+            onConfirm: async () => {
+              await applyLauncherUpdateNow(false);
+            },
+          });
         } else if (!silent && !res.update_available) {
           pushToast(
             'success',
@@ -296,32 +307,25 @@ export default function App() {
 
   useEffect(() => {
     const bootTimer = window.setTimeout(() => {
-      checkLauncherUpdateNow(true);
+      checkLauncherUpdateNow(true, false);
     }, 3000);
     const interval = window.setInterval(() => {
-      checkLauncherUpdateNow(true);
-    }, 1_800_000);
+      checkLauncherUpdateNow(true, false);
+    }, 3_600_000);
     return () => {
       clearTimeout(bootTimer);
       clearInterval(interval);
     };
   }, [checkLauncherUpdateNow]);
 
-  // Monitoramento contínuo de atualizações (a cada 5 min e ao focar na janela)
+  // Monitoramento saudável de atualizações (a cada 60 min com cache em disco/ETag — sem flood no foco de janela)
   useEffect(() => {
     if (!snapshot?.config.auto_check_updates) return;
     const intervalId = window.setInterval(() => {
-      checkForUpdates(true);
-    }, 300_000);
-    const onFocus = () => {
-      if (Date.now() - lastCheckAtRef.current > 120_000) {
-        checkForUpdates(true);
-      }
-    };
-    window.addEventListener('focus', onFocus);
+      checkForUpdates(true, undefined, false);
+    }, 3_600_000);
     return () => {
       clearInterval(intervalId);
-      window.removeEventListener('focus', onFocus);
     };
   }, [snapshot?.config.auto_check_updates, checkForUpdates]);
 
@@ -487,10 +491,19 @@ export default function App() {
     >
       <TitleBar
         larpVersion={larpVer}
-        runtimeEngine={snapshot.config.runtime_engine === 'doomsday' ? 'doomsday' : 'larp'}
         availableUpdateTag={availableUpdateTag}
         launcherUpdateVersion={launcherUpdate?.update_available ? launcherUpdate.latest_version : null}
-        onApplyLauncherUpdate={() => applyLauncherUpdateNow(false)}
+        onApplyLauncherUpdate={() =>
+          askModal({
+            title: isEn
+              ? `Update Launcher to ${launcherUpdate?.latest_version ?? ''}?`
+              : `Atualizar Launcher para ${launcherUpdate?.latest_version ?? ''}?`,
+            body: isEn
+              ? 'Downloads the new Nexus-LARP-Launcher.exe from GitHub (SHA-256 verified) and restarts the launcher cleanly.'
+              : 'Baixa o novo Nexus-LARP-Launcher.exe do GitHub (com verificação SHA-256) e reinicia o launcher automaticamente.',
+            onConfirm: () => applyLauncherUpdateNow(false),
+          })
+        }
         onOpenWhatsNew={() => setWhatsNewOpen(true)}
         onGoUpdates={() => setRoute('updates')}
         running={snapshot.running_status.running}
@@ -540,11 +553,21 @@ export default function App() {
                 discordStatus={discordStatus}
                 launcherUpdate={launcherUpdate}
                 updateState={updateState}
-                onCheckUpdates={() => checkForUpdates(false)}
-                onApplyLauncherUpdate={() => applyLauncherUpdateNow(false)}
+                onCheckUpdates={() => checkForUpdates(false, undefined, true)}
+                onApplyLauncherUpdate={async () =>
+                  askModal({
+                    title: isEn
+                      ? `Update Launcher to ${launcherUpdate?.latest_version ?? ''}?`
+                      : `Atualizar Launcher para ${launcherUpdate?.latest_version ?? ''}?`,
+                    body: isEn
+                      ? 'Downloads the new Nexus-LARP-Launcher.exe from GitHub (SHA-256 verified) and restarts cleanly.'
+                      : 'Baixa o novo Nexus-LARP-Launcher.exe do GitHub (com verificação SHA-256) e reinicia o launcher automaticamente.',
+                    onConfirm: () => applyLauncherUpdateNow(false),
+                  })
+                }
                 onEditionChanged={async () => {
                   await refreshAll();
-                  await checkForUpdates(true);
+                  await checkForUpdates(true, undefined, false);
                 }}
                 onRefresh={refreshAll}
                 onNavigate={setRoute}
@@ -587,6 +610,7 @@ export default function App() {
                 profiles={snapshot.profiles}
                 activeProfileId={snapshot.config.active_profile_id}
                 effective={snapshot.effective_settings}
+                gpuVramMb={snapshot.hardware.gpu.vram_mb}
                 running={snapshot.running_status.running}
                 onRefresh={refreshAll}
                 onToast={pushToast}
@@ -617,9 +641,19 @@ export default function App() {
                 updateState={updateState}
                 launcherUpdate={launcherUpdate}
                 launcherUpdateApplying={launcherUpdateApplying}
-                onCheckLauncherUpdate={() => checkLauncherUpdateNow(false)}
-                onApplyLauncherUpdate={() => applyLauncherUpdateNow(false)}
-                onCheckUpdates={(ed) => checkForUpdates(false, ed)}
+                onCheckLauncherUpdate={() => checkLauncherUpdateNow(false, true)}
+                onApplyLauncherUpdate={async () =>
+                  askModal({
+                    title: isEn
+                      ? `Update Launcher to ${launcherUpdate?.latest_version ?? ''}?`
+                      : `Atualizar Launcher para ${launcherUpdate?.latest_version ?? ''}?`,
+                    body: isEn
+                      ? 'Downloads the new Nexus-LARP-Launcher.exe from GitHub (SHA-256 verified) and restarts cleanly.'
+                      : 'Baixa o novo Nexus-LARP-Launcher.exe do GitHub (com verificação SHA-256) e reinicia o launcher automaticamente.',
+                    onConfirm: () => applyLauncherUpdateNow(false),
+                  })
+                }
+                onCheckUpdates={(ed) => checkForUpdates(false, ed, true)}
                 onRefresh={refreshAll}
                 onToast={pushToast}
                 onAskModal={askModal}
@@ -637,8 +671,18 @@ export default function App() {
                 snapshot={snapshot}
                 discordStatus={discordStatus}
                 launcherUpdate={launcherUpdate}
-                onCheckLauncherUpdate={() => checkLauncherUpdateNow(false)}
-                onApplyLauncherUpdate={() => applyLauncherUpdateNow(false)}
+                onCheckLauncherUpdate={() => checkLauncherUpdateNow(false, true)}
+                onApplyLauncherUpdate={async () =>
+                  askModal({
+                    title: isEn
+                      ? `Update Launcher to ${launcherUpdate?.latest_version ?? ''}?`
+                      : `Atualizar Launcher para ${launcherUpdate?.latest_version ?? ''}?`,
+                    body: isEn
+                      ? 'Downloads the new Nexus-LARP-Launcher.exe from GitHub (SHA-256 verified) and restarts cleanly.'
+                      : 'Baixa o novo Nexus-LARP-Launcher.exe do GitHub (com verificação SHA-256) e reinicia o launcher automaticamente.',
+                    onConfirm: () => applyLauncherUpdateNow(false),
+                  })
+                }
                 onRefresh={refreshAll}
                 onToast={pushToast}
                 onAskModal={askModal}
@@ -656,7 +700,7 @@ export default function App() {
         snapshot={snapshot}
         updateState={updateState}
         onRefresh={refreshAll}
-        onCheckUpdates={(ed) => checkForUpdates(false, ed)}
+        onCheckUpdates={(ed) => checkForUpdates(false, ed, true)}
         onClose={() => {
           setWizardOpen(false);
           setWizardDismissed(true);

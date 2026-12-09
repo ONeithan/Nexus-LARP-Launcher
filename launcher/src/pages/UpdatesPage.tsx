@@ -70,7 +70,10 @@ export function UpdatesPage({
       : snapshot.hardware.gpu.vendor === 'AMD'
       ? 'amd'
       : 'nvidia';
-  const activeRepo = activeEdition === 'amd' ? 'iceboerg00/larp-amd' : 'gamingwithhomie/larp';
+  const activeRepo =
+    activeEdition === 'amd'
+      ? 'larpcity/larp (AMD Oficial) + iceboerg00/larp-amd'
+      : 'larpcity/larp';
 
   async function refreshRollbacks() {
     try {
@@ -223,7 +226,7 @@ export function UpdatesPage({
 
     return (
       <div
-        key={rel.tag_name}
+        key={`${rel.tag_name}-${rel.html_url}`}
         className={`rounded-2xl p-5 space-y-4 border ${
           isNewer
             ? 'bg-gradient-to-br from-amber-500/10 to-[#11111B] border-amber-400/40'
@@ -309,7 +312,7 @@ export function UpdatesPage({
         <div className="space-y-0.5 text-xs">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-bold text-sm text-white">Nexus LARP Launcher</span>
-            <StatusBadge tone="purple">v{launcherUpdate?.current_version ?? '1.0.6'}</StatusBadge>
+            <StatusBadge tone="purple">v{launcherUpdate?.current_version ?? '1.0.7'}</StatusBadge>
             <StatusBadge tone={launcherUpdate?.update_available ? 'warning' : 'success'}>
               {launcherUpdate?.update_available
                 ? tr(`Nova versão ${launcherUpdate.latest_version}`, `New version ${launcherUpdate.latest_version}`)
@@ -385,8 +388,8 @@ export function UpdatesPage({
         <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex items-center rounded-xl bg-[#191927] border border-white/10 p-0.5 text-xs font-semibold">
             {([
-              { id: 'nvidia' as const, label: 'NVIDIA (homie/larp)' },
-              { id: 'amd' as const, label: 'AMD (iceboerg00/larp-amd)' },
+              { id: 'nvidia' as const, label: 'NVIDIA (larpcity/larp)' },
+              { id: 'amd' as const, label: 'AMD (v1.3.0+ Oficial & Fork)' },
             ]).map((opt) => {
               const selected = activeEdition === opt.id;
               return (
@@ -440,7 +443,10 @@ export function UpdatesPage({
                 : 'bg-[#191927] border-white/10 text-[#A1A1AA]'
             }`}
           >
-            <Filter className="w-3.5 h-3.5" /> {tr('Mostrar AMD/Linux', 'Show AMD/Linux')}
+            <Filter className="w-3.5 h-3.5" />{' '}
+            {activeEdition === 'amd'
+              ? tr('Mostrar NVIDIA/Linux', 'Show NVIDIA/Linux')
+              : tr('Mostrar AMD/Linux', 'Show AMD/Linux')}
           </button>
           <button
             type="button"
@@ -522,113 +528,6 @@ export function UpdatesPage({
           {showOlder && <div className="space-y-4">{olderReleases.map(renderReleaseCard)}</div>}
         </div>
       )}
-
-      {/* Card Integração Doomsday (NVIDIA & AMD) */}
-      <div className="nexus-panel rounded-2xl p-5 space-y-3 border border-cyan-500/25">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h3 className="text-sm font-bold text-white flex items-center gap-2">
-              {tr('Runtime Doomsday (NVIDIA & AMD) — Importação Local', 'Doomsday Runtime (NVIDIA & AMD) — Local Import')}
-              <StatusBadge tone={snapshot.config.runtime_engine === 'doomsday' ? 'info' : 'neutral'}>
-                {snapshot.config.runtime_engine === 'doomsday'
-                  ? tr('Motor Ativo: Doomsday', 'Active Engine: Doomsday')
-                  : tr('Motor Ativo: LARP', 'Active Engine: LARP')}
-              </StatusBadge>
-            </h3>
-            <p className="text-xs text-[#A1A1AA] mt-0.5">
-              {tr(
-                'Importe pacotes ZIP ou pastas do Doomsday 0.7.1+ (ex.: doomsday-0.7.1-nvidia.zip ou doomsday-0.7.1-amd.zip) com verificação SHA-256 mantendo saves e caches integrados.',
-                'Import Doomsday 0.7.1+ ZIPs or extracted folders (e.g. doomsday-0.7.1-nvidia.zip / amd.zip) with SHA-256 check while sharing saves and settings.',
-              )}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {(['nvidia', 'amd'] as const).map((ed) => (
-              <button
-                key={ed}
-                type="button"
-                disabled={busyAction || snapshot.running_status.running}
-                onClick={async () => {
-                  const picked = await api.pickFile(
-                    tr(`Selecionar .zip do Doomsday (${ed.toUpperCase()})`, `Select Doomsday ${ed.toUpperCase()} .zip`),
-                    [{ name: 'ZIP', extensions: ['zip'] }],
-                  );
-                  if (!picked) return;
-                  try {
-                    setBusyAction(true);
-                    const [, res] = await api.importDoomsdayPackage(picked, ed);
-                    await onRefresh();
-                    onToast(
-                      'success',
-                      res.official_hash_match === true
-                        ? tr(`Doomsday ${res.version} (${ed.toUpperCase()}) importado com SHA-256 oficial verificado!`, `Doomsday ${res.version} (${ed.toUpperCase()}) imported with verified official SHA-256!`)
-                        : tr(`Doomsday ${res.version} (${ed.toUpperCase()}) importado em ${res.dest_dir}.`, `Doomsday ${res.version} (${ed.toUpperCase()}) imported into ${res.dest_dir}.`),
-                    );
-                  } catch (e) {
-                    onToast('error', formatError(e));
-                  } finally {
-                    setBusyAction(false);
-                  }
-                }}
-                className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-[#191927] border border-cyan-500/35 hover:border-cyan-400 text-cyan-200 disabled:opacity-40"
-              >
-                {tr(`Importar .zip ${ed.toUpperCase()}`, `Import ${ed.toUpperCase()} .zip`)}
-              </button>
-            ))}
-            <button
-              type="button"
-              disabled={busyAction || snapshot.running_status.running}
-              onClick={async () => {
-                const picked = await api.pickDirectory(
-                  tr(`Selecionar pasta extraída do Doomsday (${activeEdition.toUpperCase()})`, `Select extracted Doomsday folder (${activeEdition.toUpperCase()})`),
-                );
-                if (!picked) return;
-                try {
-                  setBusyAction(true);
-                  const [, res] = await api.importDoomsdayPackage(picked, activeEdition);
-                  await onRefresh();
-                  onToast('success', tr(`Pasta Doomsday ${res.version} vinculada e ativada!`, `Doomsday ${res.version} folder linked and activated!`));
-                } catch (e) {
-                  onToast('error', formatError(e));
-                } finally {
-                  setBusyAction(false);
-                }
-              }}
-              className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-[#191927] border border-white/15 hover:border-cyan-400 text-white disabled:opacity-40"
-            >
-              {tr('Importar Pasta Extraída', 'Import Extracted Folder')}
-            </button>
-            {snapshot.larp_validation.runtime_kind === 'doomsday' && (
-              <button
-                type="button"
-                disabled={busyAction || snapshot.running_status.running}
-                onClick={async () => {
-                  try {
-                    setBusyAction(true);
-                    const out = await api.compileDoomsdayPipelines(false);
-                    onToast('success', `${tr('Pipelines Doomsday:', 'Doomsday Pipelines:')} ${out}`);
-                  } catch (e) {
-                    onToast('error', formatError(e));
-                  } finally {
-                    setBusyAction(false);
-                  }
-                }}
-                className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-cyan-500/20 border border-cyan-500/45 text-cyan-100 hover:bg-cyan-500/30 disabled:opacity-40"
-              >
-                {tr('Pré-compilar Pipelines', 'Pre-compile Pipelines')}
-              </button>
-            )}
-          </div>
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-[11px] text-[#A1A1AA] font-mono">
-          <div className="bg-[#09090F] rounded-lg px-3 py-1.5 border border-white/10 truncate">
-            Doomsday NVIDIA: {snapshot.config.doomsday_nvidia_dir || tr('(não importado)', '(not imported)')}
-          </div>
-          <div className="bg-[#09090F] rounded-lg px-3 py-1.5 border border-white/10 truncate">
-            Doomsday AMD: {snapshot.config.doomsday_amd_dir || tr('(não importado)', '(not imported)')}
-          </div>
-        </div>
-      </div>
 
       {/* Rollbacks */}
       <div className="nexus-surface rounded-2xl p-5 space-y-3">

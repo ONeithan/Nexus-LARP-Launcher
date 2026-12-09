@@ -5,19 +5,20 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use chrono::Local;
 use futures_util::StreamExt;
 use regex::Regex;
-use reqwest::header::USER_AGENT;
+use reqwest::header::{ETAG, IF_NONE_MATCH, USER_AGENT};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::Emitter;
 
-use crate::atomic::{copy_dir_recursive, safe_extract_zip};
-use crate::config::append_operation_history;
+use crate::atomic::{atomic_write_str, copy_dir_recursive, safe_extract_zip};
+use crate::config::{app_data_dir, append_launcher_log, append_operation_history};
 use crate::error::{AppError, AppResult};
 use crate::saves::create_save_backup_at;
 
-const RELEASES_API: &str = "https://api.github.com/repos/gamingwithhomie/larp/releases?per_page=15";
+const RELEASES_API: &str = "https://api.github.com/repos/larpcity/larp/releases?per_page=15";
 pub const LARP_AMD_RELEASES_API: &str =
     "https://api.github.com/repos/iceboerg00/larp-amd/releases?per_page=15";
+const GITHUB_RELEASES_CACHE_TTL_SECS: u64 = 1_800;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReleaseAssetInfo {
@@ -101,11 +102,18 @@ struct GhRelease {
 
 pub fn parse_sha256_table(body: &str) -> std::collections::HashMap<String, String> {
     let mut map = std::collections::HashMap::new();
-    let Ok(re) = Regex::new(r"`([^`]+\.zip)`[^`\n]*\|[^`\n]*\|[^`\n]*`([0-9a-fA-F]{64})`") else {
-        return map;
-    };
-    for cap in re.captures_iter(body) {
-        map.insert(cap[1].to_string(), cap[2].to_lowercase());
+    // 1. Formato Markdown tabela (v1.2.x): | `file.zip` | 127 MB | `HEX64` |
+    if let Ok(re_md) = Regex::new(r"`([^`]+\.zip)`[^`\n]*\|[^`\n]*\|[^`\n]*`([0-9a-fA-F]{64})`") {
+        for cap in re_md.captures_iter(body) {
+            map.insert(cap[1].to_string(), cap[2].to_lowercase());
+        }
+    }
+    // 2. Formato bloco texto plano (v1.3.0+): filename.zip   HEX64
+    if let Ok(re_plain) = Regex::new(r"(?m)^\s*([^\s`]+\.zip)\s+([0-9a-fA-F]{64})\b") {
+        for cap in re_plain.captures_iter(body) {
+            map.entry(cap[1].to_string())
+                .or_insert_with(|| cap[2].to_lowercase());
+        }
     }
     map
 }
@@ -137,50 +145,50 @@ pub fn classify_asset_for_edition(
 ) -> ReleaseAssetInfo {
     let lower = name.to_lowercase();
     let is_amd_edition = edition.eq_ignore_ascii_case("amd");
+    let is_linux = lower.contains("linux");
+    let is_amd_asset = lower.contains("-amd-") || lower.contains("windows-amd") || lower.starts_with("larp-amd");
 
     let package_kind = if lower.contains("-full") {
         "FULL".to_string()
     } else if lower.contains("update") {
         "UPDATE".to_string()
-    } else if is_amd_edition {
+    } else if is_amd_edition && is_amd_asset {
         "FULL".to_string()
     } else {
         "Outro".to_string()
     };
 
-    let platform = if lower.contains("linux") {
+    let platform = if is_linux {
         "Linux".to_string()
-    } else if lower.contains("windows") || is_amd_edition {
+    } else if lower.contains("windows") || (is_amd_edition && is_amd_asset) {
         "Windows".to_string()
     } else {
         "Outro".to_string()
     };
 
-    let gpu_channel = if is_amd_edition {
-        if platform == "Linux" {
-            "Linux".to_string()
-        } else {
-            "AMD".to_string()
-        }
-    } else if lower.contains("-amd-") || lower.contains("windows-amd") {
-        "AMD".to_string()
-    } else if lower.contains("linux") {
+    let gpu_channel = if is_linux {
         "Linux".to_string()
+    } else if is_amd_asset {
+        "AMD".to_string()
     } else {
         "NVIDIA".to_string()
     };
 
     let (compatible_with_host, compatibility_note) = if platform != "Windows" {
         (false, "Pacote para Linux/Proton (incompatível com Windows).".to_string())
-    } else if is_amd_edition {
-        (
-            true,
-            "Pacote larp-amd (iceboerg00/larp-amd): otimizado para AMD Radeon RX 6000/7000/9000 e também compatível com NVIDIA/Intel.".to_string(),
-        )
-    } else if host_gpu_vendor.eq_ignore_ascii_case("AMD") && gpu_channel == "NVIDIA" {
+    } else if is_amd_edition && gpu_channel == "AMD" {
+        let note = if lower.starts_with("larp-amd-") {
+            "Pacote larp-amd (iceboerg00/larp-amd): otimizado para AMD Radeon RX 6000/7000/9000 e também compatível com NVIDIA/Intel."
+        } else {
+            "Build AMD oficial do LarpCity: compatível com placas AMD Radeon no Windows preservando data/ e cache/."
+        };
+        (true, note.to_string())
+    } else if is_amd_edition && gpu_channel == "NVIDIA" {
+        (false, "Build para NVIDIA; canal AMD selecionado no launcher.".to_string())
+    } else if !is_amd_edition && (host_gpu_vendor.eq_ignore_ascii_case("AMD") && gpu_channel == "NVIDIA") {
         (false, "Build focada em NVIDIA; sua GPU detectada é AMD.".to_string())
-    } else if host_gpu_vendor.eq_ignore_ascii_case("NVIDIA") && gpu_channel == "AMD" {
-        (false, "Build pré-lançamento para AMD Radeon; sua GPU é NVIDIA.".to_string())
+    } else if gpu_channel == "AMD" {
+        (false, "Build para AMD Radeon; canal NVIDIA selecionado no launcher.".to_string())
     } else if package_kind == "UPDATE" {
         (
             true,
@@ -206,26 +214,37 @@ pub fn classify_asset_for_edition(
     }
 }
 
-pub async fn fetch_releases(host_gpu_vendor: &str, edition: &str) -> AppResult<Vec<ReleaseInfo>> {
-    let api_url = if edition.eq_ignore_ascii_case("amd") {
-        LARP_AMD_RELEASES_API
-    } else {
-        RELEASES_API
-    };
-    let client = reqwest::Client::builder().build()?;
-    let resp = client
-        .get(api_url)
-        .header(USER_AGENT, "Nexus-LARP-Launcher/1.0")
-        .send()
-        .await?;
-    if resp.status().as_u16() == 403 {
-        return Err(AppError::Network(
-            "Limite temporário da API do GitHub atingido (HTTP 403). Aguarde alguns minutos e tente novamente.".into(),
-        ));
-    }
-    let resp = resp.error_for_status()?;
-    let raw: Vec<GhRelease> = resp.json().await?;
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct RepoCacheEntry {
+    etag: Option<String>,
+    fetched_at_epoch: u64,
+    releases: Vec<ReleaseInfo>,
+}
 
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+struct ReleasesDiskCache {
+    fetched_at_epoch: u64,
+    repos: std::collections::HashMap<String, RepoCacheEntry>,
+    merged: Vec<ReleaseInfo>,
+}
+
+fn epoch_now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn releases_cache_path(edition: &str) -> PathBuf {
+    let key = if edition.eq_ignore_ascii_case("amd") {
+        "amd"
+    } else {
+        "nvidia"
+    };
+    app_data_dir().join(format!("github-releases-cache-{key}.json"))
+}
+
+fn parse_gh_releases(raw: Vec<GhRelease>, host_gpu_vendor: &str, edition: &str) -> Vec<ReleaseInfo> {
     let mut out = Vec::with_capacity(raw.len());
     for r in raw {
         let body = r.body.unwrap_or_default();
@@ -257,7 +276,188 @@ pub async fn fetch_releases(host_gpu_vendor: &str, edition: &str) -> AppResult<V
             assets,
         });
     }
-    Ok(out)
+    out
+}
+
+async fn fetch_single_repo_with_cache(
+    client: &reqwest::Client,
+    api_url: &str,
+    host_gpu_vendor: &str,
+    edition: &str,
+    prev: Option<&RepoCacheEntry>,
+) -> AppResult<RepoCacheEntry> {
+    let now = epoch_now_secs();
+    let mut req = client
+        .get(api_url)
+        .header(USER_AGENT, "Nexus-LARP-Launcher/1.0");
+    if let Some(etag) = prev.and_then(|p| p.etag.as_deref()).filter(|e| !e.is_empty()) {
+        req = req.header(IF_NONE_MATCH, etag);
+    }
+    let resp = req.send().await?;
+    let status = resp.status().as_u16();
+    if status == 304 {
+        if let Some(p) = prev {
+            return Ok(RepoCacheEntry {
+                etag: p.etag.clone(),
+                fetched_at_epoch: now,
+                releases: p.releases.clone(),
+            });
+        }
+    }
+    if status == 403 || status == 429 {
+        if let Some(p) = prev {
+            append_launcher_log(
+                "WARN",
+                &format!("GitHub API HTTP {status} em {api_url}; usando cache local em disco."),
+            );
+            return Ok(p.clone());
+        }
+        return Err(AppError::Network(format!(
+            "Limite temporário da API do GitHub atingido (HTTP {status}). Aguarde alguns minutos e tente novamente."
+        )));
+    }
+    let etag = resp
+        .headers()
+        .get(ETAG)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
+    let resp = resp.error_for_status()?;
+    let raw: Vec<GhRelease> = resp.json().await?;
+    Ok(RepoCacheEntry {
+        etag,
+        fetched_at_epoch: now,
+        releases: parse_gh_releases(raw, host_gpu_vendor, edition),
+    })
+}
+
+pub fn read_cached_releases_if_fresh(cache_path: &Path, now_secs: u64, ttl_secs: u64) -> Option<Vec<ReleaseInfo>> {
+    let raw = fs::read_to_string(cache_path).ok()?;
+    let cache: ReleasesDiskCache = serde_json::from_str(&raw).ok()?;
+    if !cache.merged.is_empty() && now_secs.saturating_sub(cache.fetched_at_epoch) < ttl_secs {
+        Some(cache.merged)
+    } else {
+        None
+    }
+}
+
+pub async fn fetch_releases(
+    host_gpu_vendor: &str,
+    edition: &str,
+    force_refresh: bool,
+) -> AppResult<Vec<ReleaseInfo>> {
+    let cache_path = releases_cache_path(edition);
+    let now = epoch_now_secs();
+    if !force_refresh {
+        if let Some(fresh) = read_cached_releases_if_fresh(&cache_path, now, GITHUB_RELEASES_CACHE_TTL_SECS) {
+            return Ok(fresh);
+        }
+    }
+
+    let prev_disk: ReleasesDiskCache = fs::read_to_string(&cache_path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
+
+    let client = reqwest::Client::builder().build()?;
+    let is_amd = edition.eq_ignore_ascii_case("amd");
+
+    let mut repos_map = prev_disk.repos.clone();
+    let merged = if is_amd {
+        // Canal AMD combina builds oficiais AMD do `larpcity/larp` (ex.: v1.3.0-amd) + fork `iceboerg00/larp-amd`
+        let official_res = fetch_single_repo_with_cache(
+            &client,
+            RELEASES_API,
+            host_gpu_vendor,
+            edition,
+            prev_disk.repos.get(RELEASES_API),
+        )
+        .await;
+        let fork_res = fetch_single_repo_with_cache(
+            &client,
+            LARP_AMD_RELEASES_API,
+            host_gpu_vendor,
+            edition,
+            prev_disk.repos.get(LARP_AMD_RELEASES_API),
+        )
+        .await;
+
+        let mut combined = Vec::new();
+        match official_res {
+            Ok(entry) => {
+                repos_map.insert(RELEASES_API.to_string(), entry.clone());
+                for r in entry.releases {
+                    if r.assets.iter().any(|a| a.gpu_channel == "AMD") {
+                        combined.push(r);
+                    }
+                }
+            }
+            Err(e) => {
+                if let Some(stale) = prev_disk.repos.get(RELEASES_API) {
+                    for r in &stale.releases {
+                        if r.assets.iter().any(|a| a.gpu_channel == "AMD") {
+                            combined.push(r.clone());
+                        }
+                    }
+                } else if fork_res.is_err() {
+                    return Err(e);
+                }
+            }
+        }
+        match fork_res {
+            Ok(entry) => {
+                repos_map.insert(LARP_AMD_RELEASES_API.to_string(), entry.clone());
+                for mut r in entry.releases {
+                    if !r.name.contains("iceboerg00") {
+                        r.name = if r.name.trim().is_empty() {
+                            format!("{} [Fork iceboerg00]", r.tag_name)
+                        } else {
+                            format!("{} [Fork iceboerg00]", r.name)
+                        };
+                    }
+                    combined.push(r);
+                }
+            }
+            Err(e) => {
+                if let Some(stale) = prev_disk.repos.get(LARP_AMD_RELEASES_API) {
+                    combined.extend(stale.releases.clone());
+                } else if combined.is_empty() {
+                    return Err(e);
+                }
+            }
+        }
+        combined
+    } else {
+        match fetch_single_repo_with_cache(
+            &client,
+            RELEASES_API,
+            host_gpu_vendor,
+            edition,
+            prev_disk.repos.get(RELEASES_API),
+        )
+        .await
+        {
+            Ok(entry) => {
+                repos_map.insert(RELEASES_API.to_string(), entry.clone());
+                entry.releases
+            }
+            Err(e) => {
+                if !prev_disk.merged.is_empty() {
+                    return Ok(prev_disk.merged);
+                }
+                return Err(e);
+            }
+        }
+    };
+
+    let updated = ReleasesDiskCache {
+        fetched_at_epoch: now,
+        repos: repos_map,
+        merged: merged.clone(),
+    };
+    if let Ok(json) = serde_json::to_string_pretty(&updated) {
+        let _ = atomic_write_str(&cache_path, &json);
+    }
+    Ok(merged)
 }
 
 pub async fn download_and_prepare_update(
@@ -1006,6 +1206,69 @@ mod tests {
         fs::write(nested.join("larp.exe"), b"MZ").unwrap();
         let resolved = find_larp_source_root(&base).expect("deve encontrar raiz aninhada larp-amd");
         assert_eq!(resolved, base.join("larp-amd-4.6.1"));
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn parses_v130_plain_checksum_block_and_classifies_official_amd_and_disk_cache() {
+        let v130_body = r#"
+### Checksums (SHA-256)
+```
+larp-v1.3.0-windows-FULL.zip                 4B8E5AA91FEB90FF199679624EFEF402DC9864D11773533FC7D075D734873BE7
+larp-v1.3.0-amd-windows-amd-FULL.zip         E767D83F171E1FBBE5526382F6FC766B973D24FCB01E4C45D59FA1BDEA256F73
+```
+"#;
+        let map = parse_sha256_table(v130_body);
+        assert_eq!(
+            map.get("larp-v1.3.0-windows-FULL.zip").map(String::as_str),
+            Some("4b8e5aa91feb90ff199679624efef402dc9864d11773533fc7d075d734873be7")
+        );
+        assert_eq!(
+            map.get("larp-v1.3.0-amd-windows-amd-FULL.zip").map(String::as_str),
+            Some("e767d83f171e1fbbe5526382f6fc766b973d24fcb01e4c45d59fa1bdea256f73")
+        );
+
+        let amd_on_amd = classify_asset_for_edition(
+            "larp-v1.3.0-amd-windows-amd-FULL.zip",
+            130_000_000,
+            "https://github.com/larpcity/larp/releases/download/v1.3.0/larp-v1.3.0-amd-windows-amd-FULL.zip",
+            "AMD",
+            map.get("larp-v1.3.0-amd-windows-amd-FULL.zip").cloned(),
+            "amd",
+        );
+        assert_eq!(amd_on_amd.platform, "Windows");
+        assert_eq!(amd_on_amd.gpu_channel, "AMD");
+        assert!(amd_on_amd.compatible_with_host);
+
+        let amd_on_nvidia = classify_asset_for_edition(
+            "larp-v1.3.0-amd-windows-amd-FULL.zip",
+            130_000_000,
+            "u",
+            "NVIDIA",
+            None,
+            "nvidia",
+        );
+        assert!(!amd_on_nvidia.compatible_with_host);
+
+        let base = std::env::temp_dir().join(format!("nexus-relcache-test-{}", std::process::id()));
+        let _ = fs::create_dir_all(&base);
+        let cache_p = base.join("cache.json");
+        let sample = ReleasesDiskCache {
+            fetched_at_epoch: 1000,
+            repos: std::collections::HashMap::new(),
+            merged: vec![ReleaseInfo {
+                tag_name: "v1.3.0".into(),
+                name: "LarpCity v1.3.0".into(),
+                published_at: "".into(),
+                prerelease: false,
+                html_url: "".into(),
+                body: "".into(),
+                assets: vec![amd_on_amd],
+            }],
+        };
+        atomic_write_str(&cache_p, &serde_json::to_string(&sample).unwrap()).unwrap();
+        assert!(read_cached_releases_if_fresh(&cache_p, 1500, 1800).is_some());
+        assert!(read_cached_releases_if_fresh(&cache_p, 3000, 1800).is_none());
         let _ = fs::remove_dir_all(&base);
     }
 }

@@ -6,17 +6,19 @@ use std::time::Duration;
 
 use futures_util::StreamExt;
 use regex::Regex;
-use reqwest::header::USER_AGENT;
+use reqwest::header::{ETAG, IF_NONE_MATCH, USER_AGENT};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::Emitter;
 
+use crate::atomic::atomic_write_str;
 use crate::config::{app_data_dir, append_launcher_log, append_operation_history, nexus_workspace_root_from_env};
 use crate::error::{AppError, AppResult};
 
 pub const LAUNCHER_GITHUB_REPO: &str = "ONeithan/Nexus-LARP-Launcher";
 pub const LAUNCHER_LATEST_API: &str =
     "https://api.github.com/repos/ONeithan/Nexus-LARP-Launcher/releases/latest";
+const LAUNCHER_CACHE_TTL_SECS: u64 = 1_800;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LauncherReleaseCheck {
@@ -132,23 +134,92 @@ fn http_client() -> AppResult<reqwest::Client> {
         .build()?)
 }
 
-pub async fn check_launcher_update(api_url_override: Option<&str>) -> AppResult<LauncherReleaseCheck> {
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct LauncherReleaseDiskCache {
+    etag: Option<String>,
+    fetched_at_epoch: u64,
+    check: LauncherReleaseCheck,
+}
+
+fn launcher_epoch_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+pub async fn check_launcher_update(
+    api_url_override: Option<&str>,
+    force_refresh: bool,
+) -> AppResult<LauncherReleaseCheck> {
     let current = env!("CARGO_PKG_VERSION").to_string();
+    let use_disk_cache = api_url_override.is_none();
+    let cache_path = app_data_dir().join("github-launcher-release-cache.json");
+    let now = launcher_epoch_now();
+
+    let prev_cache: Option<LauncherReleaseDiskCache> = if use_disk_cache {
+        fs::read_to_string(&cache_path)
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+    } else {
+        None
+    };
+
+    if use_disk_cache && !force_refresh {
+        if let Some(ref c) = prev_cache {
+            if now.saturating_sub(c.fetched_at_epoch) < LAUNCHER_CACHE_TTL_SECS
+                && c.check.current_version == current
+            {
+                return Ok(c.check.clone());
+            }
+        }
+    }
+
     let url = api_url_override.unwrap_or(LAUNCHER_LATEST_API);
     let client = http_client()?;
-    let resp = client
+    let mut req = client
         .get(url)
-        .header(USER_AGENT, format!("Nexus-LARP-Launcher/{current}"))
-        .send()
-        .await?;
+        .header(USER_AGENT, format!("Nexus-LARP-Launcher/{current}"));
+    if let Some(etag) = prev_cache.as_ref().and_then(|c| c.etag.as_deref()).filter(|e| !e.is_empty()) {
+        req = req.header(IF_NONE_MATCH, etag);
+    }
+    let resp = req.send().await?;
+    let status = resp.status();
 
-    if !resp.status().is_success() {
+    if status.as_u16() == 304 {
+        if let Some(mut c) = prev_cache {
+            c.fetched_at_epoch = now;
+            c.check.update_available = c.check.exe_download_url.is_some()
+                && is_newer_launcher_version(&c.check.latest_version, &current);
+            c.check.current_version = current;
+            if let Ok(json) = serde_json::to_string_pretty(&c) {
+                let _ = atomic_write_str(&cache_path, &json);
+            }
+            return Ok(c.check);
+        }
+    }
+
+    if (status.as_u16() == 403 || status.as_u16() == 429) && use_disk_cache {
+        if let Some(mut c) = prev_cache {
+            c.check.current_version = current.clone();
+            c.check.update_available = c.check.exe_download_url.is_some()
+                && is_newer_launcher_version(&c.check.latest_version, &current);
+            return Ok(c.check);
+        }
+    }
+
+    if !status.is_success() {
         return Err(AppError::Process(format!(
             "GitHub API (launcher) retornou HTTP {}",
-            resp.status()
+            status
         )));
     }
 
+    let new_etag = resp
+        .headers()
+        .get(ETAG)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
     let rel: GhRelease = resp.json().await?;
 
     let exe_asset = rel
@@ -182,7 +253,7 @@ pub async fn check_launcher_update(api_url_override: Option<&str>) -> AppResult<
         && exe_asset.is_some()
         && is_newer_launcher_version(&rel.tag_name, &current);
 
-    Ok(LauncherReleaseCheck {
+    let check = LauncherReleaseCheck {
         current_version: current,
         latest_version: rel.tag_name.clone(),
         update_available,
@@ -195,7 +266,20 @@ pub async fn check_launcher_update(api_url_override: Option<&str>) -> AppResult<
         sha256_url: sha_asset.map(|a| a.browser_download_url.clone()),
         expected_sha256: expected_from_body,
         html_url: rel.html_url,
-    })
+    };
+
+    if use_disk_cache {
+        let entry = LauncherReleaseDiskCache {
+            etag: new_etag,
+            fetched_at_epoch: now,
+            check: check.clone(),
+        };
+        if let Ok(json) = serde_json::to_string_pretty(&entry) {
+            let _ = atomic_write_str(&cache_path, &json);
+        }
+    }
+
+    Ok(check)
 }
 
 fn emit_progress(app: Option<&tauri::AppHandle>, ev: LauncherUpdateProgress) {
@@ -444,7 +528,7 @@ pub async fn apply_launcher_update_and_restart(
         )
     })?;
 
-    let check = check_launcher_update(None).await?;
+    let check = check_launcher_update(None, true).await?;
     if !check.update_available {
         return Err(AppError::Validation(format!(
             "O launcher já está na versão mais recente ({}).",
@@ -630,7 +714,7 @@ mod tests {
 
         let api_url = format!("http://{addr}/latest");
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let check = rt.block_on(check_launcher_update(Some(&api_url))).unwrap();
+        let check = rt.block_on(check_launcher_update(Some(&api_url), false)).unwrap();
         assert!(check.update_available);
         assert_eq!(check.latest_version, "v9.9.9");
 

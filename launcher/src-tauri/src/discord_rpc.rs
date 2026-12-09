@@ -29,6 +29,7 @@ pub struct DiscordRpcStatus {
 pub struct DiscordRpcManager {
     pipe: Option<File>,
     connected_app_id: String,
+    launcher_start_epoch: Option<u64>,
     session_start_epoch: Option<u64>,
     last_signature: String,
     last_error: Option<String>,
@@ -71,8 +72,8 @@ pub fn build_set_activity_payload_for_app_id(
 
     let activity = if game_running {
         let mut obj = serde_json::json!({
-            "details": format!("Grand Theft Auto VI · {console_label} ({res_label} · {fps_label})"),
-            "state": format!("Jogando via Nexus LARP Launcher ({ver_clean})"),
+            "details": "Jogando Grand Theft Auto VI",
+            "state": format!("{console_label} ({res_label} · {fps_label}) · via Nexus LARP Launcher ({ver_clean})"),
             "timestamps": {
                 "start": start_epoch.unwrap_or_else(unix_now)
             },
@@ -89,10 +90,13 @@ pub fn build_set_activity_payload_for_app_id(
         obj
     } else {
         let mut obj = serde_json::json!({
-            "details": format!("Nexus LARP Launcher v{app_ver}"),
-            "state": format!("No menu inicial · {ver_clean}"),
+            "details": format!("No Nexus LARP Launcher v{app_ver}"),
+            "state": format!("Launcher aberto · {ver_clean} ({console_label})"),
             "instance": false
         });
+        if let Some(ts) = start_epoch {
+            obj["timestamps"] = serde_json::json!({ "start": ts });
+        }
         if include_assets {
             obj["assets"] = serde_json::json!({
                 "large_image": "gta_vi",
@@ -226,6 +230,7 @@ impl DiscordRpcManager {
         }
         self.connected_app_id.clear();
         self.last_signature.clear();
+        self.launcher_start_epoch = None;
         self.session_start_epoch = None;
     }
 
@@ -279,12 +284,15 @@ impl DiscordRpcManager {
             }
         } else {
             self.session_start_epoch = None;
+            if self.launcher_start_epoch.is_none() {
+                self.launcher_start_epoch = Some(unix_now());
+            }
         }
 
         let summary = if game_running {
-            format!("Grand Theft Auto VI · {console_label} ({res_label} · {fps_label})")
+            format!("Jogando Grand Theft Auto VI · {console_label} ({res_label} · {fps_label})")
         } else {
-            format!("No menu inicial · LARP {larp_version}")
+            format!("No Nexus LARP Launcher · LARP {larp_version} ({console_label})")
         };
 
         if self.pipe.is_none() || self.connected_app_id != app_id {
@@ -317,6 +325,11 @@ impl DiscordRpcManager {
         );
         if let Some(ref mut f) = self.pipe {
             if sig != self.last_signature {
+                let effective_start = if game_running {
+                    self.session_start_epoch
+                } else {
+                    self.launcher_start_epoch
+                };
                 let payload = build_set_activity_payload_for_app_id(
                     std::process::id(),
                     "nexus-activity",
@@ -325,7 +338,7 @@ impl DiscordRpcManager {
                     console_label,
                     res_label,
                     fps_label,
-                    self.session_start_epoch,
+                    effective_start,
                     include_assets,
                 );
                 if let Err(e) = send_and_drain(f, OP_FRAME, &payload) {
@@ -382,10 +395,14 @@ mod tests {
         let parsed: serde_json::Value = serde_json::from_str(&playing).unwrap();
         assert_eq!(parsed["cmd"], "SET_ACTIVITY");
         assert_eq!(parsed["args"]["pid"], 4242);
-        assert!(parsed["args"]["activity"]["details"]
+        assert_eq!(
+            parsed["args"]["activity"]["details"].as_str().unwrap(),
+            "Jogando Grand Theft Auto VI"
+        );
+        assert!(parsed["args"]["activity"]["state"]
             .as_str()
             .unwrap()
-            .contains("Grand Theft Auto VI"));
+            .contains("Xbox Series S"));
         assert!(parsed["args"]["activity"]["state"]
             .as_str()
             .unwrap()
@@ -396,18 +413,29 @@ mod tests {
             4242,
             "n2",
             false,
-            "v1.2.4",
+            "v1.3.0",
             "Xbox Series S",
-            "720p",
+            "936p",
             "60 FPS",
-            None,
+            Some(1699999000),
         );
         let parsed_idle: serde_json::Value = serde_json::from_str(&idle).unwrap();
-        assert!(parsed_idle["args"]["activity"]["timestamps"].is_null());
+        assert!(parsed_idle["args"]["activity"]["details"]
+            .as_str()
+            .unwrap()
+            .contains("No Nexus LARP Launcher"));
+        assert_eq!(
+            parsed_idle["args"]["activity"]["timestamps"]["start"],
+            1699999000
+        );
         assert!(parsed_idle["args"]["activity"]["state"]
             .as_str()
             .unwrap()
-            .contains("LARP v1.2.4"));
+            .contains("Launcher aberto"));
+        assert!(parsed_idle["args"]["activity"]["state"]
+            .as_str()
+            .unwrap()
+            .contains("LARP v1.3.0"));
     }
 
     #[test]

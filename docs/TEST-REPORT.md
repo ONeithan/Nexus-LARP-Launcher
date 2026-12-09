@@ -1,12 +1,22 @@
 # Relatório de Testes e Validação — Nexus LARP Launcher (`docs/TEST-REPORT.md`)
 
 **Data:** 2026-12-08  
-**Versão testada:** `1.0.6` (`Zero Texture Popping sem --card-budget 6144 & LARP_KEPT_MIPS_MB=0`, `Zero Flicker Iluminação/Sombras`, `Auto-Limpeza v1.0.4/v1.0.5`)  
+**Versão testada:** `1.0.7` (`Pronto p/ LARP v1.3.0 NVIDIA & AMD`, `Remoção Doomsday`, `Cache GitHub Zero-403 + ETag`, `Perguntar antes de Atualizar`, `Discord 2 Estados`, `Pause Seguro & Limpeza profiles.json`)  
 **Toolchain:** `rustc 1.100.1` (`stable-x86_64-pc-windows-gnu`), `w64devkit GCC`, `Node v24.18.0`, `npm 11.16.0`
 
 ---
 
-## 1. Resumo dos Resultados Executados na v1.0.6
+## 1. Resumo dos Resultados Executados na v1.0.7
+
+| Suíte / Verificação | Comando / Método | Resultado Real Observado |
+|---|---|---|
+| Auditoria Segurança LARP `v1.3.0` (`docs/Larp`) | `MpCmdRun.exe -Scan -ScanType 3` + verificação SHA-256 & flags `larp.exe` | **LIMPO** (`DEFENDER_EXIT=0`, zero ameaças); `larp.exe` SHA-256 `486050ec...4115c` validado; confirmados novos flags nativos (`LARP_SUBRENDER_WORKERS`, `LARP_DSTORAGE_CACHE_GB`, `LARP_OPT_SKIP_UNTOUCHED_LISTS`, `LARP_ONE_QUEUE`, `LARP_ALIAS_SHARE`, `LARP_DLSS_PRESET`) |
+| Backend Rust (`cargo test`) | `cargo test -- --nocapture` (`launcher/src-tauri`) | **46 passed / 0 failed** (`1 ignored` — `live_discord_ipc_handshake_and_set_activity`, zero warnings) — inclui `parses_v130_plain_checksum_block_and_classifies_official_amd_and_disk_cache`, `sanitize_builtin_profiles_cleans_stale_card_and_stream_budget`, `nexus_booster_emits_larp_130_flags_and_amd_safety_override` e `builds_valid_playing_and_idle_activity_payloads` |
+| TypeScript + Vite Build (`v1.0.7`) | `npx tsc --noEmit && npm run build` | **PASSOU** (`exit 0`, `1633` módulos transformados, `2.79s`) |
+| Build Standalone `v1.0.7` | `npm run tauri build -- --no-bundle` + `cargo build --release` (`launcher/standalone-exe`) | **PASSOU** — gerado único **`Nexus-LARP-Launcher.exe`** (`8.718.848` bytes · `ProductVersion='1.0.7'`, `SHA256='9c43bcf27cd6895f5e615b70dd69a87b7cfe01a353245f58609d192da5da6d29'`) |
+| Smoke Test Isolado Zero-AppData (`v1.0.7`) | Execução de `dist's/v1.0.7/Nexus-LARP-Launcher.exe --root <tmp>\TestDrive` em pasta vazia | **PASSOU** — **`PRODUCT_VERSION=1.0.7`**, **`WORKSPACE_CREATED=True`**, **`PORTABLE_WEBVIEW2=True`**, **`APPDATA_NEW_WEBVIEW2_COUNT=0`**, log `[2026-12-08 22:44:13] [INFO] Nexus LARP Launcher v1.0.7 iniciado.` |
+
+## Histórico Anterior — v1.0.6
 
 | Suíte / Verificação | Comando / Método | Resultado Real Observado |
 |---|---|---|

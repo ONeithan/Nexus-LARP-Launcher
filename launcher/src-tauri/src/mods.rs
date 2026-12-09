@@ -168,13 +168,8 @@ const QUALITY_FPS_TIER_ULTRA_40FPS_UNTESTED: &[(&str, &str)] = &[
     ("rt_dynamic_shadows", "off"),
     ("bvh_quality", "low"),
     ("volumetrics_quality", "low"),
-    ("volumetrics_lighting_quality", "low"),
     ("particle_quality", "low"),
-    ("mirror_quality", "low"),
-    ("subsurface_scatter_quality", "low"),
-    ("alpha_transmission", "low"),
     ("decal_quality", "low"),
-    ("deepsurface_quality", "low"),
     ("fur_display_quality", "low"),
     ("shadow_grass_shadows", "low"),
     ("shadow_particle_shadows", "off"),
@@ -185,11 +180,10 @@ const QUALITY_FPS_TIER_ULTRA_40FPS_UNTESTED: &[(&str, &str)] = &[
     ("imposter_quality", "low"),
     ("water_reflection_ssr", "off"),
     ("water_tessellation_quality", "low"),
-    ("water_lighting_quality", "low"),
-    ("water_simulation_quality", "low"),
     ("water_surface_wave_sim_quality", "low"),
     ("pom_quality", "low"),
-    ("object_detail_distance", "0.75"),
+    ("ssro_sample_count", "1"),
+    ("object_detail_distance", "0.85"),
 ];
 
 /// Aplica ou desativa o **Mod Turbo Cache de Shaders & Pipelines** em `settings.ini [layer]` e `config.json`.
@@ -768,7 +762,6 @@ pub fn toggle_quality_fps_boost_mod_at(
             set_doc.set("picture", "reflex", "off");
         }
         if is_ultra40 {
-            set_doc.set("picture", "motion_blur", "off");
             cfg.nexus_booster_enabled = true;
         }
         set_doc.set("picture", "texture_detail", safe_tex);
@@ -843,6 +836,13 @@ const LEGACY_FLICKER_UNTESTED_KEYS: &[&str] = &[
     "directional_shadow_quality",
     "local_shadow_quality",
     "reflection_quality",
+    "volumetrics_lighting_quality",
+    "mirror_quality",
+    "subsurface_scatter_quality",
+    "deepsurface_quality",
+    "water_lighting_quality",
+    "water_simulation_quality",
+    "alpha_transmission",
 ];
 
 fn sanitize_snapshot_file(snapshot_path: &Path, reset_stream_budget: bool) -> bool {
@@ -1007,7 +1007,7 @@ pub fn sanitize_legacy_preset_artifacts_at(
 
 /// Executa na inicialização para limpar `card_budget=6144`, `grass_quality` e chaves de flicker antes do jogo abrir.
 pub fn sanitize_legacy_preset_artifacts(cfg: &LauncherConfig) {
-    if cfg.last_seen_launcher_version.trim() == "1.0.6" {
+    if cfg.last_seen_launcher_version.trim() == "1.0.7" {
         return;
     }
     let host_vendor = crate::hardware::detect_gpu_vendor_fast();
@@ -1038,7 +1038,7 @@ pub fn sanitize_legacy_preset_artifacts(cfg: &LauncherConfig) {
     ) {
         append_launcher_log(
             "INFO",
-            "Auto-limpeza v1.0.6 aplicada: removidos card_budget=6144, grass_quality e chaves [untested] de flicker herdados de versões anteriores.",
+            "Auto-limpeza v1.0.7 aplicada: removidos card_budget=6144, grass_quality e chaves [untested] When::Reset/flicker herdados de versões anteriores.",
         );
     }
 }
@@ -1434,13 +1434,16 @@ mod tests {
         let st = load_ini(&title_data.join("settings.ini"));
         assert_eq!(st.get("picture", "texture_detail"), Some("1 level down"));
         assert_eq!(st.get("picture", "upscaler_mode"), Some("performance"));
-        assert_eq!(st.get("picture", "motion_blur"), Some("off"));
+        assert_eq!(st.get("picture", "motion_blur"), Some("on"));
         assert_eq!(st.get("untested", "vrs_enabled"), Some("default"));
         assert_eq!(st.get("untested", "small_cull_threshold"), Some("default"));
         assert_eq!(st.get("untested", "async_compute_enabled"), Some("default"));
         assert_eq!(st.get("untested", "world_height_shadow_quality"), Some("default"));
-        assert_eq!(st.get("untested", "mirror_quality"), Some("low"));
-        assert_eq!(st.get("untested", "water_simulation_quality"), Some("low"));
+        assert_eq!(st.get("untested", "mirror_quality"), Some("default"));
+        assert_eq!(st.get("untested", "water_simulation_quality"), Some("default"));
+        assert_eq!(st.get("untested", "volumetrics_lighting_quality"), Some("default"));
+        assert_eq!(st.get("untested", "ssro_sample_count"), Some("1"));
+        assert_eq!(st.get("untested", "grass_lod"), Some("0.5"));
 
         toggle_quality_fps_boost_mod_at(
             &mut cfg,

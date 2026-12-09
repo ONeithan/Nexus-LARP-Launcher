@@ -321,35 +321,11 @@ pub fn effective_larp_edition(cfg: &LauncherConfig, host_gpu_vendor: &str) -> &'
     }
 }
 
-pub fn effective_runtime_engine(cfg: &LauncherConfig) -> &'static str {
-    if cfg.runtime_engine.trim().eq_ignore_ascii_case("doomsday") {
-        "doomsday"
-    } else {
-        "larp"
-    }
+pub fn effective_runtime_engine(_cfg: &LauncherConfig) -> &'static str {
+    "larp"
 }
 
-pub fn active_runtime_dir(cfg: &LauncherConfig, host_gpu_vendor: &str) -> String {
-    if effective_runtime_engine(cfg) == "doomsday" {
-        let edition = effective_larp_edition(cfg, host_gpu_vendor);
-        let preferred = if edition == "amd" {
-            cfg.doomsday_amd_dir.trim()
-        } else {
-            cfg.doomsday_nvidia_dir.trim()
-        };
-        if !preferred.is_empty() {
-            return preferred.to_string();
-        }
-        let fallback = if edition == "amd" {
-            cfg.doomsday_nvidia_dir.trim()
-        } else {
-            cfg.doomsday_amd_dir.trim()
-        };
-        if !fallback.is_empty() {
-            return fallback.to_string();
-        }
-        return String::new();
-    }
+pub fn active_runtime_dir(cfg: &LauncherConfig, _host_gpu_vendor: &str) -> String {
     cfg.larp_dir.trim().to_string()
 }
 

@@ -28,6 +28,7 @@ interface ProfilesPageProps {
   profiles: LaunchProfile[];
   activeProfileId: string;
   effective: EffectiveSettings;
+  gpuVramMb?: number;
   running: boolean;
   onRefresh: () => Promise<void>;
   onToast: (kind: 'success' | 'error' | 'info', text: string) => void;
@@ -93,6 +94,7 @@ export function ProfilesPage({
   profiles,
   activeProfileId,
   effective,
+  gpuVramMb = 0,
   running,
   onRefresh,
   onToast,
@@ -391,6 +393,15 @@ export function ProfilesPage({
                 </div>
 
                 <p className="text-xs text-[#D4D4D8] leading-relaxed">{localizedDesc(p)}</p>
+
+                {p.console === 'series-x' && gpuVramMb > 0 && gpuVramMb <= 8500 && (
+                  <div className="rounded-lg border border-amber-400/40 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-200">
+                    {tr(
+                      'Aviso GPU <= 8 GB: Series X consome 9–12+ GB de VRAM e pode cair para 2–6 FPS. Prefira Series S neste hardware.',
+                      '<= 8 GB GPU Warning: Series X requires 9–12+ GB VRAM and can drop to 2–6 FPS. Prefer Series S on this GPU.',
+                    )}
+                  </div>
+                )}
 
                 <div className="grid grid-cols-2 gap-2 text-xs bg-[#09090F]/80 border border-white/10 rounded-xl p-3">
                   <div>

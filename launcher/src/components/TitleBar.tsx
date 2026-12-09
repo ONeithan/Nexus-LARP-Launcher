@@ -4,7 +4,6 @@ import { useI18n } from '../i18n';
 
 interface TitleBarProps {
   larpVersion: string;
-  runtimeEngine?: 'larp' | 'doomsday';
   availableUpdateTag?: string | null;
   launcherUpdateVersion?: string | null;
   onApplyLauncherUpdate?: () => void;
@@ -20,7 +19,6 @@ interface TitleBarProps {
 
 export function TitleBar({
   larpVersion,
-  runtimeEngine = 'larp',
   availableUpdateTag,
   launcherUpdateVersion,
   onApplyLauncherUpdate,
@@ -58,10 +56,10 @@ export function TitleBar({
         <button
           type="button"
           onClick={onOpenWhatsNew}
-          title={tr('O que há de novo na v1.0.6', "What's new in v1.0.6")}
+          title={tr('O que há de novo na v1.0.7', "What's new in v1.0.7")}
           className="text-xs font-semibold px-2 py-0.5 rounded-md bg-white/5 hover:bg-[#8B5CF6]/20 hover:border-[#8B5CF6]/50 text-[#A1A1AA] hover:text-white border border-white/10 shrink-0 transition-colors cursor-pointer"
         >
-          v1.0.6
+          v1.0.7
         </button>
         {launcherUpdateVersion && onApplyLauncherUpdate && (
           <button
@@ -78,7 +76,7 @@ export function TitleBar({
           </button>
         )}
         <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-[#8B5CF6]/15 text-[#A78BFA] border border-[#8B5CF6]/30 shrink-0">
-          {runtimeEngine === 'doomsday' ? 'Doomsday' : 'LARP'} {displayVer}
+          LARP {displayVer}
         </span>
 
         {availableUpdateTag && onGoUpdates && (

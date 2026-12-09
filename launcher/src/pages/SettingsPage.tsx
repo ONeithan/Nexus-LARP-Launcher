@@ -209,19 +209,19 @@ export function SettingsPage({
             checked={cfg.auto_update_launcher}
             onChange={(checked) => setCfg({ ...cfg, auto_update_launcher: checked })}
             label={tr(
-              'Auto-atualizar o Nexus LARP Launcher pelo GitHub (ONeithan/Nexus-LARP-Launcher)',
-              'Auto-update Nexus LARP Launcher from GitHub releases',
+              'Notificar atualizações do Nexus LARP Launcher e perguntar antes de atualizar',
+              'Notify on Nexus LARP Launcher updates and ask before updating',
             )}
             description={tr(
-              'Verifica novas releases do próprio launcher e atualiza automaticamente o Nexus-LARP-Launcher.exe sem precisar baixar manualmente (apenas quando o jogo está fechado).',
-              'Checks GitHub Releases and automatically updates Nexus-LARP-Launcher.exe cleanly when the game is not running.',
+              'Verifica novas releases do próprio launcher e exibe confirmação para baixar/reiniciar apenas se você aceitar (nunca atualiza nem fecha o launcher sozinho).',
+              'Checks GitHub Releases and asks before downloading/restarting Nexus-LARP-Launcher.exe (never restarts automatically without your consent).',
             )}
           />
 
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#09090F] border border-white/10 p-3.5 text-xs">
             <div>
               <div className="font-semibold text-white">
-                {tr('Versão atual do Launcher', 'Current Launcher version')}: v1.0.6
+                {tr('Versão atual do Launcher', 'Current Launcher version')}: v1.0.7
               </div>
               <div className="text-[#A1A1AA]">
                 {launcherUpdate?.update_available
@@ -241,7 +241,7 @@ export function SettingsPage({
                 onClick={onOpenWhatsNew}
                 className="px-3 py-1.5 rounded-lg bg-[#8B5CF6]/20 border border-[#8B5CF6]/45 hover:bg-[#8B5CF6]/30 text-[#E9D5FF] flex items-center gap-1.5"
               >
-                {tr('O que há de novo (v1.0.6)', "What's New (v1.0.6)")}
+                {tr('O que há de novo (v1.0.7)', "What's New (v1.0.7)")}
               </button>
               <button
                 type="button"
