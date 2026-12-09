@@ -7,6 +7,7 @@ export interface Translations {
     controls: string;
     mods: string;
     profiles: string;
+    projects: string;
     saves: string;
     cache: string;
     updates: string;
@@ -40,6 +41,7 @@ export const ptBR: Translations = {
     controls: 'Controles',
     mods: 'Mods & Boost',
     profiles: 'Perfis',
+    projects: 'Projetos & Engines',
     saves: 'Saves',
     cache: 'Cache e shaders',
     updates: 'Atualizações',

@@ -94,7 +94,7 @@ export function DiagnosticsPage({ snapshot, onRefresh, onToast }: DiagnosticsPag
   }
 
   async function toggleDiagFlag(
-    key: 'diag_dred' | 'diag_byte_views_off' | 'diag_shader_replace_off',
+    key: 'diag_dred' | 'diag_byte_views_off' | 'diag_shader_replace_off' | 'diag_card_times' | 'diag_d3d12_debug',
     value: boolean,
   ) {
     try {
@@ -192,17 +192,27 @@ export function DiagnosticsPage({ snapshot, onRefresh, onToast }: DiagnosticsPag
         </div>
       </div>
 
-      {/* KPI Cards Reais */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3.5">
+      {/* KPI Cards Reais: Separação estrita entre FPS Base e FPS Gerado */}
+      <div className="grid grid-cols-2 lg:grid-cols-6 gap-3.5">
         <div className="nexus-surface rounded-2xl p-4">
-          <div className="text-xs text-[#A1A1AA]">{tr('FPS Médio / Min–Máx', 'Avg / Min–Max FPS')}</div>
+          <div className="text-xs text-[#A1A1AA]">{tr('FPS Base (Título)', 'Base FPS (Title)')}</div>
           <div className="text-xl font-bold text-white mt-1">
             {agg?.avg_fps !== null && agg?.avg_fps !== undefined ? `${agg.avg_fps.toFixed(1)} fps` : unavail}
           </div>
-          <div className="text-xs text-[#A1A1AA] mt-0.5">
-            {agg?.min_fps !== null && agg?.max_fps !== null && agg?.min_fps !== undefined && agg?.max_fps !== undefined
-              ? `${tr('Mín', 'Min')} ${agg.min_fps.toFixed(1)} · ${tr('Máx', 'Max')} ${agg.max_fps.toFixed(1)}`
-              : tr('Sem amostras', 'No samples')}
+          <div className="text-[11px] text-[#A1A1AA] mt-0.5">
+            {agg?.fps_1pct_low ? `1% low: ${agg.fps_1pct_low.toFixed(1)}` : tr('Sem amostras', 'No samples')}
+          </div>
+        </div>
+
+        <div className="nexus-surface rounded-2xl p-4">
+          <div className="text-xs text-[#A1A1AA]">{tr('FPS Apresentado (FG)', 'Presented FPS (FG)')}</div>
+          <div className="text-xl font-bold text-[#A78BFA] mt-1">
+            {agg?.estimated_presented_fps !== null && agg?.estimated_presented_fps !== undefined
+              ? `${agg.estimated_presented_fps.toFixed(1)} fps`
+              : unavail}
+          </div>
+          <div className="text-[11px] text-[#A1A1AA] mt-0.5">
+            FG: {tel?.fg_effective ?? 'off'} {tel?.fg_requested ? `(${tr('pedido', 'req')}: ${tel.fg_requested})` : ''}
           </div>
         </div>
 
@@ -211,18 +221,18 @@ export function DiagnosticsPage({ snapshot, onRefresh, onToast }: DiagnosticsPag
           <div className="text-xl font-bold text-white mt-1">
             {agg?.peak_vram_mb ? `${agg.peak_vram_mb} MB` : unavail}
           </div>
-          <div className="text-xs text-[#A1A1AA] mt-0.5">
+          <div className="text-[11px] text-[#A1A1AA] mt-0.5">
             {tr('Orçamento:', 'Budget:')} {tel?.vram_budget_mb ? `${tel.vram_budget_mb} MB` : '—'}
           </div>
         </div>
 
         <div className="nexus-surface rounded-2xl p-4">
-          <div className="text-xs text-[#A1A1AA]">{tr('RAM Compartilhada Pico', 'Peak Shared RAM')}</div>
-          <div className="text-xl font-bold text-white mt-1">
-            {agg?.peak_shared_ram_mb ? `${agg.peak_shared_ram_mb} MB` : unavail}
+          <div className="text-xs text-[#A1A1AA]">{tr('Frametime P50 / P95 / P99', 'Frametime P50 / P95 / P99')}</div>
+          <div className="text-base font-bold text-white mt-1">
+            {agg?.p50_frametime_ms ? `${agg.p50_frametime_ms.toFixed(1)}` : '—'} / {agg?.p95_frametime_ms ? `${agg.p95_frametime_ms.toFixed(1)}` : '—'} / {agg?.p99_frametime_ms ? `${agg.p99_frametime_ms.toFixed(1)} ms` : '—'}
           </div>
-          <div className="text-xs text-[#A1A1AA] mt-0.5">
-            Frametime P95: {agg?.p95_frametime_ms ? `${agg.p95_frametime_ms.toFixed(1)} ms` : '—'}
+          <div className="text-[11px] text-[#A1A1AA] mt-0.5">
+            {tr('RAM Comp.:', 'Shared RAM:')} {agg?.peak_shared_ram_mb ? `${agg.peak_shared_ram_mb} MB` : unavail}
           </div>
         </div>
 
@@ -231,17 +241,69 @@ export function DiagnosticsPage({ snapshot, onRefresh, onToast }: DiagnosticsPag
           <div className="text-xl font-bold text-[#34D399] mt-1">
             {report?.nv_heap_mb ? `${report.nv_heap_mb} MiB` : tr('Padrão', 'Default')}
           </div>
-          <div className="text-xs text-[#A1A1AA] mt-0.5">{tr('Consultado ao vivo via nv-profile', 'Queried live via nv-profile')}</div>
+          <div className="text-[11px] text-[#A1A1AA] mt-0.5">{tr('Consultado via nv-profile', 'Via nv-profile')}</div>
         </div>
 
         <div className="nexus-surface rounded-2xl p-4">
-          <div className="text-xs text-[#A1A1AA]">{tr('Áudio Ativo (Windows)', 'Active Audio (Windows)')}</div>
+          <div className="text-xs text-[#A1A1AA]">{tr('Áudio Ativo (Windows)', 'Active Audio')}</div>
           <div className="text-xl font-bold text-white mt-1">
             {report?.audio_devices.length ?? 0} {tr('disp.', 'dev.')}
           </div>
-          <div className="text-xs text-[#A1A1AA] mt-0.5 truncate">
-            {report?.audio_devices[0]?.name ?? tr('Nenhum detectado', 'None detected')}
+          <div className="text-[11px] text-[#A1A1AA] mt-0.5 truncate">
+            {report?.audio_devices[0]?.name ?? tr('Nenhum detectado', 'None')}
           </div>
+        </div>
+      </div>
+
+      {/* Hardware Intelligence ao Vivo: DXGI WDDM + RAM Flex Mode + PCIe Link + LARP_CARD_TIMES */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 text-xs">
+        <div className="nexus-panel rounded-2xl p-4 space-y-1.5">
+          <div className="font-bold text-white">{tr('DXGI / WDDM ao Vivo (Local + Não-Local)', 'Live DXGI / WDDM Budget')}</div>
+          {snapshot.hardware.dxgi_memory ? (
+            <>
+              <div className="text-[#D4D4D8]">
+                Local: <strong className="text-emerald-300">{snapshot.hardware.dxgi_memory.local_usage_mb}</strong> / {snapshot.hardware.dxgi_memory.local_budget_mb} MB
+              </div>
+              <div className="text-[#A1A1AA]">
+                Compartilhada (Non-Local): {snapshot.hardware.dxgi_memory.nonlocal_usage_mb} / {snapshot.hardware.dxgi_memory.nonlocal_budget_mb} MB
+              </div>
+            </>
+          ) : (
+            <div className="text-[#A1A1AA]">{unavail}</div>
+          )}
+          {snapshot.hardware.pcie_link && (
+            <div className="text-[#A1A1AA]">
+              PCIe Link: Gen {snapshot.hardware.pcie_link.current_gen ?? '?'} ×{snapshot.hardware.pcie_link.current_width ?? '?'} (máx Gen {snapshot.hardware.pcie_link.max_gen ?? '?'} ×{snapshot.hardware.pcie_link.max_width ?? '?'})
+            </div>
+          )}
+        </div>
+
+        <div className="nexus-panel rounded-2xl p-4 space-y-1.5">
+          <div className="font-bold text-white">{tr('Topologia Física de RAM (SMBIOS)', 'Physical RAM Topology')}</div>
+          {snapshot.hardware.memory_topology ? (
+            <>
+              <div className={snapshot.hardware.memory_topology.is_asymmetric_flex_mode ? 'text-amber-300 font-semibold' : 'text-emerald-300 font-semibold'}>
+                {snapshot.hardware.memory_topology.is_asymmetric_flex_mode ? tr('Flex / Assimétrico detectado', 'Flex / Asymmetric Mode') : 'Dual-Channel'} · {snapshot.hardware.memory_topology.effective_speed_mts ?? '?'} MT/s
+              </div>
+              <div className="text-[#A1A1AA] leading-snug">{snapshot.hardware.memory_topology.note}</div>
+            </>
+          ) : (
+            <div className="text-[#A1A1AA]">{(snapshot.hardware.total_ram_mb / 1024).toFixed(0)} GB</div>
+          )}
+        </div>
+
+        <div className="nexus-panel rounded-2xl p-4 space-y-1.5">
+          <div className="font-bold text-white">{tr('Resolução vs Monitor & LARP_CARD_TIMES', 'Resolution & GPU Queue Times')}</div>
+          <div className={tel?.supersampling_mismatch ? 'text-rose-300 font-semibold' : 'text-[#D4D4D8]'}>
+            Swap chain: {tel?.configured_resolution ?? unavailLog} · Monitor: {tel?.monitor_resolution_from_log ?? `${snapshot.hardware.monitor_width}x${snapshot.hardware.monitor_height}`}
+          </div>
+          {tel?.card_times_detected ? (
+            <div className="text-cyan-300">
+              Between lists: {tel.between_lists_ms?.toFixed(1) ?? '—'} ms ({tel.lists_per_frame ?? '—'} listas) · Copy wait: {tel.copy_queue_wait_ms?.toFixed(1) ?? '—'} ms
+            </div>
+          ) : (
+            <div className="text-[#A1A1AA]">{tr('LARP_CARD_TIMES=1 inativo na última sessão (normal).', 'LARP_CARD_TIMES=1 was off in last session.')}</div>
+          )}
         </div>
       </div>
 
@@ -368,9 +430,42 @@ export function DiagnosticsPage({ snapshot, onRefresh, onToast }: DiagnosticsPag
               onChange={(v) => toggleDiagFlag('diag_shader_replace_off', v)}
               label={tr('Desativar shader-replace (`LARP_SHADER_REPLACE=0`)', 'Disable shader-replace (`LARP_SHADER_REPLACE=0`)')}
             />
+            <ToggleSwitch
+              checked={snapshot.config.diag_card_times}
+              onChange={(v) => toggleDiagFlag('diag_card_times', v)}
+              label={tr('Profiler de filas GPU (`LARP_CARD_TIMES=1`)', 'GPU Queue Profiler (`LARP_CARD_TIMES=1`)')}
+            />
+            <ToggleSwitch
+              checked={snapshot.config.diag_d3d12_debug}
+              onChange={(v) => toggleDiagFlag('diag_d3d12_debug', v)}
+              label={tr('D3D12 Debug Layer (`LARP_D3D12_DEBUG=1`)', 'D3D12 Debug Layer (`LARP_D3D12_DEBUG=1`)')}
+            />
           </div>
         </div>
       </div>
+
+      {/* Incidentes Correlacionados (Failure Intelligence) */}
+      {(report?.correlated_incidents?.length ?? 0) > 0 && (
+        <div className="nexus-panel rounded-2xl p-5 space-y-3">
+          <div className="text-sm font-bold text-white">
+            {tr('Nexus Failure Intelligence — Incidentes Correlacionados nos Logs', 'Nexus Failure Intelligence — Correlated Incidents')}
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+            {report?.correlated_incidents?.map((inc) => (
+              <div key={inc.signature_id} className="bg-[#09090F] border border-white/10 rounded-xl p-3.5 space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono font-bold text-[#A78BFA]">{inc.signature_id}</span>
+                  <StatusBadge tone="warning">{inc.occurrences}×</StatusBadge>
+                </div>
+                <div className="font-bold text-white">{inc.classification}</div>
+                <div className="text-[11px] text-[#A1A1AA]">{inc.hresult} · {inc.root_cause_stage}</div>
+                <div className="text-[#D4D4D8]">{inc.summary}</div>
+                <div className="text-emerald-300 text-[11px]">{inc.recommended_action}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Linha do tempo cronológica + Achados classificados */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">

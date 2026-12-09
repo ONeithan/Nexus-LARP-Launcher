@@ -6,7 +6,8 @@ use std::sync::{Arc, Mutex};
 use serde::{Deserialize, Serialize};
 use tauri::{Emitter, State};
 
-use crate::atomic::dir_size_and_count;
+use crate::adaptive_streaming::AdaptiveStreamingPlan;
+use crate::atomic::{atomic_write_str, dir_size_and_count};
 use crate::cache::{
     apply_nv_shader_heap_elevated, clear_cache_category, query_nv_shader_heap, scan_caches,
     sync_shader_cache_duality, CacheOverview, NvidiaShaderHeapStatus, ShaderDualitySyncReport,
@@ -29,7 +30,8 @@ use crate::diagnostics::{
     DiagnosticsReport,
 };
 use crate::effective_settings::{
-    build_launch_preview, resolve_effective_settings, EffectiveSettings, LaunchPreview,
+    build_adaptive_streaming_plan_for_config, build_launch_preview, resolve_effective_settings,
+    EffectiveSettings, LaunchPreview,
 };
 use crate::error::{AppError, AppResult};
 use crate::graphics_schema::{get_graphics_schema, SettingOptionMeta};
@@ -54,6 +56,11 @@ use crate::process::{
 use crate::profiles::{
     apply_profile_to_larp_files, builtin_profiles, export_profile_json, import_profile_json,
     load_profiles, save_profiles, LaunchProfile,
+};
+use crate::project_manager::{
+    discover_project_from_source, fetch_project_releases, install_project_release,
+    list_managed_projects, load_projects_at, save_projects_at, uninstall_project_version_at,
+    ManagedProject, ProjectReleaseInfo, UniversalAdapterManifest,
 };
 use crate::saves::{
     check_saves_fingerprint, create_save_backup_with_progress, export_saves_zip,
@@ -1725,6 +1732,296 @@ pub async fn apply_launcher_update_cmd(
     app: tauri::AppHandle,
 ) -> AppResult<LauncherUpdateApplyResult> {
     apply_launcher_update_and_restart(&app).await
+}
+
+#[tauri::command]
+pub async fn get_adaptive_streaming_plan_cmd(
+    state: State<'_, AppState>,
+) -> AppResult<AdaptiveStreamingPlan> {
+    let cfg = state.config.lock().unwrap().clone();
+    tokio::task::spawn_blocking(move || build_adaptive_streaming_plan_for_config(&cfg))
+        .await
+        .map_err(|e| AppError::Process(e.to_string()))
+}
+
+#[tauri::command]
+pub fn apply_recommended_streaming_fix_cmd(state: State<'_, AppState>) -> AppResult<AppSnapshot> {
+    ensure_not_running(&state.process)?;
+    let mut cfg = state.config.lock().unwrap().clone();
+    let plan = build_adaptive_streaming_plan_for_config(&cfg);
+    cfg.execution_mode = "nexus_optimized".to_string();
+    cfg.adaptive_streaming_enabled = true;
+    cfg.auto_clamp_oversized_resolution = true;
+    if cfg.memory_profile.trim().is_empty()
+        || cfg.memory_profile == "original"
+        || cfg.memory_profile == "balanced"
+    {
+        cfg.memory_profile = "texture_integrity".to_string();
+    }
+
+    let host_vendor = crate::hardware::detect_gpu_vendor_fast();
+    let runtime_dir = crate::config::active_runtime_dir(&cfg, &host_vendor);
+    let val = validate_larp_dir(
+        &runtime_dir,
+        cfg.persistent_data_dir.as_deref(),
+        cfg.persistent_cache_dir.as_deref(),
+    );
+    let title_id = read_title_id_from_game_dir(Path::new(cfg.game_dir.trim()));
+    let title_data = Path::new(&val.effective_data_dir).join(&title_id);
+    if title_data.is_dir() {
+        let set_path = title_data.join("settings.ini");
+        if set_path.is_file() && plan.resolution_exceeds_monitor {
+            if let Some(ref clamped) = plan.suggested_clamp_resolution {
+                let mut doc = load_ini(&set_path);
+                doc.set("picture", "resolution", clamped);
+                let _ = save_ini(&set_path, &doc);
+            }
+        }
+    }
+
+    save_config(&cfg)?;
+    *state.config.lock().unwrap() = cfg;
+    append_launcher_log(
+        "INFO",
+        "Correção Adaptive Streaming aplicada (stream_budget adaptativo + proteção de texturas e resolução).",
+    );
+    append_operation_history(
+        "config",
+        "Correção Nexus Adaptive Streaming aplicada",
+        "Modo Nexus Optimized + Integridade de Texturas ativados contra recusas do pager.",
+        true,
+    );
+    get_app_state(state)
+}
+
+#[tauri::command]
+pub fn list_managed_projects_cmd() -> Vec<ManagedProject> {
+    list_managed_projects()
+}
+
+#[tauri::command]
+pub async fn discover_project_from_source_cmd(
+    source_input: String,
+    custom_name: Option<String>,
+) -> AppResult<ManagedProject> {
+    discover_project_from_source(&source_input, custom_name.as_deref()).await
+}
+
+#[tauri::command]
+pub fn add_or_update_managed_project_cmd(
+    project: ManagedProject,
+) -> AppResult<Vec<ManagedProject>> {
+    let reg = crate::config::app_data_dir().join("projects.json");
+    let adapters = crate::config::app_data_dir().join("adapters");
+    let mut list = load_projects_at(&reg);
+    if let Some(pos) = list
+        .iter()
+        .position(|p| p.manifest.id == project.manifest.id)
+    {
+        list[pos] = project;
+    } else {
+        list.push(project);
+    }
+    save_projects_at(&reg, &adapters, &list)?;
+    Ok(list)
+}
+
+#[tauri::command]
+pub fn remove_managed_project_cmd(project_id: String) -> AppResult<Vec<ManagedProject>> {
+    let reg = crate::config::app_data_dir().join("projects.json");
+    let adapters = crate::config::app_data_dir().join("adapters");
+    let mut list = load_projects_at(&reg);
+    if list
+        .iter()
+        .any(|p| p.manifest.id == project_id && p.is_builtin)
+    {
+        return Err(AppError::Validation(
+            "Adaptadores oficiais embutidos não podem ser removidos.".into(),
+        ));
+    }
+    list.retain(|p| p.manifest.id != project_id);
+    save_projects_at(&reg, &adapters, &list)?;
+    Ok(list)
+}
+
+#[tauri::command]
+pub async fn fetch_project_releases_cmd(
+    project_id: String,
+    force_refresh: Option<bool>,
+) -> AppResult<Vec<ProjectReleaseInfo>> {
+    let reg = crate::config::app_data_dir().join("projects.json");
+    let adapters = crate::config::app_data_dir().join("adapters");
+    let mut list = load_projects_at(&reg);
+    let idx = list
+        .iter()
+        .position(|p| p.manifest.id == project_id)
+        .ok_or_else(|| AppError::Validation(format!("Projeto não encontrado: {project_id}")))?;
+    let rels = fetch_project_releases(&list[idx], force_refresh.unwrap_or(false)).await?;
+    if let Some(first) = rels.first() {
+        list[idx].latest_remote_tag = Some(first.tag_name.clone());
+        list[idx].latest_remote_published_at = Some(first.published_at.clone());
+        list[idx].last_checked_at = Some(chrono::Local::now().to_rfc3339());
+        let _ = save_projects_at(&reg, &adapters, &list);
+    }
+    Ok(rels)
+}
+
+#[tauri::command]
+pub async fn install_project_release_cmd(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    project_id: String,
+    tag: String,
+    asset_url: String,
+    asset_name: String,
+    expected_sha256: Option<String>,
+) -> AppResult<ManagedProject> {
+    let cfg_larp_dir = state.config.lock().unwrap().larp_dir.clone();
+    install_project_release(
+        Some(&app),
+        &cfg_larp_dir,
+        &project_id,
+        &tag,
+        &asset_url,
+        &asset_name,
+        expected_sha256.as_deref(),
+    )
+    .await
+}
+
+#[tauri::command]
+pub fn activate_project_version_cmd(
+    state: State<'_, AppState>,
+    project_id: String,
+    tag: String,
+) -> AppResult<AppSnapshot> {
+    ensure_not_running(&state.process)?;
+    let reg = crate::config::app_data_dir().join("projects.json");
+    let adapters = crate::config::app_data_dir().join("adapters");
+    let mut list = load_projects_at(&reg);
+    let idx = list
+        .iter()
+        .position(|p| p.manifest.id == project_id)
+        .ok_or_else(|| AppError::Validation(format!("Projeto não encontrado: {project_id}")))?;
+
+    let ver = list[idx]
+        .installed_versions
+        .iter()
+        .find(|v| v.tag == tag)
+        .ok_or_else(|| {
+            AppError::Validation(format!("Versão {tag} não está instalada para {project_id}."))
+        })?
+        .clone();
+
+    if !Path::new(&ver.install_dir).is_dir() {
+        return Err(AppError::InvalidPath(format!(
+            "Diretório da versão não encontrado: {}",
+            ver.install_dir
+        )));
+    }
+    if list[idx].manifest.compatibility == "independent"
+        || list[idx].manifest.compatibility == "unknown"
+    {
+        return Err(AppError::Validation(
+            "Este projeto não usa a estrutura compatível do LARP; configure um perfil/adaptador compatível antes de ativá-lo como runtime principal.".into(),
+        ));
+    }
+
+    list[idx].active_version = Some(tag.clone());
+    let proj_name = list[idx].manifest.name.clone();
+    save_projects_at(&reg, &adapters, &list)?;
+
+    let mut cfg = state.config.lock().unwrap().clone();
+    cfg.active_project_id = project_id.clone();
+    cfg.active_project_version = tag.clone();
+    if project_id == "iceboerg-larp-amd" {
+        cfg.larp_edition = "amd".to_string();
+    } else if project_id == "larpcity-larp" {
+        cfg.larp_edition = if crate::hardware::detect_gpu_vendor_fast() == "AMD" {
+            "amd".to_string()
+        } else {
+            "nvidia".to_string()
+        };
+    }
+    cfg.larp_dir = ver.install_dir.clone();
+    cfg.mod_shader_isolate_cache_by_version = true;
+    if !cfg.game_dir.trim().is_empty() && Path::new(cfg.game_dir.trim()).is_dir() {
+        let _ = write_game_dir_txt(Path::new(&cfg.larp_dir), Path::new(cfg.game_dir.trim()));
+    }
+    save_config(&cfg)?;
+    *state.config.lock().unwrap() = cfg;
+
+    append_launcher_log(
+        "INFO",
+        &format!("Ativada versão {tag} do projeto {proj_name} em {}.", ver.install_dir),
+    );
+    append_operation_history(
+        "update",
+        &format!("Projeto ativado: {proj_name} ({tag})"),
+        "Cache isolado mantido ativo para evitar mistura de pipelines incompatíveis.",
+        true,
+    );
+    get_app_state(state)
+}
+
+#[tauri::command]
+pub fn uninstall_project_version_cmd(
+    state: State<'_, AppState>,
+    project_id: String,
+    tag: String,
+) -> AppResult<ManagedProject> {
+    ensure_not_running(&state.process)?;
+    let cfg = state.config.lock().unwrap().clone();
+    let engines_root = if !cfg.larp_dir.trim().is_empty() {
+        Path::new(cfg.larp_dir.trim())
+            .parent()
+            .map(|p| p.join("engines"))
+            .unwrap_or_else(|| crate::config::app_data_dir().join("engines"))
+    } else {
+        crate::config::app_data_dir().join("engines")
+    };
+    let reg = crate::config::app_data_dir().join("projects.json");
+    let adapters = crate::config::app_data_dir().join("adapters");
+    uninstall_project_version_at(&reg, &adapters, &engines_root, &project_id, &tag)
+}
+
+#[tauri::command]
+pub fn export_adapter_manifest_cmd(project_id: String, dest_path: String) -> AppResult<()> {
+    let list = list_managed_projects();
+    let proj = list
+        .into_iter()
+        .find(|p| p.manifest.id == project_id)
+        .ok_or_else(|| AppError::Validation(format!("Projeto não encontrado: {project_id}")))?;
+    let json = serde_json::to_string_pretty(&proj.manifest)?;
+    atomic_write_str(Path::new(dest_path.trim()), &json)
+}
+
+#[tauri::command]
+pub fn import_adapter_manifest_cmd(src_path: String) -> AppResult<ManagedProject> {
+    let raw = fs::read_to_string(src_path.trim())?;
+    let manifest: UniversalAdapterManifest = serde_json::from_str(&raw)?;
+    if manifest.id.trim().is_empty() || manifest.name.trim().is_empty() {
+        return Err(AppError::Validation(
+            "Manifest inválido: campos `id` e `name` são obrigatórios.".into(),
+        ));
+    }
+    let proj = ManagedProject {
+        manifest,
+        installed_versions: Vec::new(),
+        active_version: None,
+        latest_remote_tag: None,
+        latest_remote_published_at: None,
+        readme_excerpt: None,
+        last_checked_at: Some(chrono::Local::now().to_rfc3339()),
+        is_builtin: false,
+    };
+    let reg = crate::config::app_data_dir().join("projects.json");
+    let adapters = crate::config::app_data_dir().join("adapters");
+    let mut list = load_projects_at(&reg);
+    list.retain(|p| p.manifest.id != proj.manifest.id);
+    list.push(proj.clone());
+    save_projects_at(&reg, &adapters, &list)?;
+    Ok(proj)
 }
 
 pub fn init_app_state() -> AppState {

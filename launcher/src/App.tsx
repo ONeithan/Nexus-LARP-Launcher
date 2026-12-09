@@ -17,6 +17,7 @@ import { GraphicsPage } from './pages/GraphicsPage';
 import { HomePage } from './pages/HomePage';
 import { ModsPage } from './pages/ModsPage';
 import { ProfilesPage } from './pages/ProfilesPage';
+import { ProjectsPage } from './pages/ProjectsPage';
 import { RoomMode } from './pages/RoomMode';
 import { SavesPage } from './pages/SavesPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -51,6 +52,7 @@ const ROUTES_ORDER: NavRoute[] = [
   'controls',
   'mods',
   'profiles',
+  'projects',
   'saves',
   'cache',
   'updates',
@@ -618,6 +620,14 @@ export default function App() {
                 onRefresh={refreshAll}
                 onToast={pushToast}
                 onAskModal={askModal}
+              />
+            )}
+            {route === 'projects' && (
+              <ProjectsPage
+                snapshot={snapshot}
+                onRefresh={refreshAll}
+                onNavigate={setRoute}
+                onToast={pushToast}
               />
             )}
             {route === 'saves' && (

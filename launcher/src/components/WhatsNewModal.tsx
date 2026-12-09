@@ -9,33 +9,33 @@ interface WhatsNewModalProps {
   onClose: () => void;
 }
 
-export const CURRENT_LAUNCHER_VERSION = '1.0.9';
+export const CURRENT_LAUNCHER_VERSION = '1.0.10';
 
 export function WhatsNewModal({ open, onClose }: WhatsNewModalProps) {
   const { tr } = useI18n();
   const [showPrevious, setShowPrevious] = useState(false);
 
-  const itemsV109 = [
+  const itemsV1010 = [
     {
-      badge: 'v1.0.9 · +FPS Real + DLSS Preset E/K/M + VRAM Livre',
+      badge: 'v1.0.10 · Adaptive Streaming (Texturas Pós-Prólogo) + WDDM/X3D',
       title: tr(
-        'Correção object_detail_distance, Preset DLSS E (CNN rápido) & Monitor/Liberador de VRAM em 2º Plano',
-        'object_detail_distance Fix, DLSS Preset E (Fast CNN) & Background VRAM Liberator',
+        'Correção das 21M recusas de streaming + Auto-ajuste 1440p→1080p + Perfis RAM/VRAM/NVMe',
+        'Streaming Pager Refusal Fix + Monitor Resolution Clamp + RAM/VRAM/NVMe Profiles',
       ),
       desc: tr(
-        'Corrigido "0.85" ignorado pelo LARP para 0.75/0.5 (menos draws e GPU livre), adicionado LARP_DLSS_PRESET=E automático em 8 GB nos modos Alto FPS Real / Ultra 40+ FPS (~3–6 ms mais rápido que o Preset M) + seletor E/K/M, e novo painel em Mods que detecta e fecha NVIDIA Broadcast, Wallpaper Engine, Overlays e navegadores que roubam VRAM.',
-        'Fixed invalid 0.85 object_detail_distance ignored by LARP (now 0.75/0.5), added automatic LARP_DLSS_PRESET=E on 8 GB GPUs (~3–6 ms faster than Preset M) + E/K/M selector, and added Background VRAM Monitor & Liberator in Mods.',
+        'Detecta automaticamente saturação do pager (~2376 MB no padrão 8 GB que causava texturas/objetos faltando pós-Lucia) e recomenda 3000–3200 MB seguros via --stream-budget; impede super-sampling acima do monitor (1440p em 1080p); lê DXGI WDDM ao vivo, topologia de RAM (Flex Mode) e link PCIe; e inclui Modos Original / Nexus Optimized / Research (LARP_CARD_TIMES=1) + guarda >= 100 GB livres no NVMe.',
+        'Detects streaming pager saturation (~2376 MB auto cap on 8 GB causing missing world textures) and safely adapts --stream-budget to 3000–3200 MB; clamps oversized render resolution to monitor size; inspects live DXGI WDDM budgets, SMBIOS Flex Mode RAM & PCIe link; adds Original / Nexus Optimized / Research modes & 100 GB NVMe free-space guard.',
       ),
     },
     {
-      badge: 'v1.0.9 · Desinstalar LARP + Inspetor Real + Cache UI',
+      badge: 'v1.0.10 · Nexus Project Manager + Failure Intelligence',
       title: tr(
-        'Desinstalação/Instalação Limpa do LARP, Inspetor Cruzado c/ Diagnóstico & Fix Visual',
-        'Safe Clean Uninstall LARP (3 Modes), Diagnostics-Linked Inspector & Cache UI Polish',
+        'Gerenciador Universal de Projetos & Engines + Correlação de Falhas + FPS Base vs FG',
+        'Universal Projects & Engines Manager + Failure Intelligence + Base vs FG Split',
       ),
       desc: tr(
-        'Botão Desinstalar / Limpar LARP em Atualizações com backup automático de saves (trocar NVIDIA ↔ AMD, zerar shaders/pipelines ou reset total), Inspetor em Gráficos calculando impacto dinâmico pelo valor escolhido e último play.log, e correção do selo espremido "1024 MiB ativo" e markdown literal.',
-        'Added 3-mode Clean Uninstall in Updates (always backs up saves first), dynamic Option Inspector crossed with PC VRAM and latest play.log metrics, and fixed wrapped badges and raw markdown labels in Cache & Mods.',
+        'Nova aba Projetos & Engines para adicionar repositórios GitHub/GitLab/Codeberg/Release ou pastas locais, validar compatibilidade real, instalar múltiplas versões com rollback sem tocar nos saves e exportar/importar manifests JSON. No Diagnóstico: FPS Base separado de FPS Apresentado (FG efetivo), P50/P95/P99/1% low, Incidentes Correlacionados (0x887A0005/0006, IDs D3D12) e alerta 1-clique na Home.',
+        'New Projects & Engines tab to add GitHub/GitLab/Codeberg/Release or local installs, inspect real binary compatibility, manage multi-version rollbacks safely and share JSON adapter manifests. Diagnostics now separates Base vs Presented FG FPS, adds P50/P95/P99/1% low, Failure Intelligence correlation and 1-click Home fix.',
       ),
     },
   ];
@@ -70,7 +70,7 @@ export function WhatsNewModal({ open, onClose }: WhatsNewModalProps) {
         </div>
 
         <div className="space-y-2.5 max-h-[340px] overflow-y-auto pr-1">
-          {itemsV109.map((item) => (
+          {itemsV1010.map((item) => (
             <div
               key={item.title}
               className="rounded-xl bg-[#09090F] border border-white/10 p-3.5 space-y-1 text-xs"
@@ -94,10 +94,17 @@ export function WhatsNewModal({ open, onClose }: WhatsNewModalProps) {
             className="text-xs text-[#A78BFA] hover:underline flex items-center gap-1"
           >
             {showPrevious ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-            {tr('Ver novidades anteriores (v1.0.8, v1.0.7, v1.0.6, v1.0.5, v1.0.4, v1.0.3, v1.0.2 e v1.0.1)', 'View earlier highlights (v1.0.8, v1.0.7, v1.0.6, v1.0.5, v1.0.4, v1.0.3, v1.0.2 & v1.0.1)')}
+            {tr('Ver novidades anteriores (v1.0.9, v1.0.8, v1.0.7, v1.0.6, v1.0.5, v1.0.4, v1.0.3, v1.0.2 e v1.0.1)', 'View earlier highlights (v1.0.9 through v1.0.1)')}
           </button>
           {showPrevious && (
             <div className="mt-2 space-y-1.5 text-[11px] text-[#A1A1AA] bg-[#09090F] rounded-xl p-3 border border-white/10">
+              <div>
+                <strong className="text-white">v1.0.9:</strong>{' '}
+                {tr(
+                  'Fix de object_detail_distance (0.75/0.5), DLSS Preset E/K/M, Monitor/Liberador de VRAM em 2º plano, Desinstalar LARP em 3 modos c/ backup, Inspetor dinâmico cruzado c/ logs e fix de quebra de badges.',
+                  'object_detail_distance 0.75/0.5 fix, DLSS Preset E/K/M, Background VRAM Monitor, 3-mode Clean Uninstall LARP, diagnostics-linked Option Inspector, and wrapped badge fixes.',
+                )}
+              </div>
               <div>
                 <strong className="text-white">v1.0.8:</strong>{' '}
                 {tr(

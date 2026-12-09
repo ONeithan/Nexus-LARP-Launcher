@@ -1053,9 +1053,9 @@ pub fn sanitize_legacy_preset_artifacts_at(
     any_changed
 }
 
-/// Executa na inicialização para limpar artefatos legados e aplicar o escudo Anti-2FPS v1.0.9 antes do jogo abrir.
+/// Executa na inicialização para limpar artefatos legados e aplicar o escudo Anti-2FPS v1.0.10 antes do jogo abrir.
 pub fn sanitize_legacy_preset_artifacts(cfg: &mut LauncherConfig) {
-    if cfg.last_seen_launcher_version.trim() == "1.0.9" {
+    if cfg.last_seen_launcher_version.trim() == "1.0.10" {
         return;
     }
     let host_vendor = crate::hardware::detect_gpu_vendor_fast();

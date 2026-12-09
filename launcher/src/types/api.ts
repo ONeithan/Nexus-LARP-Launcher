@@ -4,6 +4,7 @@ export type NavRoute =
   | 'controls'
   | 'mods'
   | 'profiles'
+  | 'projects'
   | 'saves'
   | 'cache'
   | 'updates'
@@ -76,6 +77,15 @@ export interface LauncherConfig {
   last_seen_launcher_version: string;
   initial_setup_completed: boolean;
   dlss_preset: string;
+  execution_mode: 'original' | 'nexus_optimized' | 'nexus_research' | string;
+  memory_profile: 'original' | 'balanced' | 'high_capacity' | 'texture_integrity' | 'max_native_perf' | 'adaptive_x3d' | string;
+  adaptive_streaming_enabled: boolean;
+  nvme_cache_limit_gb: number;
+  auto_clamp_oversized_resolution: boolean;
+  diag_card_times: boolean;
+  diag_d3d12_debug: boolean;
+  active_project_id: string;
+  active_project_version: string;
 }
 
 export interface BackgroundJobProgress {
@@ -117,6 +127,36 @@ export interface StorageInfo {
   total_gb: number;
 }
 
+export interface DxgiMemorySnapshot {
+  local_budget_mb: number;
+  local_usage_mb: number;
+  nonlocal_budget_mb: number;
+  nonlocal_usage_mb: number;
+}
+
+export interface MemoryModuleInfo {
+  slot: string;
+  manufacturer: string;
+  part_number: string;
+  capacity_mb: number;
+  speed_mts: number;
+}
+
+export interface MemoryTopologyInfo {
+  modules: MemoryModuleInfo[];
+  total_slots_used: number;
+  is_asymmetric_flex_mode: boolean;
+  effective_speed_mts: number | null;
+  note: string;
+}
+
+export interface PcieLinkInfo {
+  current_gen: number | null;
+  current_width: number | null;
+  max_gen: number | null;
+  max_width: number | null;
+}
+
 export interface HardwareInfo {
   cpu_name: string;
   physical_cores: number;
@@ -128,6 +168,9 @@ export interface HardwareInfo {
   monitor_height: number;
   larp_storage: StorageInfo | null;
   game_storage: StorageInfo | null;
+  dxgi_memory?: DxgiMemorySnapshot | null;
+  memory_topology?: MemoryTopologyInfo | null;
+  pcie_link?: PcieLinkInfo | null;
 }
 
 export interface BuildInfo {
@@ -448,6 +491,7 @@ export interface HeavyBackgroundApp {
   instance_count: number;
   ram_mb: number;
   estimated_vram_note: string;
+  auto_respawns_note?: string | null;
 }
 
 export interface BackgroundVramReport {
@@ -503,6 +547,10 @@ export interface TelemetryAggregates {
   min_fps: number | null;
   max_fps: number | null;
   p95_frametime_ms: number | null;
+  p50_frametime_ms?: number | null;
+  p99_frametime_ms?: number | null;
+  fps_1pct_low?: number | null;
+  estimated_presented_fps?: number | null;
   peak_vram_mb: number | null;
   peak_shared_ram_mb: number | null;
   avg_gpu_busy_pct: number | null;
@@ -551,6 +599,117 @@ export interface LogTelemetrySummary {
   streamed_metrics: StreamedMemoryMetrics;
   aggregates: TelemetryAggregates;
   samples: TelemetrySample[];
+  fg_requested?: string | null;
+  fg_effective?: string | null;
+  fg_multiplier_effective?: number;
+  card_times_detected?: boolean;
+  between_lists_ms?: number | null;
+  copy_queue_wait_ms?: number | null;
+  lists_per_frame?: number | null;
+  configured_resolution?: string | null;
+  monitor_resolution_from_log?: string | null;
+  supersampling_mismatch?: boolean;
+}
+
+export interface CorrelatedIncident {
+  signature_id: string;
+  hresult: string;
+  classification: string;
+  root_cause_stage: string;
+  summary: string;
+  occurrences: number;
+  recommended_action: string;
+}
+
+export interface AdaptiveStreamingPlan {
+  recommended_stream_budget_mb: number;
+  recommended_kept_mips_mb: number;
+  recommended_dstorage_cache_gb: number;
+  recommended_wait_spin_us: number | null;
+  nvme_free_gb: number;
+  nvme_safe_cap_gb: number;
+  wddm_budget_mb: number;
+  wddm_used_mb: number;
+  background_vram_mb: number | null;
+  resolution_exceeds_monitor: boolean;
+  monitor_resolution: string;
+  configured_resolution: string;
+  suggested_clamp_resolution: string | null;
+  pager_saturated_last_run: boolean;
+  reasons: string[];
+  warnings: string[];
+}
+
+export interface EngineCapabilities {
+  pipeline_list: boolean;
+  pipeline_compile: boolean;
+  external_cache: boolean;
+  graphics_settings_ini: boolean;
+  stream_budget_cli: boolean;
+  card_budget_cli: boolean;
+  card_times: boolean;
+  dred: boolean;
+  f10_menu: boolean;
+}
+
+export interface UniversalAdapterManifest {
+  id: string;
+  name: string;
+  description: string;
+  author: string;
+  icon_url: string | null;
+  source_kind: string;
+  source_url: string;
+  compatibility: 'native_larp' | 'adapted' | 'independent' | 'unknown' | string;
+  compatibility_reasons: string[];
+  executable_rel_path: string;
+  launch_args_template: string[];
+  env_prefix: string;
+  extra_env: Record<string, string>;
+  working_dir_mode: string;
+  shares_larp_game_dir: boolean;
+  isolated_cache_subdir: string;
+  capabilities: EngineCapabilities;
+  pipeline_contract: string | null;
+}
+
+export interface InstalledProjectVersion {
+  tag: string;
+  install_dir: string;
+  installed_at: string;
+  executable_path: string;
+  sha256: string | null;
+  size_bytes: number;
+}
+
+export interface ManagedProject {
+  manifest: UniversalAdapterManifest;
+  installed_versions: InstalledProjectVersion[];
+  active_version: string | null;
+  latest_remote_tag: string | null;
+  latest_remote_published_at: string | null;
+  readme_excerpt: string | null;
+  last_checked_at: string | null;
+  is_builtin: boolean;
+}
+
+export interface ProjectReleaseAsset {
+  name: string;
+  size: number;
+  download_url: string;
+  expected_sha256: string | null;
+  os_hint: string;
+  compatible_with_host: boolean;
+}
+
+export interface ProjectReleaseInfo {
+  tag_name: string;
+  name: string;
+  published_at: string;
+  prerelease: boolean;
+  html_url: string;
+  body: string;
+  assets: ProjectReleaseAsset[];
 }
 
 export interface AudioDeviceInfo {
@@ -583,6 +742,7 @@ export interface DiagnosticsReport {
   findings: DiagnosticFinding[];
   crash_entries: string[];
   timeline: TimelineEvent[];
+  correlated_incidents?: CorrelatedIncident[];
 }
 
 export interface DryRunResult {

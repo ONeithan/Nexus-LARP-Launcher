@@ -3,6 +3,9 @@ use std::path::Path;
 
 use serde::Serialize;
 
+use crate::adaptive_streaming::{
+    compute_adaptive_streaming_plan, AdaptiveStreamingInput, AdaptiveStreamingPlan,
+};
 use crate::atomic::atomic_write_str;
 use crate::config::LauncherConfig;
 use crate::ini::load_ini;
@@ -354,6 +357,74 @@ pub fn resolve_versioned_cache_dir(
     base_trimmed.to_string()
 }
 
+pub fn build_adaptive_streaming_plan_for_config(cfg: &LauncherConfig) -> AdaptiveStreamingPlan {
+    let host_vendor = crate::hardware::detect_gpu_vendor_fast();
+    let runtime_dir_str = crate::config::active_runtime_dir(cfg, &host_vendor);
+    let larp_dir = Path::new(runtime_dir_str.trim());
+    let game_dir = Path::new(cfg.game_dir.trim());
+    let val = validate_larp_dir(
+        &runtime_dir_str,
+        cfg.persistent_data_dir.as_deref(),
+        cfg.persistent_cache_dir.as_deref(),
+    );
+    let title_id = read_title_id_from_game_dir(game_dir);
+    let title_data = Path::new(&val.effective_data_dir).join(&title_id);
+    let set_doc = load_ini(&title_data.join("settings.ini"));
+    let configured_resolution = set_doc
+        .get("picture", "resolution")
+        .unwrap_or("default")
+        .trim()
+        .to_string();
+
+    let gpu_vram_mb = crate::hardware::detect_gpu_vram_mb();
+    let total_ram_mb = crate::hardware::detect_total_ram_mb();
+    let dxgi_mem = crate::hardware::query_dxgi_memory_snapshot();
+    let (wddm_budget_mb, wddm_used_mb) = dxgi_mem
+        .as_ref()
+        .map(|d| (d.local_budget_mb, d.local_usage_mb))
+        .unwrap_or((0, 0));
+
+    let hw = crate::hardware::detect_hardware(larp_dir.to_string_lossy().as_ref(), &cfg.game_dir);
+    let nvme_free_gb = hw
+        .larp_storage
+        .as_ref()
+        .or(hw.game_storage.as_ref())
+        .map(|s| s.free_gb)
+        .unwrap_or(187.0);
+
+    let bg_report = crate::hardware::inspect_background_vram();
+    let diag = crate::diagnostics::analyze_logs(
+        &runtime_dir_str,
+        &val.effective_data_dir,
+        &val.effective_cache_dir,
+        &title_id,
+    );
+    let pager_refusals_last_run = diag
+        .telemetry
+        .streamed_metrics
+        .refusals_count
+        .unwrap_or(0);
+
+    compute_adaptive_streaming_plan(&AdaptiveStreamingInput {
+        gpu_vram_mb,
+        total_ram_mb,
+        wddm_budget_mb: if wddm_budget_mb > 0 {
+            wddm_budget_mb
+        } else {
+            diag.telemetry.vram_budget_mb.unwrap_or(0)
+        },
+        wddm_used_mb,
+        background_vram_mb: bg_report.gpu_used_mb,
+        monitor_width: hw.monitor_width,
+        monitor_height: hw.monitor_height,
+        configured_resolution,
+        nvme_free_gb,
+        nvme_cache_limit_gb: cfg.nvme_cache_limit_gb,
+        memory_profile: cfg.memory_profile.clone(),
+        pager_refusals_last_run,
+    })
+}
+
 pub fn build_launch_preview(cfg: &LauncherConfig, execute: bool) -> LaunchPreview {
     let host_vendor = crate::hardware::detect_gpu_vendor_fast();
     let effective_edition = crate::config::effective_larp_edition(cfg, &host_vendor);
@@ -503,6 +574,15 @@ pub fn build_launch_preview(cfg: &LauncherConfig, execute: bool) -> LaunchPrevie
         ]
     };
 
+    let exec_mode = cfg.execution_mode.trim().to_ascii_lowercase();
+    let is_original_mode = exec_mode == "original";
+    let is_research_mode = exec_mode == "nexus_research";
+    let adaptive_plan = if !is_doomsday && !is_original_mode {
+        Some(build_adaptive_streaming_plan_for_config(cfg))
+    } else {
+        None
+    };
+
     if !is_doomsday {
         if cfg.larp_hdr_enabled {
             env_vars.push(("LARP_HDR".to_string(), "1".to_string()));
@@ -534,10 +614,16 @@ pub fn build_launch_preview(cfg: &LauncherConfig, execute: bool) -> LaunchPrevie
         if cfg.diag_shader_replace_off {
             env_vars.push(("LARP_SHADER_REPLACE".to_string(), "0".to_string()));
         }
+        if is_research_mode || cfg.diag_card_times {
+            env_vars.push(("LARP_CARD_TIMES".to_string(), "1".to_string()));
+        }
+        if (is_research_mode && cfg.diag_d3d12_debug) || (!is_original_mode && cfg.diag_d3d12_debug) {
+            env_vars.push(("LARP_D3D12_DEBUG".to_string(), "1".to_string()));
+        }
     }
 
     // Mod 1: Turbo Cache de Shaders & Pipelines + Nexus Turbo Booster Unificado (NVIDIA & AMD)
-    if !is_doomsday && (cfg.mod_shader_turbo_cache || cfg.nexus_booster_enabled) {
+    if !is_doomsday && !is_original_mode && (cfg.mod_shader_turbo_cache || cfg.nexus_booster_enabled) {
         let threads = if cfg.nexus_booster_enabled {
             "max"
         } else {
@@ -572,7 +658,15 @@ pub fn build_launch_preview(cfg: &LauncherConfig, execute: bool) -> LaunchPrevie
                 env_vars.push((k.to_string(), v.to_string()));
             }
         }
-        if let Some(mb) = safe_kept_mips_mb_for_vram(req_mips, gpu_vram_mb) {
+        let mips_mb = if cfg.memory_profile.eq_ignore_ascii_case("texture_integrity")
+            && gpu_vram_mb > 0
+            && gpu_vram_mb <= 8_500
+        {
+            Some(256)
+        } else {
+            safe_kept_mips_mb_for_vram(req_mips, gpu_vram_mb)
+        };
+        if let Some(mb) = mips_mb {
             let mb_s = mb.to_string();
             if let Some(existing) = env_vars.iter_mut().find(|(ek, _)| ek == "LARP_KEPT_MIPS_MB") {
                 existing.1 = mb_s;
@@ -597,15 +691,26 @@ pub fn build_launch_preview(cfg: &LauncherConfig, execute: bool) -> LaunchPrevie
                     env_vars.push((k.to_string(), v.to_string()));
                 }
             }
-            let total_ram_mb = crate::hardware::detect_total_ram_mb();
-            if total_ram_mb >= 16_000 {
-                let ds_gb = if total_ram_mb >= 24_000 { "8" } else { "4" };
-                if let Some(existing) =
-                    env_vars.iter_mut().find(|(ek, _)| ek == "LARP_DSTORAGE_CACHE_GB")
-                {
-                    existing.1 = ds_gb.to_string();
-                } else {
-                    env_vars.push(("LARP_DSTORAGE_CACHE_GB".to_string(), ds_gb.to_string()));
+            if let Some(ref plan) = adaptive_plan {
+                if plan.recommended_dstorage_cache_gb >= 4 {
+                    let ds_gb = plan.recommended_dstorage_cache_gb.to_string();
+                    if let Some(existing) =
+                        env_vars.iter_mut().find(|(ek, _)| ek == "LARP_DSTORAGE_CACHE_GB")
+                    {
+                        existing.1 = ds_gb;
+                    } else {
+                        env_vars.push(("LARP_DSTORAGE_CACHE_GB".to_string(), ds_gb));
+                    }
+                }
+                if let Some(spin_us) = plan.recommended_wait_spin_us {
+                    let spin_s = spin_us.to_string();
+                    if let Some(existing) =
+                        env_vars.iter_mut().find(|(ek, _)| ek == "LARP_WAIT_SPIN_US")
+                    {
+                        existing.1 = spin_s;
+                    } else {
+                        env_vars.push(("LARP_WAIT_SPIN_US".to_string(), spin_s));
+                    }
                 }
             }
             if cfg.doomsday_safe_queues {
@@ -780,13 +885,35 @@ pub fn build_launch_preview(cfg: &LauncherConfig, execute: bool) -> LaunchPrevie
     }
 
     // Preset DLSS (`LARP_DLSS_PRESET=E/K/M`): em 8 GB com Alto FPS / Ultra 40+, usa `E` automaticamente quando em Auto.
-    if !is_doomsday {
+    if !is_doomsday && !is_original_mode {
         let gpu_vram_mb = crate::hardware::detect_gpu_vram_mb();
         if let Some(preset) = effective_dlss_preset(cfg, effective_edition, gpu_vram_mb) {
             if let Some(existing) = env_vars.iter_mut().find(|(ek, _)| ek == "LARP_DLSS_PRESET") {
                 existing.1 = preset.to_string();
             } else {
                 env_vars.push(("LARP_DLSS_PRESET".to_string(), preset.to_string()));
+            }
+        }
+    }
+
+    // Clamp automático seguro de resolução se settings.ini estiver maior que o monitor (ex.: 1440p num monitor 1080p)
+    let mut resolution_clamped_msg: Option<String> = None;
+    if !is_doomsday && !is_original_mode && cfg.auto_clamp_oversized_resolution {
+        if let Some(ref plan) = adaptive_plan {
+            if plan.resolution_exceeds_monitor {
+                if let Some(ref clamped) = plan.suggested_clamp_resolution {
+                    if let Some(existing) =
+                        env_vars.iter_mut().find(|(ek, _)| ek == "LARP_RESOLUTION")
+                    {
+                        existing.1 = clamped.clone();
+                    } else {
+                        env_vars.push(("LARP_RESOLUTION".to_string(), clamped.clone()));
+                    }
+                    resolution_clamped_msg = Some(format!(
+                        "Auto-ajuste de resolução: settings.ini estava em {} acima do monitor {} — limitado para {} via LARP_RESOLUTION para eliminar 44%+ de desperdício de GPU/VRAM.",
+                        plan.configured_resolution, plan.monitor_resolution, clamped
+                    ));
+                }
             }
         }
     }
@@ -814,12 +941,24 @@ pub fn build_launch_preview(cfg: &LauncherConfig, execute: bool) -> LaunchPrevie
         args.push("--console".to_string());
         args.push("series-s".to_string());
     }
+    let mut adaptive_stream_msg: Option<String> = None;
     if stream_budget != "default"
         && !stream_budget.is_empty()
         && stream_budget.chars().all(|c| c.is_ascii_digit())
     {
         args.push("--stream-budget".to_string());
         args.push(stream_budget);
+    } else if !is_doomsday && !is_original_mode && cfg.adaptive_streaming_enabled {
+        if let Some(ref plan) = adaptive_plan {
+            if plan.recommended_stream_budget_mb >= 2500 {
+                args.push("--stream-budget".to_string());
+                args.push(plan.recommended_stream_budget_mb.to_string());
+                adaptive_stream_msg = Some(format!(
+                    "Nexus Adaptive Streaming: aplicando --stream-budget {} MB (evita as recusas do pager em ~2376 MB sem comprometer a folga do WDDM).",
+                    plan.recommended_stream_budget_mb
+                ));
+            }
+        }
     }
     if !is_doomsday && !card_budget.is_empty() && card_budget.chars().all(|c| c.is_ascii_digit()) {
         args.push("--card-budget".to_string());
@@ -846,6 +985,17 @@ pub fn build_launch_preview(cfg: &LauncherConfig, execute: bool) -> LaunchPrevie
     if dlss_on_amd_redirected {
         warnings.push(
             "Perfil AMD ativo com `dlss` no settings.ini: redirecionado automaticamente para `fsr` em tempo de execução.".to_string(),
+        );
+    }
+    if let Some(msg) = resolution_clamped_msg {
+        warnings.push(msg);
+    }
+    if let Some(msg) = adaptive_stream_msg {
+        warnings.push(msg);
+    }
+    if is_research_mode || cfg.diag_card_times {
+        warnings.push(
+            "Sessão Diagnóstica (`LARP_CARD_TIMES=1`) ativa: registra tempos detalhados de filas e command lists no log; não use esta sessão como benchmark final de FPS.".to_string(),
         );
     }
     if cfg.persistent_data_dir.as_deref().map(str::trim).unwrap_or("").is_empty() {

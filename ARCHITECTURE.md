@@ -1,35 +1,37 @@
-# Arquitetura Técnica — Nexus LARP Launcher v1.0.0
+# Arquitetura Técnica — Nexus LARP Launcher v1.0.10
 
 ## 1. Visão Geral
 
-O **Nexus LARP Launcher** é um aplicativo desktop independente para Windows baseado em **Tauri 2 + Rust (backend)** e **React 19 + TypeScript + Tailwind CSS v4 (frontend)**, localizado em `launcher/`. Ele gerencia instalações do LARP (`<LARP_DIR>`) sem modificar os executáveis do LARP nem os arquivos proprietários do jogo.
+O **Nexus LARP Launcher** é um aplicativo desktop independente para Windows baseado em **Tauri 2 + Rust (backend)** e **React 19 + TypeScript + Tailwind CSS v4 (frontend)**, localizado em `launcher/`. Ele gerencia instalações do **LARP** e demais camadas compatíveis via **Nexus Universal Adapter** sem modificar os executáveis originais nem os arquivos proprietários dos jogos.
 
 ```text
-Nexus LARP Launcher v1.0.0 (Tauri 2)
+Nexus LARP Launcher v1.0.10 (Tauri 2)
 ├── launcher/src/                        Frontend React 19 + TypeScript + Tailwind v4
 │   ├── assets/                          gta-vi-hero.jpg + 4 controles oficiais transparentes (8BitDo, Xbox, DualSense, DS4)
 │   ├── i18n/                            Suporte bilíngue completo PT-BR + English (`pt-BR.ts`, `en-US.ts`, `index.tsx`)
 │   ├── components/
 │   │   ├── ui/                          ToggleSwitch, SegmentedControl, ChoiceButtons, RangeSlider, StatusBadge, TelemetryChart
-│   │   └── TitleBar, Sidebar, Modal, Toast, StorageMigrationModal
+│   │   └── TitleBar, Sidebar, Modal, Toast, StorageMigrationModal, WhatsNewModal, FirstRunWizard
 │   ├── lib/                             tauri.ts (IPC assíncrono + background-job-progress) + labels.ts (PT-BR / EN)
-│   └── pages/                           10 telas + RoomMode (Home sem scroll, Gráficos AAA, Controles 4 modelos, Mods & Boost, Perfis, Saves, Cache, Updates, Diagnóstico, Configurações)
-└── launcher/src-tauri/src/              Backend Rust (IPC Tauri async + Win32 + XInput + DXGI + Filesystem)
+│   └── pages/                           11 telas + RoomMode (Início, Gráficos, Controles, Mods & Boost, Perfis, Projetos & Engines, Saves, Cache, Atualizações, Diagnóstico, Configurações)
+└── launcher/src-tauri/src/              Backend Rust (IPC Tauri async + Win32 + XInput + DXGI + SMBIOS + Filesystem)
+    ├── adaptive_streaming.rs            Motor Adaptive Streaming: WDDM DXGI, teto seguro NVMe (>= 100 GB livres), 6 perfis de memória & clamp de resolução
     ├── atomic.rs                        Escrita atômica, caminhos Unicode, cópia rápida live (copy_dir_snapshot_live), Zip-Slip guard
-    ├── config.rs                        Nexus-LARP\launcher\ (via NEXUS_LARP_ROOT / fallback AppData) + flags de mods + operations.json
+    ├── config.rs                        Nexus-LARP\launcher\ + modos de execução (original/nexus_optimized/nexus_research) + flags
     ├── controller.rs                    Win32 XInput (slots 0..3), PnP VID, polling ao vivo e vibração
-    ├── effective_settings.rs            Fonte Única de Verdade (EffectiveSettings + env vars reais de mods + LaunchPreview)
-    ├── mods.rs                          Mod Turbo Cache + Mod FPS Boost 30+ + Mod Qualidade & Alto FPS + pacotes .zip
+    ├── effective_settings.rs            Fonte Única de Verdade (EffectiveSettings + Adaptive Streaming + LaunchPreview + modos de execução)
+    ├── mods.rs                          Mod Turbo Cache + Mod FPS Boost 30+ + Mod Qualidade & Alto FPS + pacotes .zip + sanitizador
+    ├── project_manager.rs               Nexus Project Manager & Universal Adapter (GitHub/GitLab/Codeberg/Local, multi-versão, JSON manifests)
     ├── storage_migration.rs             Assistente assíncrono em segundo plano (<PERSISTENT_DATA_DIR> / <PERSISTENT_CACHE_DIR> / <BACKUPS_DIR>)
-    ├── hardware.rs                      CPU, RAM, DXGI VRAM (>4 GB), NVMe/SATA/HDD por unidade, resolução do monitor
+    ├── hardware.rs                      CPU, RAM + SMBIOS Flex Mode, DXGI IDXGIAdapter3 (Local/Non-Local), PCIe Link, monitor & VRAM liberator
     ├── larp_install.rs                  Validação de BUILD.txt, SHA-256 de larp.exe, game_scarlett_master.exe e ttdb_graphics.ttpf
     ├── ini.rs                           Leitor/escritor INI preservando comentários, seções e chaves desconhecidas
     ├── graphics_schema.rs               Catálogo completo de opções (settings.ini, menu_style.ini, options.ini, F9/F10)
-    ├── saves.rs                         XGameSave + cabeçalho ASAV v2 (progresso offset 344..348 / slot / GUID) + hot-backup com jogo aberto
+    ├── saves.rs                         XGameSave + cabeçalho ASAV v2 + hot-backup com jogo aberto
     ├── cache.rs                         Inspeção de caches, blobs por driver, limpeza seletiva e UAC pontual nv-profile
-    ├── profiles.rs                      6 presets integrados + CRUD/exportação/importação JSON
-    ├── updater.rs                       GitHub Releases API, verificação SHA-256, staging temporário, backup e rollback
-    ├── diagnostics.rs                   Série temporal real de play.log.err, métricas INFO pipeline/pager, áudio ao vivo, timeline
+    ├── profiles.rs                      Presets integrados + CRUD/exportação/importação JSON
+    ├── updater.rs                       GitHub Releases API (LarpCity NVIDIA/AMD & Fork), verificação SHA-256, staging, rollback e Desinstalar 3 modos
+    ├── diagnostics.rs                   FPS Base vs FG, P50/P95/P99/1% low, LARP_CARD_TIMES, Pager & Failure Intelligence correlacionada
     └── process.rs                       Execução isolada baseada em EffectiveSettings, dry-run, injetor WM_SETICON e backup pós-sessão
 ```
 

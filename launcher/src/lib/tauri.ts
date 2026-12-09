@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import type {
+  AdaptiveStreamingPlan,
   AllIniSettings,
   AppSnapshot,
   BackgroundVramReport,
@@ -18,12 +19,14 @@ import type {
   LauncherConfig,
   LauncherReleaseCheck,
   LauncherUpdateApplyResult,
+  ManagedProject,
   MigrationExecuteRequest,
   MigrationPlan,
   MigrationResult,
   NvidiaShaderHeapStatus,
   OperationHistoryEntry,
   PreparedUpdate,
+  ProjectReleaseInfo,
   ReleaseAssetInfo,
   ReleaseInfo,
   RollbackSnapshot,
@@ -244,6 +247,47 @@ export const api = {
     invoke<string>('compile_doomsday_pipelines_cmd', { full }),
   markWhatsNewSeen: (version: string) =>
     invoke<AppSnapshot>('mark_whats_new_seen_cmd', { version }),
+  getAdaptiveStreamingPlan: () =>
+    invoke<AdaptiveStreamingPlan>('get_adaptive_streaming_plan_cmd'),
+  applyRecommendedStreamingFix: () =>
+    invoke<AppSnapshot>('apply_recommended_streaming_fix_cmd'),
+  listManagedProjects: () => invoke<ManagedProject[]>('list_managed_projects_cmd'),
+  discoverProjectFromSource: (sourceInput: string, customName?: string) =>
+    invoke<ManagedProject>('discover_project_from_source_cmd', {
+      sourceInput,
+      customName: customName ?? null,
+    }),
+  addOrUpdateManagedProject: (project: ManagedProject) =>
+    invoke<ManagedProject[]>('add_or_update_managed_project_cmd', { project }),
+  removeManagedProject: (projectId: string) =>
+    invoke<ManagedProject[]>('remove_managed_project_cmd', { projectId }),
+  fetchProjectReleases: (projectId: string, forceRefresh?: boolean) =>
+    invoke<ProjectReleaseInfo[]>('fetch_project_releases_cmd', {
+      projectId,
+      forceRefresh: forceRefresh ?? null,
+    }),
+  installProjectRelease: (
+    projectId: string,
+    tag: string,
+    assetUrl: string,
+    assetName: string,
+    expectedSha256?: string | null,
+  ) =>
+    invoke<ManagedProject>('install_project_release_cmd', {
+      projectId,
+      tag,
+      assetUrl,
+      assetName,
+      expectedSha256: expectedSha256 ?? null,
+    }),
+  activateProjectVersion: (projectId: string, tag: string) =>
+    invoke<AppSnapshot>('activate_project_version_cmd', { projectId, tag }),
+  uninstallProjectVersion: (projectId: string, tag: string) =>
+    invoke<ManagedProject>('uninstall_project_version_cmd', { projectId, tag }),
+  exportAdapterManifest: (projectId: string, destPath: string) =>
+    invoke<void>('export_adapter_manifest_cmd', { projectId, destPath }),
+  importAdapterManifest: (srcPath: string) =>
+    invoke<ManagedProject>('import_adapter_manifest_cmd', { srcPath }),
 
   launchGame: () => invoke<RunningGameStatus>('launch_game_cmd'),
   dryRunLarp: () => invoke<DryRunResult>('dry_run_larp_cmd'),

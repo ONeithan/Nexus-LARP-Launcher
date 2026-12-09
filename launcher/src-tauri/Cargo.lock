@@ -2317,7 +2317,7 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
 name = "nexus-larp-launcher"
-version = "1.0.9"
+version = "1.0.10"
 dependencies = [
  "chrono",
  "dirs 5.0.1",

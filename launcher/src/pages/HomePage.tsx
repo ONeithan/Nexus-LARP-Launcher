@@ -344,6 +344,21 @@ export function HomePage({
                         );
                       })}
                     </div>
+                    <StatusBadge
+                      tone={
+                        config.execution_mode === 'nexus_research'
+                          ? 'warning'
+                          : config.execution_mode === 'original'
+                          ? 'neutral'
+                          : 'purple'
+                      }
+                    >
+                      {config.execution_mode === 'nexus_research'
+                        ? 'Research'
+                        : config.execution_mode === 'original'
+                        ? 'Original'
+                        : 'Nexus Optimized'}
+                    </StatusBadge>
                   </div>
                 </div>
               );
@@ -478,6 +493,59 @@ export function HomePage({
                 {!larp_validation.valid
                   ? tr('Ir para Atualizações', 'Open Updates')
                   : tr('Selecionar Pasta do Jogo', 'Select Game Folder')}
+              </button>
+            </div>
+          )}
+
+          {((diagnostics?.telemetry.streamed_metrics.refusals_count ?? 0) >= 1000 ||
+            diagnostics?.telemetry.supersampling_mismatch) && (
+            <div className="rounded-xl bg-rose-500/15 border border-rose-400/45 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-100">
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <div className="font-bold text-white">
+                  {tr(
+                    'Alerta do Último Log: Texturas recusadas / Resolução acima do monitor',
+                    'Last Session Alert: Pager Texture Refusals / Resolution Overshoot',
+                  )}
+                </div>
+                <div className="text-[11px] text-rose-200">
+                  {(diagnostics?.telemetry.streamed_metrics.refusals_count ?? 0) >= 1000
+                    ? tr(
+                        `${diagnostics?.telemetry.streamed_metrics.refusals_count?.toLocaleString()} recusas do pager em ${diagnostics?.telemetry.streamed_metrics.active_budget_mb?.toFixed(0) ?? '2376'} MB (causa texturas faltando pós-prólogo). `,
+                        `${diagnostics?.telemetry.streamed_metrics.refusals_count?.toLocaleString()} pager refusals at ${diagnostics?.telemetry.streamed_metrics.active_budget_mb?.toFixed(0) ?? '2376'} MB. `,
+                      )
+                    : ''}
+                  {diagnostics?.telemetry.supersampling_mismatch
+                    ? tr(
+                        `Swap chain em ${diagnostics.telemetry.configured_resolution} num monitor ${diagnostics.telemetry.monitor_resolution_from_log} (-44% GPU).`,
+                        `Swap chain ${diagnostics.telemetry.configured_resolution} on a ${diagnostics.telemetry.monitor_resolution_from_log} monitor.`,
+                      )
+                    : ''}
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={busy || running_status.running}
+                onClick={async () => {
+                  try {
+                    setBusy(true);
+                    await api.applyRecommendedStreamingFix();
+                    await onRefresh();
+                    onToast(
+                      'success',
+                      tr(
+                        'Nexus Adaptive Streaming (3000–3200 MB) + Resolução nativa do monitor aplicados!',
+                        'Nexus Adaptive Streaming & monitor resolution alignment applied!',
+                      ),
+                    );
+                  } catch (e) {
+                    onToast('error', formatError(e));
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                className="px-3 py-1.5 rounded-lg text-[11px] font-bold bg-rose-500/25 hover:bg-rose-500/40 border border-rose-400/50 text-white shrink-0 disabled:opacity-40"
+              >
+                {tr('Corrigir Texturas & Resolução (1 Clique)', 'Fix Textures & Resolution')}
               </button>
             </div>
           )}

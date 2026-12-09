@@ -1,12 +1,27 @@
 # Relatório de Testes e Validação — Nexus LARP Launcher (`docs/TEST-REPORT.md`)
 
 **Data:** 2026-12-09  
-**Versão testada:** `1.0.9` (`Fix object_detail_distance 0.75/0.5`, `LARP_DLSS_PRESET=E/K/M`, `Liberador VRAM 2º Plano`, `Desinstalar LARP 3 Modos`, `Inspetor Dinâmico c/ Diagnóstico`, `Fix Badges & Markdown UI`)  
+**Versão testada:** `1.0.10` (`Nexus Adaptive Streaming`, `Hardware Intelligence DXGI/SMBIOS/PCIe`, `Failure Forensics + LARP_CARD_TIMES=1`, `Nexus Project Manager & Universal Adapter`)  
 **Toolchain:** `rustc 1.100.1` (`stable-x86_64-pc-windows-gnu`), `w64devkit GCC`, `Node v24.18.0`, `npm 11.16.0`
 
 ---
 
-## 1. Resumo dos Resultados Executados na v1.0.9
+## 1. Resumo dos Resultados Executados na v1.0.10
+
+| Camada | Comando Executado | Resultado Real | Detalhes |
+| --- | --- | --- | --- |
+| **Backend Rust (Unit + Integration)** | `cargo test --lib -- --nocapture` | **58 passed, 0 failed, 1 ignored** | Inclui 5 novos testes de `adaptive_streaming`, 2 de `hardware`, 3 de `project_manager`, novos testes de `diagnostics` (pager saturation, resolution mismatch, FG base vs presented, `LARP_CARD_TIMES`), além da suíte completa existente. O 1 ignorado é `live_discord_ipc_handshake_and_set_activity` (requer Discord aberto). |
+| **Frontend TypeScript + Vite** | `npx tsc --noEmit && npm run build` | **0 erros** (`1635 módulos`, `3.35s`) | Tipagem estrita `v1.0.10` validada (`ProjectsPage.tsx`, `HomePage.tsx`, `ModsPage.tsx`, `DiagnosticsPage.tsx`, `WhatsNewModal.tsx`, `i18n`, `types/api.ts`). |
+| **Packaging Standalone EXE** | `npm run tauri build -- --no-bundle` + `build-standalone` | **`Nexus-LARP-Launcher.exe` (`8.971.776` bytes)** | `SHA-256: b37861cb6804e98567750015b734fdc0c569a53ac0fc3ad65a087b2cc327d91b` · `ProductVersion = 1.0.10` · `FileVersion = 1.0.10`. Releases anteriores (`v1.0.0`–`v1.0.9`) preservados intactos em `dist's/`. |
+| **Smoke Test Isolado (`--root`)** | `Nexus-LARP-Launcher.exe --root %TEMP%\TestDriveV10Clean` | **Aprovado (`APPDATA_NEW_WEBVIEW2_COUNT=0`)** | Workspace criado em 1s (`WORKSPACE_CREATED=True`), WebView2 portátil ativo (`WebView2-8d0998d0`), `config.json` inicializado com `execution_mode=nexus_optimized`, `memory_profile=balanced`, `adaptive_streaming_enabled=True`, `nvme_cache_limit_gb=25`, e `launcher.log` gravando `Nexus LARP Launcher v1.0.10 iniciado.`. |
+
+---
+
+## 2. Histórico Anterior — v1.0.9
+
+**Versão testada:** `1.0.9` (`Fix object_detail_distance 0.75/0.5`, `LARP_DLSS_PRESET=E/K/M`, `Liberador VRAM 2º Plano`, `Desinstalar LARP 3 Modos`, `Inspetor Dinâmico c/ Diagnóstico`, `Fix Badges & Markdown UI`)  
+
+### Resumo dos Resultados Executados na v1.0.9
 
 | Suíte / Verificação | Comando / Método | Resultado Real Observado |
 |---|---|---|

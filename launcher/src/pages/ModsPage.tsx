@@ -18,7 +18,12 @@ import { StatusBadge } from '../components/ui/StatusBadge';
 import { ToggleSwitch } from '../components/ui/ToggleSwitch';
 import { useI18n } from '../i18n';
 import { api, formatError } from '../lib/tauri';
-import type { AppSnapshot, BackgroundVramReport, DiagnosticsReport } from '../types/api';
+import type {
+  AdaptiveStreamingPlan,
+  AppSnapshot,
+  BackgroundVramReport,
+  DiagnosticsReport,
+} from '../types/api';
 
 interface ModsPageProps {
   snapshot: AppSnapshot;
@@ -32,8 +37,18 @@ export function ModsPage({ snapshot, diagnostics, onRefresh, onToast }: ModsPage
   const { config, hardware, running_status } = snapshot;
   const [busy, setBusy] = useState(false);
   const [bgVram, setBgVram] = useState<BackgroundVramReport | null>(null);
+  const [streamingPlan, setStreamingPlan] = useState<AdaptiveStreamingPlan | null>(null);
   const [selectedBgApps, setSelectedBgApps] = useState<Record<string, boolean>>({});
   const [confirmKillBg, setConfirmKillBg] = useState(false);
+
+  async function refreshAdaptivePlan() {
+    try {
+      const p = await api.getAdaptiveStreamingPlan();
+      setStreamingPlan(p);
+    } catch {
+      // ignora caso falhe
+    }
+  }
 
   async function refreshBgVram() {
     try {
@@ -63,7 +78,8 @@ export function ModsPage({ snapshot, diagnostics, onRefresh, onToast }: ModsPage
 
   useEffect(() => {
     refreshBgVram();
-  }, []);
+    refreshAdaptivePlan();
+  }, [snapshot.config.memory_profile, snapshot.config.nvme_cache_limit_gb, snapshot.config.execution_mode]);
 
   const tel = diagnostics?.telemetry;
   const totalRamGb = (hardware.total_ram_mb / 1024).toFixed(0);
@@ -228,6 +244,227 @@ export function ModsPage({ snapshot, diagnostics, onRefresh, onToast }: ModsPage
             )}
           </StatusBadge>
         )}
+      </div>
+
+      {/* Painel v1.0.10: Modo de Execução & Nexus Adaptive Streaming (RAM + VRAM + NVMe) */}
+      <div className="nexus-panel rounded-2xl p-5 space-y-4 border border-cyan-400/35 bg-gradient-to-br from-cyan-500/10 via-[#11111B] to-[#8B5CF6]/10">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <Cpu className="w-5 h-5 text-cyan-300" />
+              <h3 className="text-base font-extrabold text-white">
+                {tr(
+                  'Nexus Execution Mode & Adaptive Streaming (RAM + VRAM + NVMe)',
+                  'Nexus Execution Mode & Adaptive Streaming (RAM + VRAM + NVMe)',
+                )}
+              </h3>
+              <StatusBadge tone="info">v1.0.10</StatusBadge>
+            </div>
+            <p className="text-xs text-[#D4D4D8]">
+              {tr(
+                'Resolve recusas do streaming pager (~2376 MB no padrão 8 GB), evita renderizar resolução acima do monitor e adapta DirectStorage Store à sua RAM e espaço livre do NVMe (preservando >= 100 GB livres).',
+                'Prevents streaming pager refusals (~2376 MB auto cap on 8 GB), avoids rendering above monitor size, and scales DirectStorage cache safely.',
+              )}
+            </p>
+          </div>
+          <div className="space-y-1">
+            <div className="text-[11px] font-semibold text-[#A1A1AA]">
+              {tr('Modo de Execução', 'Execution Mode')}
+            </div>
+            <SegmentedControl
+              size="sm"
+              value={config.execution_mode || 'nexus_optimized'}
+              disabled={busy || running_status.running}
+              onChange={async (m) => {
+                try {
+                  setBusy(true);
+                  await api.saveLauncherConfig({ ...config, execution_mode: m });
+                  await onRefresh();
+                } catch (e) {
+                  onToast('error', formatError(e));
+                } finally {
+                  setBusy(false);
+                }
+              }}
+              options={[
+                { value: 'original', label: 'Original' },
+                { value: 'nexus_optimized', label: 'Nexus Optimized' },
+                { value: 'nexus_research', label: 'Nexus Research' },
+              ]}
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 text-xs">
+          <div className="lg:col-span-7 space-y-2">
+            <div className="font-semibold text-[#F4F4F5]">
+              {tr('Perfil de Memória (RAM + VRAM + X3D)', 'Memory Optimization Profile')}
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {(
+                [
+                  ['original', tr('Original', 'Original')],
+                  ['balanced', tr('Equilibrado', 'Balanced')],
+                  ['high_capacity', tr('Alta Capacidade (48GB+)', 'High Capacity (48GB+)')],
+                  ['texture_integrity', tr('Integridade Texturas', 'Texture Integrity')],
+                  ['max_native_perf', tr('Max Native Perf', 'Max Native Perf')],
+                  ['adaptive_x3d', tr('Adaptive X3D', 'Adaptive X3D')],
+                ] as const
+              ).map(([id, label]) => {
+                const active = (config.memory_profile || 'balanced') === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    disabled={busy || running_status.running}
+                    onClick={async () => {
+                      try {
+                        setBusy(true);
+                        await api.saveLauncherConfig({ ...config, memory_profile: id });
+                        await onRefresh();
+                      } catch (e) {
+                        onToast('error', formatError(e));
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                    className={`px-3 py-2 rounded-xl border text-left font-semibold transition-colors ${
+                      active
+                        ? 'bg-[#8B5CF6]/25 border-[#8B5CF6] text-white'
+                        : 'bg-[#09090F] border-white/10 text-[#A1A1AA] hover:text-white'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="lg:col-span-5 space-y-2">
+            <div className="font-semibold text-[#F4F4F5]">
+              {tr('Teto Seguro de Cache NVMe (mantém >= 100 GB livres)', 'Safe NVMe Cache Cap (keeps >= 100 GB free)')}
+            </div>
+            <SegmentedControl
+              size="sm"
+              value={String(config.nvme_cache_limit_gb || 25)}
+              disabled={busy || running_status.running}
+              onChange={async (v) => {
+                try {
+                  setBusy(true);
+                  await api.saveLauncherConfig({ ...config, nvme_cache_limit_gb: Number(v) });
+                  await onRefresh();
+                } catch (e) {
+                  onToast('error', formatError(e));
+                } finally {
+                  setBusy(false);
+                }
+              }}
+              options={[
+                { value: '10', label: '10 GB' },
+                { value: '25', label: '25 GB' },
+                { value: '50', label: '50 GB' },
+                { value: '75', label: '75 GB' },
+                { value: '100', label: '100 GB' },
+              ]}
+            />
+            {streamingPlan && (
+              <div className="rounded-xl bg-[#09090F] border border-white/10 p-2.5 text-[11px] space-y-1 text-[#D4D4D8]">
+                <div className="flex flex-wrap gap-2">
+                  <span>
+                    <strong className="text-cyan-300">--stream-budget:</strong>{' '}
+                    {streamingPlan.recommended_stream_budget_mb > 0
+                      ? `${streamingPlan.recommended_stream_budget_mb} MB`
+                      : 'auto (10+ GB)'}
+                  </span>
+                  <span>
+                    <strong className="text-cyan-300">KEPT_MIPS:</strong>{' '}
+                    {streamingPlan.recommended_kept_mips_mb} MB
+                  </span>
+                  <span>
+                    <strong className="text-cyan-300">DSTORAGE_RAM:</strong>{' '}
+                    {streamingPlan.recommended_dstorage_cache_gb} GB
+                  </span>
+                </div>
+                <div className="text-[#A1A1AA]">
+                  WDDM: {streamingPlan.wddm_budget_mb} MB · NVMe livre: {streamingPlan.nvme_free_gb.toFixed(1)} GB (teto seguro: {streamingPlan.nvme_safe_cap_gb} GB)
+                  {streamingPlan.recommended_wait_spin_us ? ` · WAIT_SPIN=${streamingPlan.recommended_wait_spin_us}µs` : ''}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+          <ToggleSwitch
+            checked={config.adaptive_streaming_enabled}
+            disabled={busy || running_status.running || config.execution_mode === 'original'}
+            onChange={async (v) => {
+              try {
+                setBusy(true);
+                await api.saveLauncherConfig({ ...config, adaptive_streaming_enabled: v });
+                await onRefresh();
+              } catch (e) {
+                onToast('error', formatError(e));
+              } finally {
+                setBusy(false);
+              }
+            }}
+            label={tr('Adaptive Streaming (--stream-budget inteligente)', 'Adaptive Streaming (smart --stream-budget)')}
+            description={tr('Eleva o teto de ~2376 MB para 2700–3200 MB em 8 GB evitando texturas ausentes.', 'Raises ~2376 MB auto cap to 2700–3200 MB on 8 GB GPUs.')}
+          />
+          <ToggleSwitch
+            checked={config.auto_clamp_oversized_resolution}
+            disabled={busy || running_status.running || config.execution_mode === 'original'}
+            onChange={async (v) => {
+              try {
+                setBusy(true);
+                await api.saveLauncherConfig({ ...config, auto_clamp_oversized_resolution: v });
+                await onRefresh();
+              } catch (e) {
+                onToast('error', formatError(e));
+              } finally {
+                setBusy(false);
+              }
+            }}
+            label={tr('Alinhar resolução ao monitor (evita super-sampling)', 'Clamp oversized resolution to monitor')}
+            description={tr('Impede 1440p/4K em monitor 1080p via LARP_RESOLUTION quando settings.ini excede a tela.', 'Prevents wasted GPU pixels when INI exceeds monitor size.')}
+          />
+          <ToggleSwitch
+            checked={config.diag_card_times || config.execution_mode === 'nexus_research'}
+            disabled={busy || running_status.running || config.execution_mode === 'nexus_research'}
+            onChange={async (v) => {
+              try {
+                setBusy(true);
+                await api.saveLauncherConfig({ ...config, diag_card_times: v });
+                await onRefresh();
+              } catch (e) {
+                onToast('error', formatError(e));
+              } finally {
+                setBusy(false);
+              }
+            }}
+            label={tr('Diagnóstico de filas GPU (LARP_CARD_TIMES=1)', 'GPU Queue Profiler (LARP_CARD_TIMES=1)')}
+            description={tr('Mede esperas entre command lists e Copy Queue. Mantenha OFF em benchmarks normais de FPS.', 'Measures between-lists & copy-queue stalls. Keep OFF for normal FPS tests.')}
+          />
+          <ToggleSwitch
+            checked={config.diag_d3d12_debug}
+            disabled={busy || running_status.running}
+            onChange={async (v) => {
+              try {
+                setBusy(true);
+                await api.saveLauncherConfig({ ...config, diag_d3d12_debug: v });
+                await onRefresh();
+              } catch (e) {
+                onToast('error', formatError(e));
+              } finally {
+                setBusy(false);
+              }
+            }}
+            label={tr('D3D12 Debug Layer (LARP_D3D12_DEBUG=1)', 'D3D12 Debug Layer (LARP_D3D12_DEBUG=1)')}
+            description={tr('Apenas pesquisa/Research de barreiras e descritores — reduz FPS enquanto ativo.', 'Research only for barriers/descriptors — lowers FPS while active.')}
+          />
+        </div>
       </div>
 
       {/* Super Card Unificado: Nexus Turbo Booster (NVIDIA & AMD — LARP v1.3.0+ Ready) */}
@@ -593,6 +830,11 @@ export function ModsPage({ snapshot, diagnostics, onRefresh, onToast }: ModsPage
                         </div>
                         <div className="text-[11px] text-amber-200">{app.estimated_vram_note}</div>
                         <div className="text-[11px] text-[#A1A1AA]">RAM: {app.ram_mb} MB</div>
+                        {app.auto_respawns_note && (
+                          <div className="text-[10px] text-rose-300 mt-0.5 leading-snug">
+                            {app.auto_respawns_note}
+                          </div>
+                        )}
                       </div>
                     </label>
                   );

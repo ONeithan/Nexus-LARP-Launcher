@@ -1,5 +1,6 @@
 import {
   Activity,
+  Box,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -43,6 +44,7 @@ export function Sidebar({
     { id: 'controls', label: t.nav.controls, icon: Gamepad2, shortcut: 'Alt+3' },
     { id: 'mods', label: t.nav.mods, icon: Sparkles, shortcut: 'Alt+4' },
     { id: 'profiles', label: t.nav.profiles, icon: Layers, shortcut: 'Alt+5' },
+    { id: 'projects', label: t.nav.projects, icon: Box, shortcut: 'Alt+P' },
     { id: 'saves', label: t.nav.saves, icon: Save, shortcut: 'Alt+6' },
     { id: 'cache', label: t.nav.cache, icon: HardDrive, shortcut: 'Alt+7' },
     { id: 'updates', label: t.nav.updates, icon: Download, shortcut: 'Alt+8' },

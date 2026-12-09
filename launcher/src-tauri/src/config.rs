@@ -107,10 +107,40 @@ pub struct LauncherConfig {
     pub initial_setup_completed: bool,
     #[serde(default)]
     pub dlss_preset: String,
+    #[serde(default = "default_execution_mode")]
+    pub execution_mode: String,
+    #[serde(default = "default_memory_profile")]
+    pub memory_profile: String,
+    #[serde(default = "default_true")]
+    pub adaptive_streaming_enabled: bool,
+    #[serde(default = "default_nvme_cache_limit_gb")]
+    pub nvme_cache_limit_gb: u32,
+    #[serde(default = "default_true")]
+    pub auto_clamp_oversized_resolution: bool,
+    #[serde(default)]
+    pub diag_card_times: bool,
+    #[serde(default)]
+    pub diag_d3d12_debug: bool,
+    #[serde(default)]
+    pub active_project_id: String,
+    #[serde(default)]
+    pub active_project_version: String,
 }
 
 fn default_true() -> bool {
     true
+}
+
+fn default_execution_mode() -> String {
+    "nexus_optimized".to_string()
+}
+
+fn default_memory_profile() -> String {
+    "balanced".to_string()
+}
+
+fn default_nvme_cache_limit_gb() -> u32 {
+    25
 }
 
 fn default_amd_fg_backend() -> String {
@@ -189,6 +219,15 @@ impl Default for LauncherConfig {
             last_seen_launcher_version: String::new(),
             initial_setup_completed: false,
             dlss_preset: String::new(),
+            execution_mode: default_execution_mode(),
+            memory_profile: default_memory_profile(),
+            adaptive_streaming_enabled: true,
+            nvme_cache_limit_gb: default_nvme_cache_limit_gb(),
+            auto_clamp_oversized_resolution: true,
+            diag_card_times: false,
+            diag_d3d12_debug: false,
+            active_project_id: String::new(),
+            active_project_version: String::new(),
         }
     }
 }

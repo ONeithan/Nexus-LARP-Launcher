@@ -2,6 +2,18 @@
 
 Consulte o histórico técnico detalhado em [`docs/CHANGELOG.md`](docs/CHANGELOG.md).
 
+## [1.0.10] (Nexus Adaptive Streaming, Nexus Project Manager, Hardware Intelligence & Failure Forensics) - 2026-12-09
+- **Correção de Texturas Ausentes Pós-Prólogo & Super-Sampling (`adaptive_streaming.rs`, `effective_settings.rs`, `config.rs`, `mods.rs`, `HomePage.tsx`, `ModsPage.tsx`):**
+  - Diagnosticado no `play.log` que `auto_stream_budget` (`~2376 MB` em GPUs 8 GB) causava **21,8 milhões de recusas/min** de streaming no mundo aberto e que `settings.ini` em `2560x1440` sobre monitor `1920x1080` desperdiçava 44% dos pixels de GPU.
+  - Implementado **Nexus Adaptive Streaming**: analisa orçamento WDDM ao vivo via DXGI (`IDXGIAdapter3`), VRAM livre e espaço livre do NVMe (guarda `>= 100 GB` livres), elevando `--stream-budget` para `3000–3200 MB` em 8 GB saudáveis (`2700 MB` sob pressão de fundo), alinhando resolução acima do monitor via `LARP_RESOLUTION` e adicionando **3 Modos de Execução (`Original` | `Nexus Optimized` | `Nexus Research`)** + **6 Perfis de Memória (`original`, `balanced`, `high_capacity`, `texture_integrity`, `max_native_perf`, `adaptive_x3d`)** com botão 1-clique na Home.
+- **Hardware Intelligence & Fix Contador de VRAM em 2º Plano (`hardware.rs`, `ModsPage.tsx`):**
+  - Nova leitura ao vivo de **DXGI WDDM** (Local + Não-Local), **Topologia física SMBIOS de RAM** (detecção de Flex Mode assimétrico `32+8+8`) e **Link PCIe efetivo** (`nvidia-smi`), além de nota explicativa quando um overlay (`NVIDIA Overlay`) é reiniciado pelo serviço (`nvcontainer.exe`) e contagem precisa pós-`taskkill`.
+- **Failure Intelligence & FPS Base vs Apresentado (`diagnostics.rs`, `DiagnosticsPage.tsx`):**
+  - Separação estrita entre **FPS Base (Título)** e **FPS Apresentado (FG efetivo)**, cálculo de **P50 / P95 / P99 / 1% low**, comparação **`FG solicitado` vs `FG efetivo`**, parser **`LARP_CARD_TIMES=1`** (`between lists` / `copy queue wait`), detectores críticos de saturação do pager e super-sampling, e correlação deduplicada de incidentes (`0x887A0005`, `0x887A0006`, `0xC0000005`, D3D12 IDs `1047`, `1328`, `1356`, `1380`, `1417`).
+- **Nexus Project Manager & Universal Adapter (`project_manager.rs`, `commands.rs`, `ProjectsPage.tsx`, `Sidebar.tsx`):**
+  - Nova aba **Projetos & Engines** com botão **`+ Adicionar projeto`** (GitHub, GitLab, Codeberg, Release URL ou diretório local), inspeção real de estrutura binária (`native_larp`, `adapted`, `independent`, `unknown`), gerenciamento de múltiplas versões + rollback + remoção segura sem afetar saves, cache de releases (15 min c/ proteção 403/429) e import/export de manifests JSON declarativos.
+- **Entrega final em `dist's/v1.0.10/`**: **`Nexus-LARP-Launcher.exe`** (`8.971.776` bytes · SHA-256 `b37861cb6804e98567750015b734fdc0c569a53ac0fc3ad65a087b2cc327d91b`) + **`SHA256SUMS.txt`**.
+
 ## [1.0.9] (Correção `object_detail_distance`, Preset DLSS E/K/M, Liberador de VRAM em 2º Plano, Desinstalar LARP, Inspetor Real & Fix Cache/Mods UI) - 2026-12-09
 - **Mais FPS Real & Estabilidade (`mods.rs`, `effective_settings.rs`, `config.rs`, `hardware.rs`, `ModsPage.tsx`, `HomePage.tsx`):**
   - Corrigido valor `"0.85"` em `object_detail_distance` (que o LARP ignorava conforme `play.log:49`) para `"0.75"` (`Alto FPS Real`) e `"0.5"` (`Ultra 40+ FPS`), reduzindo draw calls de geometria de verdade + sanitização automática ao iniciar.

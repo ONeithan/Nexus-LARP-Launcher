@@ -53,6 +53,14 @@ pub struct TelemetryAggregates {
     pub min_fps: Option<f64>,
     pub max_fps: Option<f64>,
     pub p95_frametime_ms: Option<f64>,
+    #[serde(default)]
+    pub p50_frametime_ms: Option<f64>,
+    #[serde(default)]
+    pub p99_frametime_ms: Option<f64>,
+    #[serde(default)]
+    pub fps_1pct_low: Option<f64>,
+    #[serde(default)]
+    pub estimated_presented_fps: Option<f64>,
     pub peak_vram_mb: Option<u64>,
     pub peak_shared_ram_mb: Option<u64>,
     pub avg_gpu_busy_pct: Option<f64>,
@@ -104,6 +112,37 @@ pub struct LogTelemetrySummary {
     pub streamed_metrics: StreamedMemoryMetrics,
     pub aggregates: TelemetryAggregates,
     pub samples: Vec<TelemetrySample>,
+    #[serde(default)]
+    pub fg_requested: Option<String>,
+    #[serde(default)]
+    pub fg_effective: Option<String>,
+    #[serde(default)]
+    pub fg_multiplier_effective: u32,
+    #[serde(default)]
+    pub card_times_detected: bool,
+    #[serde(default)]
+    pub between_lists_ms: Option<f64>,
+    #[serde(default)]
+    pub copy_queue_wait_ms: Option<f64>,
+    #[serde(default)]
+    pub lists_per_frame: Option<u64>,
+    #[serde(default)]
+    pub configured_resolution: Option<String>,
+    #[serde(default)]
+    pub monitor_resolution_from_log: Option<String>,
+    #[serde(default)]
+    pub supersampling_mismatch: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CorrelatedIncident {
+    pub signature_id: String,
+    pub hresult: String,
+    pub classification: String,
+    pub root_cause_stage: String,
+    pub summary: String,
+    pub occurrences: usize,
+    pub recommended_action: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -139,6 +178,8 @@ pub struct DiagnosticsReport {
     pub findings: Vec<DiagnosticFinding>,
     pub crash_entries: Vec<String>,
     pub timeline: Vec<TimelineEvent>,
+    #[serde(default)]
+    pub correlated_incidents: Vec<CorrelatedIncident>,
 }
 
 pub fn redact_username(text: &str) -> String {
@@ -547,7 +588,7 @@ pub fn analyze_logs(
         });
     }
 
-    // 6. Streamed memory throttling (controle normal em GPU de 8 GB)
+    // 6. Streamed memory throttling & detecção crítica de saturação
     if let Some(refusals) = telemetry.streamed_metrics.refusals_count {
         let mut facts = vec![format!(
             "O módulo `larp_gpu::pager` registrou {refusals} recusas pontuais de alocação no pool de streaming{}.",
@@ -574,12 +615,110 @@ pub fn analyze_logs(
             status_label: "Comportamento normal em 8 GB VRAM".into(),
             category: "vram".into(),
             title: format!("Controle de orçamento de streaming ({refusals} recusas)"),
-            observed_facts: facts,
+            observed_facts: facts.clone(),
             hypotheses: vec![
                 "Não é um erro fatal nem indica travamento: é o mecanismo proposital do `larp_gpu::pager` evitando estourar os 8 GB de VRAM para a RAM do sistema (spill via PCIe) e prevenindo DXGI_ERROR_DEVICE_REMOVED.".into(),
             ],
             recommendations: vec![
                 "Comportamento esperado em GPUs de 8 GB de VRAM. Enquanto recusado, o jogo reduz temporariamente nível de LOD/mip. Trade-off: aumentar `--stream-budget` reduz pop-in mas aumenta risco de TDR/spill; diminuir evita pressão de VRAM com possível pop-in adicional.".into(),
+            ],
+        });
+
+        if refusals >= 1000 {
+            findings.push(DiagnosticFinding {
+                id: "pager-saturation-critical".into(),
+                severity: "warning".into(),
+                status: "active_confirmed".into(),
+                status_label: "Saturação Crítica do Pager".into(),
+                category: "vram".into(),
+                title: format!("Saturação do streaming pool ({refusals} recusas) — causa direta de texturas ausentes"),
+                observed_facts: vec![
+                    format!("O log registrou {refusals} recusas de streaming no pool{}.", telemetry.streamed_metrics.active_budget_mb.map_or(String::new(), |b| format!(" ({b:.0} MB)"))),
+                    "O próprio LARP alerta no log: `while refused, the title may show lower-detail or missing streamed models and textures`.".into(),
+                ],
+                hypotheses: vec![
+                    "Na transição para o mundo aberto (pós-prólogo/missão da Lucia), o limite automático de ~2376 MB em GPUs 8 GB fica abaixo da demanda simultânea de terreno/ruas/NPCs.".into(),
+                ],
+                recommendations: vec![
+                    "Ative o **Nexus Adaptive Streaming** em Mods & Boost (ou na Tela Inicial) para elevar automaticamente o orçamento seguro para ~3000–3200 MB (faixa documentada nas release notes da v1.3.0: 2500–3500 MB).".into(),
+                ],
+            });
+        }
+    }
+
+    // 6b. Resolução maior que o monitor (desperdício massivo de GPU/VRAM)
+    if telemetry.supersampling_mismatch {
+        findings.push(DiagnosticFinding {
+            id: "resolution-overshoot-monitor".into(),
+            severity: "warning".into(),
+            status: "active_confirmed".into(),
+            status_label: "Resolução acima do monitor".into(),
+            category: "gpu".into(),
+            title: "Super-sampling acidental: resolução configurada acima do monitor".into(),
+            observed_facts: vec![
+                format!(
+                    "O swap chain foi aberto em {} sobre um monitor {} — pixels excedentes são descartados no downscale.",
+                    telemetry.configured_resolution.as_deref().unwrap_or("acima"),
+                    telemetry.monitor_resolution_from_log.as_deref().unwrap_or("inferior")
+                ),
+            ],
+            hypotheses: vec![
+                "Renderizar acima da resolução física do monitor (ex.: 2560x1440 em 1080p) desperdiça ~44% dos pixels de GPU e satura a VRAM sem ganho proporcional.".into(),
+            ],
+            recommendations: vec![
+                "Ajuste a resolução para o tamanho nativo do monitor (`1920x1080`) ou deixe ligado o Auto-Ajuste de Resolução no Nexus Adaptive Streaming.".into(),
+            ],
+        });
+    }
+
+    // 6c. Frame Generation solicitado vs efetivo
+    if let (Some(ref req), Some(ref eff)) = (&telemetry.fg_requested, &telemetry.fg_effective) {
+        if !req.eq_ignore_ascii_case(eff) {
+            findings.push(DiagnosticFinding {
+                id: "fg-mismatch-warning".into(),
+                severity: "warning".into(),
+                status: "active_confirmed".into(),
+                status_label: "Divergência de Frame Generation".into(),
+                category: "gpu".into(),
+                title: format!("Frame Generation solicitado ({req}) difere do efetivo ({eff})"),
+                observed_facts: vec![
+                    format!("`settings.ini` pediu `frame_generation = {req}`, porém a camada aplicou/registrou `{eff}` no runtime."),
+                ],
+                hypotheses: vec![
+                    "Limitação do multiplicador selecionado no backend ativo, alteração no menu F10 em runtime ou hardware sem suporte ao multiplicador pedido.".into(),
+                ],
+                recommendations: vec![
+                    "Confira FPS Base separado de FPS Apresentado e use `2x` ou `3x` quando quiser estabilidade em 8 GB VRAM.".into(),
+                ],
+            });
+        }
+    }
+
+    // 6d. LARP_CARD_TIMES gargalo entre command lists / Copy Queue (#4006 / #3285)
+    if telemetry.card_times_detected
+        && (telemetry.between_lists_ms.unwrap_or(0.0) >= 5.0
+            || telemetry.copy_queue_wait_ms.unwrap_or(0.0) >= 2.0)
+    {
+        findings.push(DiagnosticFinding {
+            id: "card-times-bottleneck".into(),
+            severity: "warning".into(),
+            status: "active_confirmed".into(),
+            status_label: "LARP_CARD_TIMES detectou espera".into(),
+            category: "gpu".into(),
+            title: "Latência entre Command Lists / espera na Copy Queue (LARP_CARD_TIMES=1)".into(),
+            observed_facts: vec![
+                format!(
+                    "Tempo entre command lists: {:.1} ms ({} listas/frame); espera pela Copy Queue: {:.1} ms.",
+                    telemetry.between_lists_ms.unwrap_or(0.0),
+                    telemetry.lists_per_frame.unwrap_or(0),
+                    telemetry.copy_queue_wait_ms.unwrap_or(0.0)
+                ),
+            ],
+            hypotheses: vec![
+                "Submissões pequenas frequentes ou sincronização com Copy Queue (padrão investigado em larpcity/larp #3285 e #4006).".into(),
+            ],
+            recommendations: vec![
+                "Desative `LARP_CARD_TIMES` durante gameplay normal e teste `LARP_WAIT_SPIN_US=50` (perfil Adaptive X3D / Max Native Perf).".into(),
             ],
         });
     }
@@ -759,6 +898,8 @@ pub fn analyze_logs(
     }
     timeline.sort_by(|a, b| a.unix_ts.unwrap_or(i64::MAX).cmp(&b.unix_ts.unwrap_or(i64::MAX)));
 
+    let correlated_incidents = correlate_failure_incidents(&all_text);
+
     DiagnosticsReport {
         analyzed_at: chrono::Local::now().to_rfc3339(),
         play_log_exists: play_log.is_file(),
@@ -775,7 +916,141 @@ pub fn analyze_logs(
         findings,
         crash_entries,
         timeline,
+        correlated_incidents,
     }
+}
+
+pub fn correlate_failure_incidents(all_text: &str) -> Vec<CorrelatedIncident> {
+    let mut list = Vec::new();
+    let lower = all_text.to_ascii_lowercase();
+
+    let count_substr = |needle: &str| -> usize { all_text.matches(needle).count() };
+    let count_ci = |needle_lower: &str| -> usize { lower.matches(needle_lower).count() };
+
+    let c_0005 = count_ci("0x887a0005") + count_substr("-2005270523");
+    if c_0005 > 0 {
+        let has_cascade = lower.contains("did not reset") || lower.contains("no list for the copy queue");
+        list.push(CorrelatedIncident {
+            signature_id: "NEXUS-FAIL-0005".into(),
+            hresult: "0x887A0005 (DXGI_ERROR_DEVICE_REMOVED)".into(),
+            classification: if has_cascade {
+                "Device Removed + Cascata de Command List".into()
+            } else {
+                "Device Removed / TDR".into()
+            },
+            root_cause_stage: "GPU / Driver / Shader Heap / WDDM".into(),
+            summary: if has_cascade {
+                "Perda do dispositivo seguida por falhas em cascata de reset/alocação de command list.".into()
+            } else {
+                "O driver/OS reiniciou ou removeu o dispositivo gráfico.".into()
+            },
+            occurrences: c_0005,
+            recommended_action: "Validar Shader Heap (1024–2048 MiB), evitar saturação do WDDM e usar DRED se reincidir.".into(),
+        });
+    }
+
+    let c_0006 = count_ci("0x887a0006") + count_substr("-2005270522");
+    if c_0006 > 0 {
+        let has_page_fault = lower.contains("page fault");
+        list.push(CorrelatedIncident {
+            signature_id: "NEXUS-FAIL-0006".into(),
+            hresult: "0x887A0006 (DXGI_ERROR_DEVICE_HUNG)".into(),
+            classification: if has_page_fault {
+                "GPU Hang / Page Fault (VA fora dos heaps)".into()
+            } else {
+                "GPU Hang (TDR Timeout)".into()
+            },
+            root_cause_stage: if has_page_fault {
+                "Tradução de VA / Descritor / Root Parameter".into()
+            } else {
+                "Execução GPU / Copy Queue Wait".into()
+            },
+            summary: if has_page_fault {
+                "GPU leu endereço virtual inválido/não traduzido antes do TDR.".into()
+            } else {
+                "Submissão gráfica ou de cópia excedeu o tempo limite do driver.".into()
+            },
+            occurrences: c_0006,
+            recommended_action: "Manter LARP v1.3.0+ ou Safe Queues em builds experimentais; não mascarar aumentando TdrDelay.".into(),
+        });
+    }
+
+    let c_av = count_ci("0xc0000005") + count_substr("-1073741819");
+    if c_av > 0 {
+        let is_amd = lower.contains("amdxc64.dll");
+        list.push(CorrelatedIncident {
+            signature_id: "NEXUS-FAIL-00C5".into(),
+            hresult: "0xC0000005 (ACCESS_VIOLATION)".into(),
+            classification: if is_amd {
+                "Access Violation no Driver/Compiler AMD (amdxc64.dll)".into()
+            } else {
+                "Access Violation em Memória do Processo".into()
+            },
+            root_cause_stage: if is_amd { "Compilação DXIL / Driver AMD" } else { "Memória / Hook".into() }.into(),
+            summary: "Acesso inválido de memória registrado durante compilação ou gameplay.".into(),
+            occurrences: c_av,
+            recommended_action: if is_amd {
+                "Habilitar Compiler Guard (`LARP_COMPILER_GUARD=1`) e atualizar driver Adrenalin.".into()
+            } else {
+                "Verificar integridade dos arquivos e desativar mods externos.".into()
+            },
+        });
+    }
+
+    let c_1047 = count_substr("ID 1047") + count_ci("updatetilemappings");
+    if c_1047 > 0 {
+        list.push(CorrelatedIncident {
+            signature_id: "NEXUS-D3D12-1047".into(),
+            hresult: "D3D12 ID 1047 (Cross-Queue Tile Race)".into(),
+            classification: "Corrida entre filas durante UpdateTileMappings".into(),
+            root_cause_stage: "Tiled Resources / Cross-Queue Fence".into(),
+            summary: "Operação UpdateTileMappings executada enquanto recurso estava em escrita noutra queue.".into(),
+            occurrences: c_1047,
+            recommended_action: "Requer fence explícita antes de remapear tiles ou serialização segura na build experimental.".into(),
+        });
+    }
+
+    let c_1417 = count_substr("ID 1417") + count_ci("d3d12_barrier_sync_none");
+    if c_1417 > 0 {
+        list.push(CorrelatedIncident {
+            signature_id: "NEXUS-D3D12-1417".into(),
+            hresult: "D3D12 ID 1417 (Enhanced Barrier SyncAfter=NONE)".into(),
+            classification: "Violação de Enhanced Barrier".into(),
+            root_cause_stage: "Resource Barrier State Tracking".into(),
+            summary: "Subresource acessado após barrier com D3D12_BARRIER_SYNC_NONE no mesmo escopo.".into(),
+            occurrences: c_1417,
+            recommended_action: "Validar escopo de SyncBefore/SyncAfter antes de eliminar barriers.".into(),
+        });
+    }
+
+    let c_1356 = count_substr("ID 1356");
+    if c_1356 > 0 {
+        list.push(CorrelatedIncident {
+            signature_id: "NEXUS-D3D12-1356".into(),
+            hresult: "D3D12 ID 1356 (Barrier-Only Command List)".into(),
+            classification: "Submissões fragmentadas (somente barriers)".into(),
+            root_cause_stage: "Command List Batching".into(),
+            summary: "Command lists contendo exclusivamente barriers elevam overhead de submissão.".into(),
+            occurrences: c_1356,
+            recommended_action: "Consolidar barriers no próximo batch quando semanticamente seguro.".into(),
+        });
+    }
+
+    let c_1328 = count_substr("ID 1328");
+    let c_1380 = count_substr("ID 1380");
+    if c_1328 > 0 || c_1380 > 0 {
+        list.push(CorrelatedIncident {
+            signature_id: "NEXUS-D3D12-RES".into(),
+            hresult: format!("D3D12 IDs {}{}", if c_1328 > 0 { "1328 " } else { "" }, if c_1380 > 0 { "1380" } else { "" }),
+            classification: "Alinhamento / Estado Inicial de Recurso Reservado".into(),
+            root_cause_stage: "Texture Heap / Reserved Resource".into(),
+            summary: "Divergência entre estado inicial solicitado e estado efetivo (COMMON) ou alinhamento 4 KB.".into(),
+            occurrences: c_1328 + c_1380,
+            recommended_action: "Consultar GetResourceAllocationInfo e rastrear promoção implícita para COMMON.".into(),
+        });
+    }
+
+    list
 }
 
 pub fn extract_telemetry(text: &str, on_disk_blob_files: Option<u64>) -> LogTelemetrySummary {
@@ -840,23 +1115,128 @@ pub fn extract_telemetry(text: &str, on_disk_blob_files: Option<u64>) -> LogTele
     let sample_count = samples.len();
     let session_duration_sec = samples.last().map(|s| s.elapsed_sec);
 
-    let (avg_fps, min_fps, max_fps, p95_frametime_ms) = if samples.is_empty() {
-        (None, None, None, None)
+    let (avg_fps, min_fps, max_fps, p95_frametime_ms, p50_frametime_ms, p99_frametime_ms, fps_1pct_low) = if samples.is_empty() {
+        (None, None, None, None, None, None, None)
     } else {
         let sum_fps: f64 = samples.iter().map(|s| s.fps).sum();
         let min_f = samples.iter().map(|s| s.fps).fold(f64::INFINITY, f64::min);
         let max_f = samples.iter().map(|s| s.fps).fold(0.0, f64::max);
         let mut fts: Vec<f64> = samples.iter().map(|s| s.frametime_ms).collect();
         fts.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        let idx50 = ((fts.len() as f64) * 0.50).ceil() as usize;
         let idx95 = ((fts.len() as f64) * 0.95).ceil() as usize;
+        let idx99 = ((fts.len() as f64) * 0.99).ceil() as usize;
+        let p50 = fts.get(idx50.saturating_sub(1)).copied();
         let p95 = fts.get(idx95.saturating_sub(1)).copied();
+        let p99 = fts.get(idx99.saturating_sub(1)).copied();
+        let mut fps_sorted: Vec<f64> = samples.iter().map(|s| s.fps).collect();
+        fps_sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        let idx_low1 = ((fps_sorted.len() as f64) * 0.01).ceil() as usize;
+        let low1 = fps_sorted.get(idx_low1.saturating_sub(1)).copied();
         (
             Some(((sum_fps / sample_count as f64) * 10.0).round() / 10.0),
             Some(min_f),
             Some(max_f),
             p95,
+            p50,
+            p99,
+            low1,
         )
     };
+
+    // Sobrescreve P50/P95/P99 com médias das linhas reais `times between presents over N frames` quando disponíveis
+    let mut present_p50_sum = 0.0f64;
+    let mut present_p95_sum = 0.0f64;
+    let mut present_p99_sum = 0.0f64;
+    let mut present_cnt = 0usize;
+    if let Ok(re_pres) = Regex::new(
+        r"times between presents over \d+ frames:.*?median\s+(\d+\.\d+),\s*95th percentile\s+(\d+\.\d+),\s*99th\s+(\d+\.\d+)",
+    ) {
+        for cap in re_pres.captures_iter(text) {
+            if let (Ok(m), Ok(p95), Ok(p99)) = (
+                cap[1].parse::<f64>(),
+                cap[2].parse::<f64>(),
+                cap[3].parse::<f64>(),
+            ) {
+                present_p50_sum += m;
+                present_p95_sum += p95;
+                present_p99_sum += p99;
+                present_cnt += 1;
+            }
+        }
+    }
+    let final_p50 = if present_cnt > 0 {
+        Some(((present_p50_sum / present_cnt as f64) * 10.0).round() / 10.0)
+    } else {
+        p50_frametime_ms
+    };
+    let final_p95 = if present_cnt > 0 {
+        Some(((present_p95_sum / present_cnt as f64) * 10.0).round() / 10.0)
+    } else {
+        p95_frametime_ms
+    };
+    let final_p99 = if present_cnt > 0 {
+        Some(((present_p99_sum / present_cnt as f64) * 10.0).round() / 10.0)
+    } else {
+        p99_frametime_ms
+    };
+
+    // FG solicitado vs efetivo (separa FPS Base de FPS Apresentado!)
+    let fg_requested = Regex::new(r"frame_generation=([0-9a-zA-Z]+)")
+        .ok()
+        .and_then(|re| re.captures(text).map(|c| c[1].to_string()));
+    let (fg_effective, fg_multiplier_effective) = if let Ok(re_fg) =
+        Regex::new(r"frame generation by [A-Z0-9]+ at the start,\s*(\d+)\s+generated to each frame")
+    {
+        if let Some(cap) = re_fg.captures(text) {
+            let gen_each = cap[1].parse::<u32>().unwrap_or(0);
+            let mult = gen_each + 1;
+            (Some(format!("{mult}x")), mult)
+        } else if text.contains("frame generation: off") {
+            (Some("off".to_string()), 1)
+        } else {
+            (None, 1)
+        }
+    } else {
+        (None, 1)
+    };
+    let estimated_presented_fps = avg_fps.map(|f| ((f * fg_multiplier_effective as f64) * 10.0).round() / 10.0);
+
+    // LARP_CARD_TIMES parsing (se ativo)
+    let mut between_lists_ms = None;
+    let mut lists_per_frame = None;
+    let mut copy_queue_wait_ms = None;
+    if let Ok(re_bl) = Regex::new(r"between lists\s+(\d+\.\d+)\s+ms\s*\((\d+)\s+stretches per frame\)") {
+        if let Some(cap) = re_bl.captures_iter(text).last() {
+            between_lists_ms = cap[1].parse().ok();
+            lists_per_frame = cap[2].parse().ok();
+        }
+    }
+    if let Ok(re_cq) = Regex::new(r"(\d+\.\d+)\s+ms behind a wait for the copy queue") {
+        if let Some(cap) = re_cq.captures_iter(text).last() {
+            copy_queue_wait_ms = cap[1].parse().ok();
+        }
+    }
+    let card_times_detected = between_lists_ms.is_some()
+        || copy_queue_wait_ms.is_some()
+        || text.contains("LARP_CARD_TIMES=1");
+
+    // Resolução configurada vs monitor (swap chain line)
+    let mut configured_resolution = None;
+    let mut monitor_resolution_from_log = None;
+    let mut supersampling_mismatch = false;
+    if let Ok(re_sw) = Regex::new(r"swap chain\s+(\d+x\d+)\s+on a\s+(\d+x\d+)\s+monitor") {
+        if let Some(cap) = re_sw.captures_iter(text).last() {
+            configured_resolution = Some(cap[1].to_string());
+            monitor_resolution_from_log = Some(cap[2].to_string());
+            if let (Some((cw, ch)), Some((mw, mh))) = (
+                crate::adaptive_streaming::parse_resolution_pair(&cap[1]),
+                crate::adaptive_streaming::parse_resolution_pair(&cap[2]),
+            ) {
+                supersampling_mismatch = cw > mw || ch > mh;
+            }
+        }
+    }
 
     let peak_vram_mb = samples.iter().filter_map(|s| s.vram_used_mb).max();
     let peak_shared_ram_mb = samples.iter().filter_map(|s| s.shared_ram_mb).max();
@@ -994,12 +1374,26 @@ pub fn extract_telemetry(text: &str, on_disk_blob_files: Option<u64>) -> LogTele
             avg_fps,
             min_fps,
             max_fps,
-            p95_frametime_ms,
+            p95_frametime_ms: final_p95,
+            p50_frametime_ms: final_p50,
+            p99_frametime_ms: final_p99,
+            fps_1pct_low,
+            estimated_presented_fps,
             peak_vram_mb,
             peak_shared_ram_mb,
             avg_gpu_busy_pct,
         },
         samples,
+        fg_requested,
+        fg_effective,
+        fg_multiplier_effective,
+        card_times_detected,
+        between_lists_ms,
+        copy_queue_wait_ms,
+        lists_per_frame,
+        configured_resolution,
+        monitor_resolution_from_log,
+        supersampling_mismatch,
     }
 }
 
@@ -1037,7 +1431,7 @@ pub fn export_technical_report(
         redact_username(&serde_json::to_string_pretty(report)?)
     } else {
         let mut md = String::new();
-        md.push_str("# Relatório Técnico de Diagnóstico — Nexus LARP Launcher v2.0.0\n\n");
+        md.push_str("# Relatório Técnico de Diagnóstico — Nexus LARP Launcher v1.0.10\n\n");
         md.push_str(&format!("- **Gerado em:** {}\n", report.analyzed_at));
         md.push_str(&format!(
             "- **Shader Heap NVIDIA:** {}\n",
@@ -1046,15 +1440,39 @@ pub fn export_technical_report(
                 .map_or("Desconhecido".into(), |m| format!("{m} MiB"))
         ));
         md.push_str(&format!(
-            "- **Último FPS / Frametime:** {:?} fps / {:?} ms\n",
-            report.telemetry.last_fps, report.telemetry.last_frametime_ms
+            "- **FPS Base Médio (Título):** {:?} fps | **1% low:** {:?} fps | **Apresentado c/ FG ({}×):** {:?} fps\n",
+            report.telemetry.aggregates.avg_fps,
+            report.telemetry.aggregates.fps_1pct_low,
+            report.telemetry.fg_multiplier_effective,
+            report.telemetry.aggregates.estimated_presented_fps
         ));
         md.push_str(&format!(
-            "- **VRAM observada:** {:?} MB / {:?} MB (pico {:?} MB)\n\n",
+            "- **Frametime P50 / P95 / P99:** {:?} / {:?} / {:?} ms\n",
+            report.telemetry.aggregates.p50_frametime_ms,
+            report.telemetry.aggregates.p95_frametime_ms,
+            report.telemetry.aggregates.p99_frametime_ms
+        ));
+        md.push_str(&format!(
+            "- **FG Solicitado vs Efetivo:** {:?} vs {:?}\n",
+            report.telemetry.fg_requested, report.telemetry.fg_effective
+        ));
+        md.push_str(&format!(
+            "- **VRAM observada:** {:?} MB / {:?} MB (pico {:?} MB) | **Recusas Pager:** {:?}\n\n",
             report.telemetry.vram_used_mb,
             report.telemetry.vram_budget_mb,
-            report.telemetry.aggregates.peak_vram_mb
+            report.telemetry.aggregates.peak_vram_mb,
+            report.telemetry.streamed_refusals_count
         ));
+        if !report.correlated_incidents.is_empty() {
+            md.push_str("## Incidentes Correlacionados (Failure Intelligence)\n\n");
+            for inc in &report.correlated_incidents {
+                md.push_str(&format!(
+                    "- **{}** [{}] ({}x) — {}: {}\n",
+                    inc.signature_id, inc.hresult, inc.occurrences, inc.classification, inc.summary
+                ));
+            }
+            md.push('\n');
+        }
         md.push_str("## Achados\n\n");
         for f in &report.findings {
             md.push_str(&format!(
@@ -1206,6 +1624,54 @@ mod tests {
         );
         assert!(rep.findings.iter().any(|f| f.id == "doomsday-copy-queue-hang"));
         assert!(rep.findings.iter().any(|f| f.id == "amdxc64-access-violation"));
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn detects_pager_saturation_resolution_mismatch_fg_and_card_times() {
+        let base = std::env::temp_dir().join(format!("nexus-diag-v10-{}", std::process::id()));
+        let logs = base.join("logs");
+        let data = base.join("data").join("7952987A");
+        fs::create_dir_all(&logs).unwrap();
+        fs::create_dir_all(&data).unwrap();
+        let sample = "\
+settings       E:\\Data\\settings.ini: 30 of 103 options set: resolution=2560x1440, frame_generation=4x
+dlss           frame generation by DLSS at the start, 1 generated to each frame (2x)
+2026-12-09T05:27:01.605152Z  INFO larp_gpu::host: swap chain 2560x1440 on a 1920x1080 monitor (larger than the monitor: scaled down to show)
+2026-12-09T06:28:39.078799Z  INFO larp_gpu::host: times between presents over 108 frames: shortest 25.8 ms, median 48.7, 95th percentile 57.2, 99th 82.7, longest 118.4;
+2026-12-09T06:28:39.078922Z  INFO larp_gpu::host: 21.0 fps, 47.7 ms/frame (8.7 ms preparing: copies 0.1 ms 0.3 MB; 11.7 ms on the GPU), 4591 draws/frame; dropped per frame: 0 without a host pipeline (0 being made), 0 indirect executions; the card about 97% busy
+2026-12-09T06:28:39.078950Z  INFO larp_gpu::host:   card memory, the system's count: the card's own in use 6814 MB of a budget of 6878 MB, the PC's shared with the card in use 1223 MB of 23770 MB
+2026-12-09T05:29:55.996415Z  INFO larp_gpu::pager: streamed memory: 21871167 refusals of 5430816.0 MB in all for the title's budget and 0 of 0.0 MB for room in the arena in the last 60 s (in use 2375.9 MB of a 2376.0 MB budget, automatic for this card's memory)
+between lists 9.8 ms (240 stretches per frame)
+submission sent and not begun 7.5 ms (3.4 ms behind a wait for the copy queue)
+ID 1047 UpdateTileMappings 0x887A0006 GPU page fault
+";
+        fs::write(logs.join("play.log"), sample).unwrap();
+        let rep = analyze_logs(
+            &base.to_string_lossy(),
+            &base.join("data").to_string_lossy(),
+            &base.join("cache").to_string_lossy(),
+            "7952987A",
+        );
+        assert_eq!(rep.telemetry.aggregates.p50_frametime_ms, Some(48.7));
+        assert_eq!(rep.telemetry.aggregates.p95_frametime_ms, Some(57.2));
+        assert_eq!(rep.telemetry.aggregates.p99_frametime_ms, Some(82.7));
+        assert_eq!(rep.telemetry.fg_requested.as_deref(), Some("4x"));
+        assert_eq!(rep.telemetry.fg_effective.as_deref(), Some("2x"));
+        assert_eq!(rep.telemetry.fg_multiplier_effective, 2);
+        assert_eq!(rep.telemetry.aggregates.estimated_presented_fps, Some(42.0));
+        assert!(rep.telemetry.supersampling_mismatch);
+        assert!(rep.telemetry.card_times_detected);
+        assert_eq!(rep.telemetry.between_lists_ms, Some(9.8));
+        assert_eq!(rep.telemetry.lists_per_frame, Some(240));
+        assert_eq!(rep.telemetry.copy_queue_wait_ms, Some(3.4));
+        assert!(rep.findings.iter().any(|f| f.id == "pager-saturation-critical"));
+        assert!(rep.findings.iter().any(|f| f.id == "resolution-overshoot-monitor"));
+        assert!(rep.findings.iter().any(|f| f.id == "fg-mismatch-warning"));
+        assert!(rep.findings.iter().any(|f| f.id == "card-times-bottleneck"));
+        assert!(rep.correlated_incidents.iter().any(|i| i.signature_id == "NEXUS-FAIL-0006"));
+        assert!(rep.correlated_incidents.iter().any(|i| i.signature_id == "NEXUS-D3D12-1047"));
 
         let _ = fs::remove_dir_all(&base);
     }

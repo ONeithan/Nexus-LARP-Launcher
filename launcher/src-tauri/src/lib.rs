@@ -1,3 +1,4 @@
+pub mod adaptive_streaming;
 pub mod atomic;
 pub mod cache;
 pub mod commands;
@@ -15,6 +16,7 @@ pub mod launcher_updater;
 pub mod mods;
 pub mod process;
 pub mod profiles;
+pub mod project_manager;
 pub mod saves;
 pub mod storage_migration;
 pub mod updater;
@@ -71,7 +73,7 @@ pub fn run() {
         std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", wv_dir);
     }
 
-    config::append_launcher_log("INFO", "Nexus LARP Launcher v1.0.9 iniciado.");
+    config::append_launcher_log("INFO", "Nexus LARP Launcher v1.0.10 iniciado.");
     let app_state = commands::init_app_state();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -175,6 +177,18 @@ pub fn run() {
             commands::import_doomsday_package_cmd,
             commands::compile_doomsday_pipelines_cmd,
             commands::mark_whats_new_seen_cmd,
+            commands::get_adaptive_streaming_plan_cmd,
+            commands::apply_recommended_streaming_fix_cmd,
+            commands::list_managed_projects_cmd,
+            commands::discover_project_from_source_cmd,
+            commands::add_or_update_managed_project_cmd,
+            commands::remove_managed_project_cmd,
+            commands::fetch_project_releases_cmd,
+            commands::install_project_release_cmd,
+            commands::activate_project_version_cmd,
+            commands::uninstall_project_version_cmd,
+            commands::export_adapter_manifest_cmd,
+            commands::import_adapter_manifest_cmd,
         ])
         .run(tauri::generate_context!())
         .expect("Erro ao executar Nexus LARP Launcher");

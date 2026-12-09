@@ -9,6 +9,7 @@ export const enUS: Translations = {
     controls: 'Controls',
     mods: 'Mods & Boost',
     profiles: 'Profiles',
+    projects: 'Projects & Engines',
     saves: 'Saves',
     cache: 'Cache & Shaders',
     updates: 'Updates',

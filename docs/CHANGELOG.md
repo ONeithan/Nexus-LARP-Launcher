@@ -2,6 +2,16 @@
 
 Todas as alterações relevantes deste projeto estão documentadas em ordem cronológica reversa.
 
+## [1.0.10] (Nexus Adaptive Streaming, Nexus Project Manager, Hardware Intelligence & Failure Forensics) - 2026-12-09
+
+### Adicionado / Corrigido
+- **Nexus Adaptive Streaming & Perfis RAM/VRAM/NVMe (`adaptive_streaming.rs`, `config.rs`, `effective_settings.rs`, `mods.rs`, `ModsPage.tsx`, `HomePage.tsx`)**: cálculo dinâmico de `--stream-budget` (`3000–3200 MB` em 8 GB c/ WDDM saudável, `2700 MB` sob pressão, `auto` em `>= 10 GB`), `auto_clamp_oversized_resolution` (`LARP_RESOLUTION` alinhado ao monitor para evitar super-sampling `1440p > 1080p`), guarda NVMe preservando `>= 100 GB` livres (`LARP_DSTORAGE_CACHE_GB`), 3 modos (`original`, `nexus_optimized`, `nexus_research`), 6 perfis de memória (`original`, `balanced`, `high_capacity`, `texture_integrity`, `max_native_perf`, `adaptive_x3d`), flags opcionais `LARP_CARD_TIMES=1` / `LARP_D3D12_DEBUG=1` e alerta 1-clique na **Home**.
+- **Hardware Intelligence (`hardware.rs`)**: `query_dxgi_memory_snapshot` (`IDXGIAdapter3`), `analyze_memory_topology` (SMBIOS Flex Mode assimétrico), `detect_pcie_link_nvidia`, `auto_respawns_note` para `nvidia overlay.exe` e contagem precisa em `close_allowlisted_background_apps` após `taskkill`.
+- **Failure Intelligence (`diagnostics.rs`, `DiagnosticsPage.tsx`)**: separação estrita FPS Base vs FPS Apresentado c/ FG, P50/P95/P99/1% low, `fg_requested` vs `fg_effective`, parser `LARP_CARD_TIMES`, achados `pager-saturation-critical` / `resolution-overshoot-monitor` / `fg-mismatch-warning` / `card-times-bottleneck` e tabela `correlate_failure_incidents`.
+- **Nexus Project Manager (`project_manager.rs`, `commands.rs`, `lib.rs`, `ProjectsPage.tsx`, `Sidebar.tsx`, `App.tsx`)**: descoberta via URL (GitHub/GitLab/Codeberg/Release) ou diretório local, classificação por inspeção binária real (`native_larp`/`adapted`/`independent`/`unknown`), múltiplas versões em `engines/<id>/<tag>/`, verificação SHA-256 + proteção Zip-Slip, rollback e import/export de manifests JSON declarativos.
+- **Documentação Técnica**: criados [`docs/FAILURE_INTELLIGENCE.md`](FAILURE_INTELLIGENCE.md), [`docs/RENDERING_INTEGRITY.md`](RENDERING_INTEGRITY.md), [`docs/ENGINE_CAPABILITIES.md`](ENGINE_CAPABILITIES.md) e [`07_v1.0.10-adaptive-streaming-project-manager-forensics.md`](planejamentos/Ajustes%20Rapidos/07_v1.0.10-adaptive-streaming-project-manager-forensics.md).
+- **Empacotamento `dist's/v1.0.10/`**: `Nexus-LARP-Launcher.exe` (`8.971.776` bytes · SHA-256 `b37861cb6804e98567750015b734fdc0c569a53ac0fc3ad65a087b2cc327d91b`) + `SHA256SUMS.txt`.
+
 ## [1.0.9] (Correção `object_detail_distance`, Preset DLSS E/K/M, Liberador de VRAM em 2º Plano, Desinstalar LARP, Inspetor Real & Fix Cache/Mods UI) - 2026-12-09
 
 ### Adicionado / Corrigido
