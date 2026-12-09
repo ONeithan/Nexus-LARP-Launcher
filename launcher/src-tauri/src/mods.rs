@@ -82,11 +82,18 @@ pub fn safe_card_budget_for_vram(_gpu_vram_mb: u64) -> Option<&'static str> {
     None
 }
 
-/// Em GPUs <= 8.5 GB usando Frame Generation, mantém texturas um nível abaixo (`1 level down`)
-/// para reservar os ~600-900 MB extras do FG sem transbordar a VRAM.
+/// Em GPUs <= 8.5 GB:
+/// - `Off` ou `2x` usa `1 level down`
+/// - `3x`..`6x` usa `2 levels down` para evitar estouro do orçamento WDDM (cliff de 2 FPS ao abrir celular/dirigir).
 pub fn safe_texture_detail_for_quality_mod(gpu_vram_mb: u64, fg_mode: &str) -> &'static str {
-    if gpu_vram_mb >= 10_000 || (gpu_vram_mb > 8_500 && fg_mode.eq_ignore_ascii_case("off")) {
+    let fg_lower = fg_mode.trim().to_ascii_lowercase();
+    if gpu_vram_mb >= 10_000 || (gpu_vram_mb > 8_500 && fg_lower == "off") {
         "full"
+    } else if gpu_vram_mb > 0
+        && gpu_vram_mb <= 8_500
+        && matches!(fg_lower.as_str(), "3x" | "4x" | "5x" | "6x")
+    {
+        "2 levels down"
     } else {
         "1 level down"
     }
@@ -95,6 +102,7 @@ pub fn safe_texture_detail_for_quality_mod(gpu_vram_mb: u64, fg_mode: &str) -> &
 const QUALITY_FPS_TIER_QUALITY_UNTESTED: &[(&str, &str)] = &[
     ("rt_lod_light_shadows", "off"),
     ("rt_dynamic_shadows", "off"),
+    ("bvh_quality", "low"),
     ("shadow_particle_shadows", "off"),
     ("shadow_long_shadows", "off"),
     ("tree_tessellation_enabled", "off"),
@@ -744,7 +752,12 @@ pub fn toggle_quality_fps_boost_mod_at(
             "dlss"
         };
         let safe_tex = if is_ultra40 {
-            if gpu_vram_mb > 0 && gpu_vram_mb <= 6_500 {
+            let fg_lower = cfg.mod_quality_fps_fg.trim().to_ascii_lowercase();
+            if gpu_vram_mb > 0
+                && (gpu_vram_mb <= 6_500
+                    || (gpu_vram_mb <= 8_500
+                        && matches!(fg_lower.as_str(), "3x" | "4x" | "5x" | "6x")))
+            {
                 "2 levels down"
             } else if gpu_vram_mb > 12_500 {
                 "full"
@@ -911,7 +924,7 @@ fn sanitize_snapshot_file(snapshot_path: &Path, reset_stream_budget: bool) -> bo
     changed
 }
 
-/// Sanitiza INIs e snapshots herdados de v1.0.4/v1.0.5 que persistiram após auto-update.
+/// Sanitiza INIs e snapshots herdados que persistiram após auto-update.
 #[allow(clippy::too_many_arguments)]
 pub fn sanitize_legacy_preset_artifacts_at(
     larp_dir: &Path,
@@ -922,6 +935,7 @@ pub fn sanitize_legacy_preset_artifacts_at(
     fps_snap_path: &Path,
     mod_quality_active: bool,
     mod_quality_tier: &str,
+    mod_quality_fg: &str,
     mod_fps_active: bool,
 ) -> bool {
     let title_data = effective_data_dir.join(title_id);
@@ -980,13 +994,32 @@ pub fn sanitize_legacy_preset_artifacts_at(
                 }
             }
             if mod_quality_active && mod_quality_tier == "quality" {
-                for k in ["bvh_quality", "volumetrics_quality"] {
+                for k in ["volumetrics_quality"] {
                     if let Some(cur) = set_doc.get_setting_compat("untested", k) {
                         if cur.trim().eq_ignore_ascii_case("medium") {
                             set_doc.set_setting_compat("untested", k, "default", false);
                             set_changed = true;
                         }
                     }
+                }
+            }
+            if mod_quality_active && gpu_vram_mb > 0 && gpu_vram_mb <= 8_500 {
+                let cur_bvh = set_doc
+                    .get_setting_compat("untested", "bvh_quality")
+                    .unwrap_or("")
+                    .trim()
+                    .to_ascii_lowercase();
+                if cur_bvh != "low" {
+                    set_doc.set_setting_compat("untested", "bvh_quality", "low", false);
+                    set_changed = true;
+                }
+                let fg_lower = mod_quality_fg.trim().to_ascii_lowercase();
+                if matches!(fg_lower.as_str(), "3x" | "4x" | "5x" | "6x")
+                    && set_doc.get("picture", "texture_detail").map(str::trim)
+                        != Some("2 levels down")
+                {
+                    set_doc.set("picture", "texture_detail", "2 levels down");
+                    set_changed = true;
                 }
             }
         }
@@ -1005,12 +1038,20 @@ pub fn sanitize_legacy_preset_artifacts_at(
     any_changed
 }
 
-/// Executa na inicialização para limpar `card_budget=6144`, `grass_quality` e chaves de flicker antes do jogo abrir.
-pub fn sanitize_legacy_preset_artifacts(cfg: &LauncherConfig) {
-    if cfg.last_seen_launcher_version.trim() == "1.0.7" {
+/// Executa na inicialização para limpar artefatos legados e aplicar o escudo Anti-2FPS v1.0.8 antes do jogo abrir.
+pub fn sanitize_legacy_preset_artifacts(cfg: &mut LauncherConfig) {
+    if cfg.last_seen_launcher_version.trim() == "1.0.8" {
         return;
     }
     let host_vendor = crate::hardware::detect_gpu_vendor_fast();
+    if host_vendor.eq_ignore_ascii_case("NVIDIA") && cfg.doomsday_safe_queues {
+        cfg.doomsday_safe_queues = false;
+        let _ = save_config(cfg);
+        append_launcher_log(
+            "INFO",
+            "Auto-ajuste v1.0.8: LARP_ONE_QUEUE desativado em GPU NVIDIA para manter paralelismo entre filas.",
+        );
+    }
     let runtime_dir = crate::config::active_runtime_dir(cfg, &host_vendor);
     if runtime_dir.trim().is_empty() {
         return;
@@ -1034,11 +1075,12 @@ pub fn sanitize_legacy_preset_artifacts(cfg: &LauncherConfig) {
         &f_snap,
         cfg.mod_quality_fps_boost,
         &cfg.mod_quality_fps_tier,
+        &cfg.mod_quality_fps_fg,
         cfg.mod_fps_boost,
     ) {
         append_launcher_log(
             "INFO",
-            "Auto-limpeza v1.0.7 aplicada: removidos card_budget=6144, grass_quality e chaves [untested] When::Reset/flicker herdados de versões anteriores.",
+            "Auto-limpeza v1.0.8 aplicada: removidos card_budget=6144, grass_quality e chaves flicker; aplicado Escudo Anti-2FPS (8 GB VRAM).",
         );
     }
 }
@@ -1259,7 +1301,7 @@ mod tests {
         assert_eq!(ms.get("", "mfg_unlocker"), Some("1"));
         let st = load_ini(&title_data.join("settings.ini"));
         assert_eq!(st.get("picture", "resolution"), Some("2560x1440"));
-        assert_eq!(st.get("picture", "texture_detail"), Some("1 level down"));
+        assert_eq!(st.get("picture", "texture_detail"), Some("2 levels down"));
         assert_eq!(st.get("picture", "upscaler_mode"), Some("balanced"));
         assert_eq!(st.get("picture", "upscaler_sharpening"), Some("0.3"));
         assert_eq!(st.get("picture", "frame_generation"), Some("3x"));
@@ -1432,7 +1474,7 @@ mod tests {
         let opt = load_ini(&larp.join("options.ini"));
         assert_eq!(opt.get("", "stream_budget"), Some("default"));
         let st = load_ini(&title_data.join("settings.ini"));
-        assert_eq!(st.get("picture", "texture_detail"), Some("1 level down"));
+        assert_eq!(st.get("picture", "texture_detail"), Some("2 levels down"));
         assert_eq!(st.get("picture", "upscaler_mode"), Some("performance"));
         assert_eq!(st.get("picture", "motion_blur"), Some("on"));
         assert_eq!(st.get("untested", "vrs_enabled"), Some("default"));
@@ -1513,6 +1555,7 @@ mod tests {
             &f_snap,
             true,
             "quality",
+            "4x",
             false,
         );
         assert!(changed);
@@ -1526,7 +1569,12 @@ mod tests {
         assert_eq!(st.get("untested", "grass_quality"), None);
         assert_eq!(st.get("untested", "vrs_enabled"), Some("default"));
         assert_eq!(st.get("untested", "global_illumination_quality"), Some("default"));
-        assert_eq!(st.get("untested", "bvh_quality"), Some("default"));
+        assert_eq!(st.get("untested", "bvh_quality"), Some("low"));
+        assert_eq!(st.get("picture", "texture_detail"), Some("2 levels down"));
+        assert_eq!(safe_texture_detail_for_quality_mod(8192, "2x"), "1 level down");
+        assert_eq!(safe_texture_detail_for_quality_mod(8192, "3x"), "2 levels down");
+        assert_eq!(safe_texture_detail_for_quality_mod(8192, "4x"), "2 levels down");
+        assert_eq!(safe_texture_detail_for_quality_mod(12288, "4x"), "full");
 
         let snap: FpsBoostSnapshot = serde_json::from_str(&fs::read_to_string(&q_snap).unwrap()).unwrap();
         assert_eq!(snap.menu_style.get("card_budget").and_then(|v| v.as_deref()), None);

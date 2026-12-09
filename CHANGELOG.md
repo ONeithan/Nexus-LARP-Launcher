@@ -2,6 +2,17 @@
 
 Consulte o histórico técnico detalhado em [`docs/CHANGELOG.md`](docs/CHANGELOG.md).
 
+## [1.0.8] (Escudo Anti-2FPS 8 GB VRAM, Separação dos 3 Canais em Atualizações, Fix Loop do Wizard Inicial & Splash Dinâmico) - 2026-12-09
+- **Escudo Anti-2FPS em GPUs de 8 GB VRAM (`effective_settings.rs`, `mods.rs`, `commands.rs`, `ModsPage.tsx`):**
+  - Diagnosticado em `play.log` que `Qualidade + Fluidez (DLSS Quality)` + `FG 4×` (com `LARP_ONE_QUEUE=1` ligado) atingia `5898 MB` (teto WDDM ~`5.9 GB`), provocando spill de `1203 MB` para RAM compartilhada via PCIe e queda para `1.9–2.3 FPS` (`433–525 ms`) ao abrir o celular, entrar em 1ª pessoa ou dirigir.
+  - Travado `LARP_KEPT_MIPS_MB=128` em GPUs `<= 8.5 GB` (~`170 MB` livres mantendo o mip cache ativo sem pisca-pisca), adicionado `bvh_quality=low` ao tier `Qualidade + Fluidez` (~`70 MB` salvos), aplicado `texture_detail = 2 levels down` ao combinar `<= 8.5 GB` VRAM com FG `3×`–`6×`, e desativado automaticamente `LARP_ONE_QUEUE` em GPUs NVIDIA na migração para `v1.0.8`.
+  - Adicionado aviso claro em **Mods** ao usar Frame Gen `4×`/`5×`/`6×` em placas de 8 GB VRAM.
+- **3 Canais Separados em Atualizações (`updater.rs`, `config.rs`, `commands.rs`, `UpdatesPage.tsx`, `FirstRunWizard.tsx`, `HomePage.tsx`):**
+  - Separados **`LarpCity (NVIDIA)`** (`larpcity/larp`), **`LarpCity (AMD Oficial)`** (`larpcity/larp`) e **`Fork larp-amd (iceboerg00)`** (`iceboerg00/larp-amd`) com caches independentes em disco e badges de origem, evitando que builds `v2026.*` do fork sobrescrevam visualmente a `v1.3.0` oficial.
+- **Correção do Loop no Assistente Inicial & Splash Dinâmico (`config.rs`, `commands.rs`, `App.tsx`, `FirstRunWizard.tsx`, `WhatsNewModal.tsx`, `Sidebar.tsx`, `TitleBar.tsx`, `SettingsPage.tsx`):**
+  - Persistido `initial_setup_completed` no `launcher/config.json` espelhado na pasta `Nexus-LARP` escolhida + atualização de `HKCU\Software\NexusLARPLauncher\WorkspaceRoot` no Registro do Windows para não reabrir o setup ao reiniciar; `App.tsx` corrigido de `v1.0.5` fixo para `v${CURRENT_LAUNCHER_VERSION}` (`v1.0.8`) e `WebView2Loader.dll` empacotado junto ao binário principal no standalone.
+- **Entrega final em `dist's/v1.0.8/`**: **`Nexus-LARP-Launcher.exe`** (`8.723.456` bytes · SHA-256 `234b9d0195153201dc327c9d67d224654a6a5ba8fc27aa9d38a11678ae26d777`) + **`SHA256SUMS.txt`**.
+
 ## [1.0.7] (Pronto p/ LARP `v1.3.0` NVIDIA & AMD, Limpeza LARP-Only, Cache GitHub Zero-403, Perguntar antes de Atualizar, Discord 2 Estados & Pause Seguro) - 2026-12-08
 - **Suporte Completo ao LARP `v1.3.0` (`larpcity/larp`) para NVIDIA & AMD + Remoção do Motor Doomsday (`updater.rs`, `config.rs`, `effective_settings.rs`, `HomePage.tsx`, `UpdatesPage.tsx`, `ModsPage.tsx`):**
   - Repositório oficial atualizado para **`larpcity/larp`**: o canal **NVIDIA** exibe `larp-v1.3.0-windows-*` e o canal **AMD** exibe tanto os pacotes **AMD Oficiais (`v1.3.0+`)** quanto o fork **`iceboerg00/larp-amd`**, com suporte ao novo parser de checksums SHA-256 da `v1.3.0`.

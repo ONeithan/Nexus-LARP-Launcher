@@ -12,6 +12,8 @@ export type NavRoute =
 
 export type OnLaunchAction = 'keep_open' | 'minimize' | 'close';
 
+export type LarpEditionChannel = 'nvidia' | 'amd' | 'amd-fork';
+
 export interface LauncherConfig {
   larp_dir: string;
   game_dir: string;
@@ -59,7 +61,7 @@ export interface LauncherConfig {
   discord_app_id: string;
   larp_trainer_enabled: boolean;
   larp_hdr_enabled: boolean;
-  larp_edition: '' | 'nvidia' | 'amd' | string;
+  larp_edition: '' | LarpEditionChannel | string;
   amd_compiler_guard: boolean;
   amd_antilag2: boolean;
   amd_pipeline_hold_drawn: boolean;
@@ -72,6 +74,7 @@ export interface LauncherConfig {
   doomsday_safe_queues: boolean;
   doomsday_owned_addons: 'all' | 'none' | string;
   last_seen_launcher_version: string;
+  initial_setup_completed: boolean;
 }
 
 export interface BackgroundJobProgress {

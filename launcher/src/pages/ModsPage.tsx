@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  AlertTriangle,
   Archive,
   CheckCircle2,
   Cpu,
@@ -34,7 +35,7 @@ export function ModsPage({ snapshot, diagnostics, onRefresh, onToast }: ModsPage
   const totalRamGb = (hardware.total_ram_mb / 1024).toFixed(0);
   const is8GbOrLessVram = hardware.gpu.vram_mb <= 8500;
   const activeEdition: 'nvidia' | 'amd' =
-    config.larp_edition === 'amd'
+    config.larp_edition === 'amd' || config.larp_edition === 'amd-fork'
       ? 'amd'
       : config.larp_edition === 'nvidia'
       ? 'nvidia'
@@ -304,10 +305,23 @@ export function ModsPage({ snapshot, diagnostics, onRefresh, onToast }: ModsPage
               )}
             </p>
             {is8GbOrLessVram && (
-              <div className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/35 px-2.5 py-1 text-[11px] font-medium text-emerald-300">
-                {tr(
-                  `Escudo Anti-Flicker ativo (${(hardware.gpu.vram_mb / 1024).toFixed(1)} GB VRAM): stream_budget=default (auto ~2.4 GB sem card_budget 6144) · mip cache automático · texturas 1 level down`,
-                  `Anti-Flicker VRAM Shield Active (${(hardware.gpu.vram_mb / 1024).toFixed(1)} GB VRAM): stream_budget=default (auto ~2.4 GB without card_budget 6144) · automatic mip cache · 1 level down textures`,
+              <div className="space-y-1.5">
+                <div className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/35 px-2.5 py-1 text-[11px] font-medium text-emerald-300">
+                  {tr(
+                    `Escudo Anti-2FPS ativo (${(hardware.gpu.vram_mb / 1024).toFixed(1)} GB VRAM): LARP_KEPT_MIPS_MB=128 · bvh_quality=low · texturas ${['3x', '4x', '5x', '6x'].includes((config.mod_quality_fps_fg || '').toLowerCase()) ? '2 levels down' : '1 level down'} · stream_budget=default`,
+                    `Anti-2FPS Shield Active (${(hardware.gpu.vram_mb / 1024).toFixed(1)} GB VRAM): LARP_KEPT_MIPS_MB=128 · bvh_quality=low · textures ${['3x', '4x', '5x', '6x'].includes((config.mod_quality_fps_fg || '').toLowerCase()) ? '2 levels down' : '1 level down'} · stream_budget=default`,
+                  )}
+                </div>
+                {['4x', '5x', '6x'].includes((config.mod_quality_fps_fg || '').toLowerCase()) && (
+                  <div className="rounded-lg bg-amber-500/15 border border-amber-400/40 px-2.5 py-1.5 text-[11px] text-amber-200 flex items-start gap-2">
+                    <AlertTriangle className="w-3.5 h-3.5 text-amber-300 shrink-0 mt-0.5" />
+                    <span>
+                      {tr(
+                        'Aviso 8 GB VRAM: Frame Gen 4×/5×/6× não aumenta o FPS base nativo (~16–22) e consome +200–350 MB extras de VRAM (podendo derrubar para 2 FPS ao abrir o celular, dirigir ou entrar em 1ª pessoa). Recomendado em 8 GB: Alto FPS Real + FG 2× ou 3× (com Ultra 40+ FPS + 2× para máxima folga).',
+                        '8 GB VRAM Warning: 4×/5×/6× Frame Gen never increases base FPS (~16–22) and uses +200–350 MB extra VRAM (risking 2 FPS stalls when opening phone, driving, or entering 1st person). Recommended on 8 GB: Max Real FPS + 2×/3× FG (or Ultra 40+ FPS + 2×).',
+                      )}
+                    </span>
+                  </div>
                 )}
               </div>
             )}
@@ -398,8 +412,8 @@ export function ModsPage({ snapshot, diagnostics, onRefresh, onToast }: ModsPage
             </div>
             <p className="text-[#D4D4D8] leading-relaxed">
               {tr(
-                'No overlay (`18 FPS  FG 37`), o primeiro número (`18`) é o FPS base real do motor e **`FG 37`** é o FPS final exibido com Frame Generation. Para buscar **35–45+ FPS reais (e 60–100+ com FG)**, selecione **`Ultra 40+ FPS`** — ele combina o alívio completo de RT/sombras/água/async_compute com o **Nexus Turbo Booster** no LARP e no Doomsday.',
-                'In the overlay (`18 FPS  FG 37`), the first number (`18`) is real base engine FPS and **`FG 37`** is final displayed FPS. To reach **35–45+ real FPS (and 60–100+ with FG)**, choose **`Ultra 40+ FPS`** — it pairs full RT/shadow/water/async_compute relief with the **Nexus Turbo Booster** on both LARP and Doomsday.',
+                'No overlay (`18 FPS  FG 37`), o primeiro número (`18`) é o FPS base real do motor e **`FG 37`** é o FPS final exibido com Frame Generation. Para buscar **35–45+ FPS reais (e 60–100+ com FG)**, selecione **`Ultra 40+ FPS`** — ele combina o alívio completo de RT/sombras/água/async_compute com o **Nexus Turbo Booster** no LARP.',
+                'In the overlay (`18 FPS  FG 37`), the first number (`18`) is real base engine FPS and **`FG 37`** is final displayed FPS. To reach **35–45+ real FPS (and 60–100+ with FG)**, choose **`Ultra 40+ FPS`** — it pairs full RT/shadow/water/async_compute relief with the **Nexus Turbo Booster** in LARP.',
               )}
             </p>
             <p className="text-[#A1A1AA] leading-relaxed">

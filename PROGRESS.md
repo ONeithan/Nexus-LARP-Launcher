@@ -1,5 +1,16 @@
 # PROGRESS — Nexus LARP Launcher
 
+## 2026-12-09 — v1.0.8 (Escudo Anti-2FPS 8 GB VRAM, 3 Canais Separados em Atualizações, Fix Loop Wizard Inicial & Splash Dinâmico em `dist's/v1.0.8/` — Concluída)
+
+### Entregas e Verificações Reais
+- **Escudo Anti-2FPS para GPUs `<= 8.5 GB` (`effective_settings.rs`, `mods.rs`, `commands.rs`, `ModsPage.tsx`):** diagnosticada em `play.log` a causa do travamento a `2.3 FPS` (`433–525 ms`) ao abrir o celular, dirigir ou entrar em 1ª pessoa (`5898 MB` no limite WDDM -> spill PCIe de `1203 MB` + `LARP_ONE_QUEUE=1` ativo em NVIDIA). Fixado `LARP_KEPT_MIPS_MB=128` em `<= 8.5 GB`, adicionado `bvh_quality=low` ao perfil `Qualidade + Fluidez`, aplicado `2 levels down` com FG `3×`–`6×`, desativado `LARP_ONE_QUEUE` em NVIDIA na migração `v1.0.8` e exibido aviso na aba `Mods`.
+- **3 Canais Separados em Atualizações (`updater.rs`, `config.rs`, `commands.rs`, `UpdatesPage.tsx`, `FirstRunWizard.tsx`):** separados **`LarpCity (NVIDIA)`**, **`LarpCity (AMD Oficial)`** (`larpcity/larp`) e **`Fork larp-amd (iceboerg00)`** (`iceboerg00/larp-amd`) com caches individuais em disco e badges de origem.
+- **Fix do Assistente Inicial & Splash Dinâmico (`config.rs`, `commands.rs`, `App.tsx`, `FirstRunWizard.tsx`, `WhatsNewModal.tsx`, `Sidebar.tsx`, `TitleBar.tsx`, `SettingsPage.tsx`):** persistido `initial_setup_completed`, espelhado `config.json` no workspace + Registro Windows (`HKCU\Software\NexusLARPLauncher\WorkspaceRoot`), corrigido splash `v1.0.5` -> `CURRENT_LAUNCHER_VERSION` (`1.0.8`) e incluído `WebView2Loader.dll` junto ao core no `payload.zip`.
+- **Artefato em `dist's/v1.0.8/`:** `Nexus-LARP-Launcher.exe` (`8.723.456` bytes · SHA-256 `234b9d0195153201dc327c9d67d224654a6a5ba8fc27aa9d38a11678ae26d777`) + `SHA256SUMS.txt`.
+- **Verificações:** `cargo test` (`46 passed / 0 failed / 1 ignored`, zero warnings), `tsc && vite build` (`1633` módulos, `exit 0`), smoke test isolado Zero-AppData (`PRODUCT_VERSION=1.0.8`, `WORKSPACE_CREATED=True`, `PORTABLE_WEBVIEW2=True`, `APPDATA_NEW_WEBVIEW2_COUNT=0`, `CONFIG_HAS_INIT_FLAG=True`).
+
+---
+
 ## 2026-12-08 — v1.0.7 (LARP `v1.3.0` Ready NVIDIA/AMD, Limpeza LARP-Only, Zero-403 Cache GitHub, Perguntar antes de Atualizar & Discord 2 Estados em `dist's/v1.0.7/` — Concluída)
 
 ### Entregas e Verificações Reais

@@ -29,6 +29,7 @@ import type {
   DiagnosticsReport,
   DiscordRpcStatus,
   GameExitedEvent,
+  LarpEditionChannel,
   LauncherReleaseCheck,
   LauncherUpdateProgress,
   NavRoute,
@@ -141,7 +142,7 @@ export default function App() {
   }, [pushToast]);
 
   const checkForUpdates = useCallback(
-    async (silent = true, editionOverride?: 'nvidia' | 'amd', forceRefresh = false) => {
+    async (silent = true, editionOverride?: LarpEditionChannel, forceRefresh = false) => {
       setUpdateState((prev) => ({ ...prev, checking: true, error: null }));
       try {
         const rels = await api.fetchReleases(editionOverride, forceRefresh);
@@ -334,8 +335,9 @@ export default function App() {
     const installed = snapshot?.larp_validation.build_info?.version ?? '';
     installedVerRef.current = installed;
     const needsSetup =
-      !snapshot?.config.larp_dir.trim() ||
-      (!snapshot?.config.game_dir.trim() && !snapshot?.larp_validation.larp_exe_exists);
+      !snapshot?.config.initial_setup_completed &&
+      (!snapshot?.config.larp_dir.trim() ||
+        (!snapshot?.config.game_dir.trim() && !snapshot?.larp_validation.larp_exe_exists));
     if (snapshot && needsSetup && !wizardDismissed) {
       setWizardOpen(true);
     }
@@ -349,6 +351,7 @@ export default function App() {
     });
   }, [
     snapshot?.larp_validation.build_info?.version,
+    snapshot?.config.initial_setup_completed,
     snapshot?.config.larp_dir,
     snapshot?.config.game_dir,
     snapshot?.larp_validation.larp_exe_exists,
@@ -429,7 +432,7 @@ export default function App() {
             onGoControls={() => {}}
           />
           <div className="flex-1 flex items-center justify-center text-sm text-[#A1A1AA]">
-            Inicializando Nexus LARP Launcher v1.0.5...
+            Inicializando Nexus LARP Launcher v{CURRENT_LAUNCHER_VERSION}...
           </div>
         </div>
       </I18nProvider>
@@ -704,11 +707,29 @@ export default function App() {
         onClose={() => {
           setWizardOpen(false);
           setWizardDismissed(true);
+          if (!snapshot.config.initial_setup_completed) {
+            api
+              .saveLauncherConfig({
+                ...snapshot.config,
+                initial_setup_completed: true,
+              })
+              .then(setSnapshot)
+              .catch(() => {});
+          }
         }}
         onGoManualSettings={() => {
           setWizardOpen(false);
           setWizardDismissed(true);
           setRoute('settings');
+          if (!snapshot.config.initial_setup_completed) {
+            api
+              .saveLauncherConfig({
+                ...snapshot.config,
+                initial_setup_completed: true,
+              })
+              .then(setSnapshot)
+              .catch(() => {});
+          }
         }}
         onToast={pushToast}
       />

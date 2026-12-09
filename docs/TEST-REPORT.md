@@ -1,12 +1,24 @@
 # Relatório de Testes e Validação — Nexus LARP Launcher (`docs/TEST-REPORT.md`)
 
-**Data:** 2026-12-08  
-**Versão testada:** `1.0.7` (`Pronto p/ LARP v1.3.0 NVIDIA & AMD`, `Remoção Doomsday`, `Cache GitHub Zero-403 + ETag`, `Perguntar antes de Atualizar`, `Discord 2 Estados`, `Pause Seguro & Limpeza profiles.json`)  
+**Data:** 2026-12-09  
+**Versão testada:** `1.0.8` (`Escudo Anti-2FPS 8 GB VRAM`, `Separação 3 Canais NVIDIA / AMD Oficial / Fork iceboerg00`, `Fix Loop Wizard Inicial`, `Splash Dinâmico v1.0.8` + `WebView2Loader.dll` empacotado)  
 **Toolchain:** `rustc 1.100.1` (`stable-x86_64-pc-windows-gnu`), `w64devkit GCC`, `Node v24.18.0`, `npm 11.16.0`
 
 ---
 
-## 1. Resumo dos Resultados Executados na v1.0.7
+## 1. Resumo dos Resultados Executados na v1.0.8
+
+| Suíte / Verificação | Comando / Método | Resultado Real Observado |
+|---|---|---|
+| Backend Rust (`cargo test`) | `cargo test -- --nocapture` (`launcher/src-tauri`) | **46 passed / 0 failed** (`1 ignored` — `live_discord_ipc_handshake_and_set_activity`, zero warnings) — inclui `safe_kept_mips_mb_for_vram(4096, 8192) == Some(128)`, `safe_texture_detail_for_quality_mod` (`2 levels down` em `3x`/`4x` no 8 GB + `bvh_quality=low`), `initial_setup_completed` roundtrip/auto-migração e 3 caches distintos (`nvidia`, `amd`, `amd-fork`) |
+| TypeScript + Vite Build (`v1.0.8`) | `npx tsc --noEmit && npm run build` | **PASSOU** (`exit 0`, `1633` módulos transformados, `3.22s`) |
+| Build Standalone `v1.0.8` | `npm run tauri build -- --no-bundle` + `payload.zip` (`nexus-larp-launcher.exe` + `WebView2Loader.dll`) + `cargo build --release` (`launcher/standalone-exe`) | **PASSOU** — gerado único **`Nexus-LARP-Launcher.exe`** (`8.723.456` bytes · `ProductVersion='1.0.8'`, `SHA256='234b9d0195153201dc327c9d67d224654a6a5ba8fc27aa9d38a11678ae26d777'`) |
+| Smoke Test Isolado Zero-AppData (`v1.0.8`) | Execução de `dist's/v1.0.8/Nexus-LARP-Launcher.exe --root <tmp>\TestDrive` em pasta vazia | **PASSOU** — **`PRODUCT_VERSION=1.0.8`**, **`WORKSPACE_CREATED=True`**, **`PORTABLE_WEBVIEW2=True`**, **`APPDATA_NEW_WEBVIEW2_COUNT=0`**, **`CONFIG_HAS_INIT_FLAG=True`**, log `[2026-12-09 00:22:50] [INFO] Nexus LARP Launcher v1.0.8 iniciado.` |
+
+## Histórico Anterior — v1.0.7
+
+**Data:** 2026-12-08  
+**Versão testada:** `1.0.7` (`Pronto p/ LARP v1.3.0 NVIDIA & AMD`, `Remoção Doomsday`, `Cache GitHub Zero-403 + ETag`, `Perguntar antes de Atualizar`, `Discord 2 Estados`, `Pause Seguro & Limpeza profiles.json`)  
 
 | Suíte / Verificação | Comando / Método | Resultado Real Observado |
 |---|---|---|

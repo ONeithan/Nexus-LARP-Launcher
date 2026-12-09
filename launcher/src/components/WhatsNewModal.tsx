@@ -9,33 +9,33 @@ interface WhatsNewModalProps {
   onClose: () => void;
 }
 
-export const CURRENT_LAUNCHER_VERSION = '1.0.7';
+export const CURRENT_LAUNCHER_VERSION = '1.0.8';
 
 export function WhatsNewModal({ open, onClose }: WhatsNewModalProps) {
   const { tr } = useI18n();
   const [showPrevious, setShowPrevious] = useState(false);
 
-  const itemsV103 = [
+  const itemsV108 = [
     {
-      badge: 'v1.0.7 · LARP v1.3.0 Oficial (NVIDIA & AMD)',
+      badge: 'v1.0.8 · Escudo Anti-2FPS (VRAM 8 GB)',
       title: tr(
-        'Suporte completo ao LarpCity v1.3.0 (NVIDIA & AMD) + Booster turbinado sem Doomsday no menu',
-        'Full LarpCity v1.3.0 Support (NVIDIA & AMD) + Native Booster Upgrades (Clean LARP-Only UI)',
+        'Proteção contra queda para 2 FPS ao abrir celular, entrar em 1ª pessoa ou dirigir em GPUs de 8 GB',
+        'Anti-2FPS WDDM VRAM Shield for Phone / First-Person / Driving on 8 GB GPUs',
       ),
       desc: tr(
-        'Repositório atualizado para larpcity/larp exibindo NVIDIA v1.3.0 e AMD v1.3.0 Oficiais + fork iceboerg00/larp-amd, verificação SHA-256 dos checksums v1.3.0 e novos flags nativos do Booster (LARP_OPT_SKIP_UNTOUCHED_LISTS=1, LARP_DSTORAGE_CACHE_GB, LARP_ONE_QUEUE opt-in), removendo o switcher do Doomsday da interface.',
-        'Updated upstream to larpcity/larp showing official NVIDIA & AMD v1.3.0 builds alongside iceboerg00/larp-amd, v1.3.0 SHA-256 verification, and native v1.3.0 Booster flags (LARP_OPT_SKIP_UNTOUCHED_LISTS=1, LARP_DSTORAGE_CACHE_GB, opt-in LARP_ONE_QUEUE) while removing the Doomsday UI clutter.',
+        'Trava LARP_KEPT_MIPS_MB=128 (economia de ~170 MB mantendo mip cache ativo sem piscar texturas), adiciona bvh_quality=low no perfil Qualidade, usa texturas "2 levels down" ao combinar 8 GB VRAM + Frame Gen 3×–6× e desativa LARP_ONE_QUEUE automaticamente em placas NVIDIA.',
+        'Caps LARP_KEPT_MIPS_MB=128 (~170 MB saved while keeping mip cache on without blinking), adds bvh_quality=low on Quality tier, uses 2-level-down textures with 3×–6× FG on 8 GB GPUs, and disables LARP_ONE_QUEUE on NVIDIA.',
       ),
     },
     {
-      badge: 'v1.0.7 · Pause Seguro, Zero-403 & Discord 2 Estados',
+      badge: 'v1.0.8 · Atualizações Separadas + Wizard + Splash',
       title: tr(
-        'Preset 40+ FPS sem bugar Pause/Iluminação, Zero HTTP 403, Confirmação antes de Atualizar & Discord 2 Estados',
-        'Pause-Safe Zero-Flicker 40+ FPS, Zero-403 GitHub Cache, Ask-Before-Update & 2-State Discord RPC',
+        '3 canais separados em Atualizações (NVIDIA, AMD Oficial e Fork larp-amd), fix do Wizard e Splash dinâmico',
+        'Split Updates Channels (NVIDIA, Official AMD & Fork larp-amd), Setup Loop Fix & Dynamic Splash Version',
       ),
       desc: tr(
-        'Removidas chaves When::Reset (mirror, water_simulation, subsurface, volumetrics_lighting) do 40+ FPS, limpeza automática de card_budget/stream_budget antigos dentro do profiles.json, Desempenho máximo calibrado para 936p, cache GitHub de 30 min + ETag contra HTTP 403, modal perguntando antes de atualizar o launcher e Discord diferenciando "Launcher aberto" vs "Jogando Grand Theft Auto VI".',
-        'Removed When::Reset keys from 40+ FPS to fix pause glitches, auto-cleaned legacy budgets inside profiles.json, tuned Max Performance to 936p, added 30-min GitHub disk cache + ETag against HTTP 403, added confirmation prompt before launcher self-update, and upgraded Discord RPC to show Launcher Open vs Playing GTA VI.',
+        'Builds AMD do LarpCity (larpcity/larp) e do fork iceboerg00/larp-amd agora ficam em abas separadas com caches próprios (sem misturar v2026 com v1.3.0), corrigida a reabertura do Assistente Inicial após configurar a pasta Nexus-LARP e tela de inicialização sincronizada dinamicamente com a versão atual.',
+        'Separated LarpCity Official AMD and iceboerg00/larp-amd fork into dedicated tabs/caches, fixed the first-run setup wizard re-prompt loop on restart, and synced splash screen version dynamically.',
       ),
     },
   ];
@@ -44,7 +44,10 @@ export function WhatsNewModal({ open, onClose }: WhatsNewModalProps) {
     <Modal
       open={open}
       onClose={onClose}
-      title={tr('O que há de novo — Nexus LARP Launcher v1.0.7', "What's New — Nexus LARP Launcher v1.0.7")}
+      title={tr(
+        `O que há de novo — Nexus LARP Launcher v${CURRENT_LAUNCHER_VERSION}`,
+        `What's New — Nexus LARP Launcher v${CURRENT_LAUNCHER_VERSION}`,
+      )}
       footer={
         <button
           type="button"
@@ -60,14 +63,14 @@ export function WhatsNewModal({ open, onClose }: WhatsNewModalProps) {
           <Sparkles className="w-4 h-4 text-[#A78BFA] shrink-0" />
           <span>
             {tr(
-              'Resumo rápido das novidades instaladas nesta atualização. Você pode reabrir esta janela clicando em v1.0.7 na barra superior ou em Configurações.',
-              'Quick summary of new improvements in this update. Reopen anytime by clicking v1.0.7 in the title bar or Settings.',
+              `Resumo rápido das novidades instaladas nesta atualização. Você pode reabrir esta janela clicando em v${CURRENT_LAUNCHER_VERSION} na barra superior ou em Configurações.`,
+              `Quick summary of new improvements in this update. Reopen anytime by clicking v${CURRENT_LAUNCHER_VERSION} in the title bar or Settings.`,
             )}
           </span>
         </div>
 
         <div className="space-y-2.5 max-h-[340px] overflow-y-auto pr-1">
-          {itemsV103.map((item) => (
+          {itemsV108.map((item) => (
             <div
               key={item.title}
               className="rounded-xl bg-[#09090F] border border-white/10 p-3.5 space-y-1 text-xs"
@@ -91,10 +94,17 @@ export function WhatsNewModal({ open, onClose }: WhatsNewModalProps) {
             className="text-xs text-[#A78BFA] hover:underline flex items-center gap-1"
           >
             {showPrevious ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-            {tr('Ver novidades anteriores (v1.0.6, v1.0.5, v1.0.4, v1.0.3, v1.0.2 e v1.0.1)', 'View earlier highlights (v1.0.6, v1.0.5, v1.0.4, v1.0.3, v1.0.2 & v1.0.1)')}
+            {tr('Ver novidades anteriores (v1.0.7, v1.0.6, v1.0.5, v1.0.4, v1.0.3, v1.0.2 e v1.0.1)', 'View earlier highlights (v1.0.7, v1.0.6, v1.0.5, v1.0.4, v1.0.3, v1.0.2 & v1.0.1)')}
           </button>
           {showPrevious && (
             <div className="mt-2 space-y-1.5 text-[11px] text-[#A1A1AA] bg-[#09090F] rounded-xl p-3 border border-white/10">
+              <div>
+                <strong className="text-white">v1.0.7:</strong>{' '}
+                {tr(
+                  'Suporte completo ao LarpCity v1.3.0 (NVIDIA & AMD), Booster nativo sem Doomsday na UI, 40+ FPS seguro no Pause, cache GitHub Zero-403, confirmação antes de atualizar e Discord 2 estados.',
+                  'Full LarpCity v1.3.0 (NVIDIA & AMD) support, clean LARP-only Booster UI, pause-safe 40+ FPS, Zero-403 GitHub cache, ask-before-update modal, and 2-state Discord RPC.',
+                )}
+              </div>
               <div>
                 <strong className="text-white">v1.0.6:</strong>{' '}
                 {tr(

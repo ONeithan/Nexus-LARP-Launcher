@@ -252,12 +252,12 @@ pub fn resolve_effective_settings(
     }
 }
 
-/// Limite seguro de `LARP_KEPT_MIPS_MB` (em MiB de VRAM): em GPUs <= 8.5 GB retorna `None`
-/// para deixar o LARP usar seu teto adaptativo nativo `(target/24).clamp(128, 512)` (~297 MiB)
-/// em vez de injetar `0` (que desativa o cache de mipmaps e faz texturas piscarem entre borrado e nítido).
+/// Limite seguro de `LARP_KEPT_MIPS_MB` (em MiB de VRAM): em GPUs <= 8.5 GB trava em `128 MiB`
+/// (em vez de ~297 MiB automático ou `0` que causava pisca-pisca), mantendo o cache de mipmaps ativo
+/// e liberando ~170 MiB extras de headroom contra o cliff de 2 FPS no WDDM.
 pub fn safe_kept_mips_mb_for_vram(requested_mb: u32, gpu_vram_mb: u64) -> Option<u32> {
     if gpu_vram_mb > 0 && gpu_vram_mb <= 8_500 {
-        None
+        Some(128)
     } else if requested_mb == 0 {
         None
     } else if gpu_vram_mb > 8_500 && gpu_vram_mb <= 12_500 {
@@ -953,7 +953,8 @@ mod tests {
             .env_vars
             .contains(&("LARP_KEEP_GRAPHICS_PIPELINES".to_string(), "1".to_string())));
 
-        assert_eq!(safe_kept_mips_mb_for_vram(4096, 8192), None);
+        assert_eq!(safe_kept_mips_mb_for_vram(4096, 8192), Some(128));
+        assert_eq!(safe_kept_mips_mb_for_vram(0, 7896), Some(128));
         assert_eq!(safe_kept_mips_mb_for_vram(4096, 16384), Some(1024));
         assert_eq!(safe_kept_mips_mb_for_vram(512, 16384), Some(512));
         assert_eq!(safe_kept_mips_mb_for_vram(4096, 12288), Some(512));

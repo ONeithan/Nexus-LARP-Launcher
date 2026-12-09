@@ -1,6 +1,7 @@
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { Download, Gamepad2, Globe, Minus, MonitorPlay, Square, X } from 'lucide-react';
 import { useI18n } from '../i18n';
+import { CURRENT_LAUNCHER_VERSION } from './WhatsNewModal';
 
 interface TitleBarProps {
   larpVersion: string;
@@ -56,10 +57,10 @@ export function TitleBar({
         <button
           type="button"
           onClick={onOpenWhatsNew}
-          title={tr('O que há de novo na v1.0.7', "What's new in v1.0.7")}
+          title={tr(`O que há de novo na v${CURRENT_LAUNCHER_VERSION}`, `What's new in v${CURRENT_LAUNCHER_VERSION}`)}
           className="text-xs font-semibold px-2 py-0.5 rounded-md bg-white/5 hover:bg-[#8B5CF6]/20 hover:border-[#8B5CF6]/50 text-[#A1A1AA] hover:text-white border border-white/10 shrink-0 transition-colors cursor-pointer"
         >
-          v1.0.7
+          v{CURRENT_LAUNCHER_VERSION}
         </button>
         {launcherUpdateVersion && onApplyLauncherUpdate && (
           <button

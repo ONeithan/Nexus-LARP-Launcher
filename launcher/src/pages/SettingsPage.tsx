@@ -11,6 +11,7 @@ import {
   Settings,
   Terminal,
 } from 'lucide-react';
+import { CURRENT_LAUNCHER_VERSION } from '../components/WhatsNewModal';
 import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { StatusBadge } from '../components/ui/StatusBadge';
 import { ToggleSwitch } from '../components/ui/ToggleSwitch';
@@ -221,7 +222,7 @@ export function SettingsPage({
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#09090F] border border-white/10 p-3.5 text-xs">
             <div>
               <div className="font-semibold text-white">
-                {tr('Versão atual do Launcher', 'Current Launcher version')}: v1.0.7
+                {tr('Versão atual do Launcher', 'Current Launcher version')}: v{CURRENT_LAUNCHER_VERSION}
               </div>
               <div className="text-[#A1A1AA]">
                 {launcherUpdate?.update_available
@@ -241,7 +242,7 @@ export function SettingsPage({
                 onClick={onOpenWhatsNew}
                 className="px-3 py-1.5 rounded-lg bg-[#8B5CF6]/20 border border-[#8B5CF6]/45 hover:bg-[#8B5CF6]/30 text-[#E9D5FF] flex items-center gap-1.5"
               >
-                {tr('O que há de novo (v1.0.7)', "What's New (v1.0.7)")}
+                {tr(`O que há de novo (v${CURRENT_LAUNCHER_VERSION})`, `What's New (v${CURRENT_LAUNCHER_VERSION})`)}
               </button>
               <button
                 type="button"

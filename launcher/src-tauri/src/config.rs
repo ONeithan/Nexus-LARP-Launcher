@@ -103,6 +103,8 @@ pub struct LauncherConfig {
     pub doomsday_owned_addons: String,
     #[serde(default)]
     pub last_seen_launcher_version: String,
+    #[serde(default)]
+    pub initial_setup_completed: bool,
 }
 
 fn default_true() -> bool {
@@ -183,9 +185,59 @@ impl Default for LauncherConfig {
             doomsday_safe_queues: false,
             doomsday_owned_addons: "all".to_string(),
             last_seen_launcher_version: String::new(),
+            initial_setup_completed: false,
         }
     }
 }
+
+#[cfg(windows)]
+pub fn write_registry_workspace_root(root: &std::path::Path) {
+    use windows::core::HSTRING;
+    use windows::Win32::Foundation::ERROR_SUCCESS;
+    use windows::Win32::System::Registry::{
+        RegCloseKey, RegCreateKeyExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_WRITE,
+        REG_OPTION_NON_VOLATILE, REG_SZ,
+    };
+
+    let subkey = HSTRING::from("Software\\NexusLARPLauncher");
+    let value_name = HSTRING::from("WorkspaceRoot");
+    let mut hkey = HKEY::default();
+    let create_res = unsafe {
+        RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            &subkey,
+            0,
+            None,
+            REG_OPTION_NON_VOLATILE,
+            KEY_WRITE,
+            None,
+            &mut hkey,
+            None,
+        )
+    };
+    if create_res != ERROR_SUCCESS {
+        return;
+    }
+
+    let wide: Vec<u16> = root
+        .to_string_lossy()
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    let bytes = unsafe {
+        std::slice::from_raw_parts(
+            wide.as_ptr() as *const u8,
+            wide.len() * std::mem::size_of::<u16>(),
+        )
+    };
+    unsafe {
+        let _ = RegSetValueExW(hkey, &value_name, 0, REG_SZ, Some(bytes));
+        let _ = RegCloseKey(hkey);
+    }
+}
+
+#[cfg(not(windows))]
+pub fn write_registry_workspace_root(_root: &std::path::Path) {}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OperationHistoryEntry {
@@ -310,7 +362,23 @@ fn migrate_legacy_app_data_if_needed() {
 
 pub fn effective_larp_edition(cfg: &LauncherConfig, host_gpu_vendor: &str) -> &'static str {
     let ed = cfg.larp_edition.trim();
-    if ed.eq_ignore_ascii_case("amd") {
+    if ed.eq_ignore_ascii_case("amd") || ed.eq_ignore_ascii_case("amd-fork") {
+        "amd"
+    } else if ed.eq_ignore_ascii_case("nvidia") {
+        "nvidia"
+    } else if host_gpu_vendor.eq_ignore_ascii_case("AMD") {
+        "amd"
+    } else {
+        "nvidia"
+    }
+}
+
+/// Retorna o canal selecionado na interface (`nvidia`, `amd` Oficial ou `amd-fork` iceboerg00).
+pub fn effective_updates_channel(cfg: &LauncherConfig, host_gpu_vendor: &str) -> &'static str {
+    let ed = cfg.larp_edition.trim();
+    if ed.eq_ignore_ascii_case("amd-fork") {
+        "amd-fork"
+    } else if ed.eq_ignore_ascii_case("amd") {
         "amd"
     } else if ed.eq_ignore_ascii_case("nvidia") {
         "nvidia"
@@ -370,6 +438,17 @@ pub fn load_config() -> LauncherConfig {
                 dirty = true;
             }
             if recover_game_dir_from_larp_dir(&mut cfg) {
+                dirty = true;
+            }
+            if !cfg.initial_setup_completed
+                && !cfg.larp_dir.trim().is_empty()
+                && (!cfg.game_dir.trim().is_empty()
+                    || PathBuf::from(cfg.larp_dir.trim())
+                        .join("bin")
+                        .join("larp.exe")
+                        .is_file())
+            {
+                cfg.initial_setup_completed = true;
                 dirty = true;
             }
             if dirty {
@@ -489,6 +568,17 @@ mod tests {
         .unwrap();
         let recovered = load_config();
         assert_eq!(recovered.game_dir, fake_game.to_string_lossy());
+        assert!(recovered.initial_setup_completed);
+
+        // Existing config without `initial_setup_completed` field auto-migrates to true once configured.
+        let legacy_cfg_json = format!(
+            r#"{{ "larp_dir": "{}", "game_dir": "{}" }}"#,
+            root.join("larp").to_string_lossy().replace('\\', "\\\\"),
+            fake_game.to_string_lossy().replace('\\', "\\\\"),
+        );
+        fs::write(root.join("launcher").join("config.json"), legacy_cfg_json).unwrap();
+        let migrated = load_config();
+        assert!(migrated.initial_setup_completed);
 
         match prev_root {
             Some(v) => std::env::set_var("NEXUS_LARP_ROOT", v),

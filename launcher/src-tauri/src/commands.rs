@@ -238,15 +238,25 @@ pub fn save_launcher_config(
     state: State<'_, AppState>,
     new_config: LauncherConfig,
 ) -> AppResult<AppSnapshot> {
-    save_config(&new_config)?;
-    if !new_config.larp_dir.trim().is_empty() && !new_config.game_dir.trim().is_empty() {
-        let larp_p = Path::new(new_config.larp_dir.trim());
-        let game_p = Path::new(new_config.game_dir.trim());
+    let mut cfg_to_save = new_config;
+    if !cfg_to_save.larp_dir.trim().is_empty()
+        && (!cfg_to_save.game_dir.trim().is_empty()
+            || Path::new(cfg_to_save.larp_dir.trim())
+                .join("bin")
+                .join("larp.exe")
+                .is_file())
+    {
+        cfg_to_save.initial_setup_completed = true;
+    }
+    save_config(&cfg_to_save)?;
+    if !cfg_to_save.larp_dir.trim().is_empty() && !cfg_to_save.game_dir.trim().is_empty() {
+        let larp_p = Path::new(cfg_to_save.larp_dir.trim());
+        let game_p = Path::new(cfg_to_save.game_dir.trim());
         if larp_p.is_dir() && game_p.join("game_scarlett_master.exe").is_file() {
             let _ = write_game_dir_txt(larp_p, game_p);
         }
     }
-    *state.config.lock().unwrap() = new_config;
+    *state.config.lock().unwrap() = cfg_to_save;
     append_launcher_log("INFO", "Configurações do launcher salvas.");
     get_app_state(state)
 }
@@ -890,13 +900,15 @@ pub async fn fetch_releases_cmd(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(|s| {
-            if s.eq_ignore_ascii_case("amd") {
+            if s.eq_ignore_ascii_case("amd-fork") {
+                "amd-fork"
+            } else if s.eq_ignore_ascii_case("amd") {
                 "amd"
             } else {
                 "nvidia"
             }
         })
-        .unwrap_or_else(|| crate::config::effective_larp_edition(&cfg, &hw.gpu.vendor));
+        .unwrap_or_else(|| crate::config::effective_updates_channel(&cfg, &hw.gpu.vendor));
     fetch_releases(&hw.gpu.vendor, chosen, force_refresh.unwrap_or(false)).await
 }
 
@@ -905,11 +917,15 @@ pub fn switch_larp_edition_cmd(
     state: State<'_, AppState>,
     edition: String,
 ) -> AppResult<AppSnapshot> {
-    let normalized = if edition.trim().eq_ignore_ascii_case("amd") {
+    let ed_trim = edition.trim();
+    let normalized = if ed_trim.eq_ignore_ascii_case("amd-fork") {
+        "amd-fork".to_string()
+    } else if ed_trim.eq_ignore_ascii_case("amd") {
         "amd".to_string()
     } else {
         "nvidia".to_string()
     };
+    let is_amd_channel = normalized == "amd" || normalized == "amd-fork";
 
     let mut cfg = state.config.lock().unwrap().clone();
     cfg.larp_edition = normalized.clone();
@@ -938,7 +954,7 @@ pub fn switch_larp_edition_cmd(
                 .unwrap_or("default")
                 .trim()
                 .to_ascii_lowercase();
-            if normalized == "amd" {
+            if is_amd_channel {
                 if matches!(cur_up.as_str(), "dlss" | "default" | "") {
                     set_doc.set("picture", "upscaler", "fsr");
                 }
@@ -1012,8 +1028,16 @@ pub fn setup_nexus_workspace_cmd(
     let data_sub = root_dir.join("data");
     let cache_sub = root_dir.join("cache");
     let backups_sub = root_dir.join("backups");
+    let launcher_sub = root_dir.join("launcher");
 
-    for dir in [&root_dir, &larp_sub, &data_sub, &cache_sub, &backups_sub] {
+    for dir in [
+        &root_dir,
+        &larp_sub,
+        &data_sub,
+        &cache_sub,
+        &backups_sub,
+        &launcher_sub,
+    ] {
         fs::create_dir_all(dir)?;
     }
 
@@ -1031,11 +1055,18 @@ pub fn setup_nexus_workspace_cmd(
     cfg.persistent_cache_dir = Some(cache_sub.to_string_lossy().to_string());
     cfg.backups_dir = Some(backups_sub.to_string_lossy().to_string());
     cfg.migration_banner_dismissed = true;
+    cfg.initial_setup_completed = true;
     if cfg.active_profile_id.trim().is_empty() {
         cfg.active_profile_id = "series-s-padrao".to_string();
     }
 
     save_config(&cfg)?;
+    if launcher_sub != crate::config::app_data_dir() {
+        if let Ok(json) = serde_json::to_string_pretty(&cfg) {
+            let _ = crate::atomic::atomic_write_str(&launcher_sub.join("config.json"), &json);
+        }
+        crate::config::write_registry_workspace_root(&root_dir);
+    }
     *state.config.lock().unwrap() = cfg;
     append_operation_history(
         "config",
@@ -1640,7 +1671,7 @@ pub fn init_app_state() -> AppState {
         cfg.runtime_engine = "larp".to_string();
         let _ = save_config(&cfg);
     }
-    crate::mods::sanitize_legacy_preset_artifacts(&cfg);
+    crate::mods::sanitize_legacy_preset_artifacts(&mut cfg);
     AppState {
         config: Mutex::new(cfg),
         process: Arc::new(Mutex::new(ProcessManager::default())),

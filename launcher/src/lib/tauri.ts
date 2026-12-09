@@ -13,6 +13,7 @@ import type {
   ImportDoomsdayResult,
   LaunchPreview,
   LaunchProfile,
+  LarpEditionChannel,
   LauncherConfig,
   LauncherReleaseCheck,
   LauncherUpdateApplyResult,
@@ -134,12 +135,12 @@ export const api = {
   setNvShaderHeap: (mb: number | null) =>
     invoke<NvidiaShaderHeapStatus>('set_nv_shader_heap_cmd', { mb }),
 
-  fetchReleases: (edition?: 'nvidia' | 'amd', forceRefresh?: boolean) =>
+  fetchReleases: (edition?: LarpEditionChannel, forceRefresh?: boolean) =>
     invoke<ReleaseInfo[]>('fetch_releases_cmd', {
       edition: edition ?? null,
       forceRefresh: forceRefresh ?? null,
     }),
-  switchLarpEdition: (edition: 'nvidia' | 'amd') =>
+  switchLarpEdition: (edition: LarpEditionChannel) =>
     invoke<AppSnapshot>('switch_larp_edition_cmd', { edition }),
   downloadPrepareUpdate: (tagName: string, asset: ReleaseAssetInfo) =>
     invoke<PreparedUpdate>('download_prepare_update_cmd', { tagName, asset }),

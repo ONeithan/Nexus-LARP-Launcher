@@ -144,9 +144,11 @@ pub fn classify_asset_for_edition(
     edition: &str,
 ) -> ReleaseAssetInfo {
     let lower = name.to_lowercase();
-    let is_amd_edition = edition.eq_ignore_ascii_case("amd");
+    let is_amd_edition =
+        edition.eq_ignore_ascii_case("amd") || edition.eq_ignore_ascii_case("amd-fork");
     let is_linux = lower.contains("linux");
-    let is_amd_asset = lower.contains("-amd-") || lower.contains("windows-amd") || lower.starts_with("larp-amd");
+    let is_amd_asset =
+        lower.contains("-amd-") || lower.contains("windows-amd") || lower.starts_with("larp-amd");
 
     let package_kind = if lower.contains("-full") {
         "FULL".to_string()
@@ -235,8 +237,10 @@ fn epoch_now_secs() -> u64 {
         .unwrap_or(0)
 }
 
-fn releases_cache_path(edition: &str) -> PathBuf {
-    let key = if edition.eq_ignore_ascii_case("amd") {
+pub fn releases_cache_path(edition: &str) -> PathBuf {
+    let key = if edition.eq_ignore_ascii_case("amd-fork") {
+        "amd-fork"
+    } else if edition.eq_ignore_ascii_case("amd") {
         "amd"
     } else {
         "nvidia"
@@ -359,74 +363,84 @@ pub async fn fetch_releases(
         .unwrap_or_default();
 
     let client = reqwest::Client::builder().build()?;
-    let is_amd = edition.eq_ignore_ascii_case("amd");
+    let is_amd_fork = edition.eq_ignore_ascii_case("amd-fork");
+    let is_amd_official = edition.eq_ignore_ascii_case("amd");
 
     let mut repos_map = prev_disk.repos.clone();
-    let merged = if is_amd {
-        // Canal AMD combina builds oficiais AMD do `larpcity/larp` (ex.: v1.3.0-amd) + fork `iceboerg00/larp-amd`
-        let official_res = fetch_single_repo_with_cache(
-            &client,
-            RELEASES_API,
-            host_gpu_vendor,
-            edition,
-            prev_disk.repos.get(RELEASES_API),
-        )
-        .await;
-        let fork_res = fetch_single_repo_with_cache(
+    let merged = if is_amd_fork {
+        // Canal Fork larp-amd (`iceboerg00/larp-amd`): separado do LarpCity oficial
+        match fetch_single_repo_with_cache(
             &client,
             LARP_AMD_RELEASES_API,
             host_gpu_vendor,
             edition,
             prev_disk.repos.get(LARP_AMD_RELEASES_API),
         )
-        .await;
-
-        let mut combined = Vec::new();
-        match official_res {
-            Ok(entry) => {
-                repos_map.insert(RELEASES_API.to_string(), entry.clone());
-                for r in entry.releases {
-                    if r.assets.iter().any(|a| a.gpu_channel == "AMD") {
-                        combined.push(r);
-                    }
-                }
-            }
-            Err(e) => {
-                if let Some(stale) = prev_disk.repos.get(RELEASES_API) {
-                    for r in &stale.releases {
-                        if r.assets.iter().any(|a| a.gpu_channel == "AMD") {
-                            combined.push(r.clone());
-                        }
-                    }
-                } else if fork_res.is_err() {
-                    return Err(e);
-                }
-            }
-        }
-        match fork_res {
+        .await
+        {
             Ok(entry) => {
                 repos_map.insert(LARP_AMD_RELEASES_API.to_string(), entry.clone());
-                for mut r in entry.releases {
-                    if !r.name.contains("iceboerg00") {
-                        r.name = if r.name.trim().is_empty() {
-                            format!("{} [Fork iceboerg00]", r.tag_name)
-                        } else {
-                            format!("{} [Fork iceboerg00]", r.name)
-                        };
-                    }
-                    combined.push(r);
-                }
+                entry
+                    .releases
+                    .into_iter()
+                    .map(|mut r| {
+                        if !r.name.contains("iceboerg00") {
+                            r.name = if r.name.trim().is_empty() {
+                                format!("{} [Fork iceboerg00/larp-amd]", r.tag_name)
+                            } else {
+                                format!("{} [Fork iceboerg00/larp-amd]", r.name)
+                            };
+                        }
+                        r
+                    })
+                    .collect()
             }
             Err(e) => {
                 if let Some(stale) = prev_disk.repos.get(LARP_AMD_RELEASES_API) {
-                    combined.extend(stale.releases.clone());
-                } else if combined.is_empty() {
+                    stale.releases.clone()
+                } else if !prev_disk.merged.is_empty() {
+                    return Ok(prev_disk.merged);
+                } else {
                     return Err(e);
                 }
             }
         }
-        combined
+    } else if is_amd_official {
+        // Canal LarpCity AMD Oficial (`larpcity/larp`): exibe apenas builds AMD oficiais
+        match fetch_single_repo_with_cache(
+            &client,
+            RELEASES_API,
+            host_gpu_vendor,
+            edition,
+            prev_disk.repos.get(RELEASES_API),
+        )
+        .await
+        {
+            Ok(entry) => {
+                repos_map.insert(RELEASES_API.to_string(), entry.clone());
+                entry
+                    .releases
+                    .into_iter()
+                    .filter(|r| r.assets.iter().any(|a| a.gpu_channel == "AMD"))
+                    .collect()
+            }
+            Err(e) => {
+                if let Some(stale) = prev_disk.repos.get(RELEASES_API) {
+                    stale
+                        .releases
+                        .iter()
+                        .filter(|r| r.assets.iter().any(|a| a.gpu_channel == "AMD"))
+                        .cloned()
+                        .collect()
+                } else if !prev_disk.merged.is_empty() {
+                    return Ok(prev_disk.merged);
+                } else {
+                    return Err(e);
+                }
+            }
+        }
     } else {
+        // Canal LarpCity NVIDIA (`larpcity/larp`)
         match fetch_single_repo_with_cache(
             &client,
             RELEASES_API,
@@ -1269,6 +1283,30 @@ larp-v1.3.0-amd-windows-amd-FULL.zip         E767D83F171E1FBBE5526382F6FC766B973
         atomic_write_str(&cache_p, &serde_json::to_string(&sample).unwrap()).unwrap();
         assert!(read_cached_releases_if_fresh(&cache_p, 1500, 1800).is_some());
         assert!(read_cached_releases_if_fresh(&cache_p, 3000, 1800).is_none());
+        let p_nv = releases_cache_path("nvidia");
+        let p_amd = releases_cache_path("amd");
+        let p_fork = releases_cache_path("amd-fork");
+        assert_ne!(p_nv, p_amd);
+        assert_ne!(p_amd, p_fork);
+        assert_ne!(p_nv, p_fork);
+        assert!(p_fork
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.contains("amd-fork")));
+
+        let fork_asset = classify_asset_for_edition(
+            "larp-amd-4.5.1.zip",
+            121_000_000,
+            "https://github.com/iceboerg00/larp-amd/releases/download/v2026.12.06-amd-4.5.1/larp-amd-4.5.1.zip",
+            "AMD",
+            None,
+            "amd-fork",
+        );
+        assert_eq!(fork_asset.platform, "Windows");
+        assert_eq!(fork_asset.gpu_channel, "AMD");
+        assert_eq!(fork_asset.package_kind, "FULL");
+        assert!(fork_asset.compatible_with_host);
+
         let _ = fs::remove_dir_all(&base);
     }
 }

@@ -11,11 +11,13 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { StatusBadge } from '../components/ui/StatusBadge';
+import { CURRENT_LAUNCHER_VERSION } from '../components/WhatsNewModal';
 import { useI18n } from '../i18n';
 import { api, formatBytes, formatError } from '../lib/tauri';
 import { compareBaseSemver, compareSemver, isNewerVersion } from '../lib/version';
 import type {
   AppSnapshot,
+  LarpEditionChannel,
   LauncherReleaseCheck,
   PreparedUpdate,
   ReleaseAssetInfo,
@@ -31,7 +33,7 @@ interface UpdatesPageProps {
   launcherUpdateApplying: boolean;
   onCheckLauncherUpdate: () => Promise<void>;
   onApplyLauncherUpdate: () => Promise<void>;
-  onCheckUpdates: (edition?: 'nvidia' | 'amd') => Promise<void>;
+  onCheckUpdates: (edition?: LarpEditionChannel) => Promise<void>;
   onRefresh: () => Promise<void>;
   onToast: (kind: 'success' | 'error' | 'info', text: string) => void;
   onAskModal: (opts: { title: string; body: string; onConfirm?: () => Promise<void> }) => void;
@@ -62,18 +64,23 @@ export function UpdatesPage({
   const isUnknownInstalled =
     !installedVer.trim() || /^(desconhecida|unknown|—|-)$/i.test(installedVer.trim());
   const { releases, latestStable, checking } = updateState;
-  const activeEdition: 'nvidia' | 'amd' =
-    snapshot.config.larp_edition === 'amd'
+  const activeChannel: LarpEditionChannel =
+    snapshot.config.larp_edition === 'amd-fork'
+      ? 'amd-fork'
+      : snapshot.config.larp_edition === 'amd'
       ? 'amd'
       : snapshot.config.larp_edition === 'nvidia'
       ? 'nvidia'
       : snapshot.hardware.gpu.vendor === 'AMD'
       ? 'amd'
       : 'nvidia';
+  const isAnyAmdChannel = activeChannel === 'amd' || activeChannel === 'amd-fork';
   const activeRepo =
-    activeEdition === 'amd'
-      ? 'larpcity/larp (AMD Oficial) + iceboerg00/larp-amd'
-      : 'larpcity/larp';
+    activeChannel === 'amd-fork'
+      ? 'iceboerg00/larp-amd (Fork AMD)'
+      : activeChannel === 'amd'
+      ? 'larpcity/larp (AMD Oficial)'
+      : 'larpcity/larp (NVIDIA)';
 
   async function refreshRollbacks() {
     try {
@@ -99,7 +106,7 @@ export function UpdatesPage({
     return releases
       .filter((r) => {
         if (!r.prerelease) return true;
-        if (showPrereleases || activeEdition === 'amd') return true;
+        if (showPrereleases || isAnyAmdChannel) return true;
         // Pacotes AMD e Linux oficiais são publicados como pre-release no GitHub:
         // exibimos automaticamente quando o filtro "Mostrar AMD/Linux" está ativo ou na GPU AMD do usuário.
         if (
@@ -114,7 +121,7 @@ export function UpdatesPage({
         return false;
       })
       .sort((a, b) => compareSemver(b.tag_name, a.tag_name));
-  }, [releases, showPrereleases, showIncompatible, snapshot.hardware.gpu.vendor, activeEdition]);
+  }, [releases, showPrereleases, showIncompatible, snapshot.hardware.gpu.vendor, isAnyAmdChannel]);
 
   const newerOrInstalledReleases = useMemo(() => {
     if (isUnknownInstalled) return visibleReleases;
@@ -234,8 +241,13 @@ export function UpdatesPage({
         }`}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
-            <span className="text-lg font-bold text-white">{rel.tag_name}</span>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="text-lg font-bold text-[#F4F4F5]">{rel.tag_name}</span>
+            {rel.html_url.toLowerCase().includes('iceboerg00/larp-amd') ? (
+              <StatusBadge tone="info">Fork iceboerg00/larp-amd</StatusBadge>
+            ) : (
+              <StatusBadge tone="neutral">LarpCity Oficial</StatusBadge>
+            )}
             {isNewer && <StatusBadge tone="warning">{tr('Nova', 'New')}</StatusBadge>}
             {isInstalled && <StatusBadge tone="success">{tr('Instalada', 'Installed')}</StatusBadge>}
             {rel.prerelease ? (
@@ -312,7 +324,7 @@ export function UpdatesPage({
         <div className="space-y-0.5 text-xs">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-bold text-sm text-white">Nexus LARP Launcher</span>
-            <StatusBadge tone="purple">v{launcherUpdate?.current_version ?? '1.0.7'}</StatusBadge>
+            <StatusBadge tone="purple">v{launcherUpdate?.current_version ?? CURRENT_LAUNCHER_VERSION}</StatusBadge>
             <StatusBadge tone={launcherUpdate?.update_available ? 'warning' : 'success'}>
               {launcherUpdate?.update_available
                 ? tr(`Nova versão ${launcherUpdate.latest_version}`, `New version ${launcherUpdate.latest_version}`)
@@ -374,8 +386,8 @@ export function UpdatesPage({
           <p className="text-xs text-[#A1A1AA]">
             {tr('Repositório ativo', 'Active repository')}: <code>{activeRepo}</code> ·{' '}
             {tr(
-              `Verificação automática: ${snapshot.config.auto_check_updates ? 'ativa' : 'pausada'} · Canal: ${activeEdition.toUpperCase()} (GPU: ${snapshot.hardware.gpu.vendor}).`,
-              `Auto-check: ${snapshot.config.auto_check_updates ? 'enabled' : 'paused'} · Channel: ${activeEdition.toUpperCase()} (GPU: ${snapshot.hardware.gpu.vendor}).`,
+              `Verificação automática: ${snapshot.config.auto_check_updates ? 'ativa' : 'pausada'} · Canal: ${activeChannel === 'amd-fork' ? 'Fork larp-amd' : activeChannel === 'amd' ? 'AMD Oficial' : 'NVIDIA'} (GPU: ${snapshot.hardware.gpu.vendor}).`,
+              `Auto-check: ${snapshot.config.auto_check_updates ? 'enabled' : 'paused'} · Channel: ${activeChannel === 'amd-fork' ? 'Fork larp-amd' : activeChannel === 'amd' ? 'Official AMD' : 'NVIDIA'} (GPU: ${snapshot.hardware.gpu.vendor}).`,
             )}
             {snapshot.larp_validation.build_info?.shader_cache_impact && (
               <div className="text-[11px] text-[#A78BFA] mt-1">
@@ -386,12 +398,13 @@ export function UpdatesPage({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center rounded-xl bg-[#191927] border border-white/10 p-0.5 text-xs font-semibold">
+          <div className="inline-flex flex-wrap items-center rounded-xl bg-[#191927] border border-white/10 p-0.5 text-xs font-semibold gap-0.5">
             {([
-              { id: 'nvidia' as const, label: 'NVIDIA (larpcity/larp)' },
-              { id: 'amd' as const, label: 'AMD (v1.3.0+ Oficial & Fork)' },
+              { id: 'nvidia' as const, label: 'LarpCity (NVIDIA)' },
+              { id: 'amd' as const, label: tr('LarpCity (AMD Oficial)', 'LarpCity (Official AMD)') },
+              { id: 'amd-fork' as const, label: 'Fork larp-amd (iceboerg00)' },
             ]).map((opt) => {
-              const selected = activeEdition === opt.id;
+              const selected = activeChannel === opt.id;
               return (
                 <button
                   key={opt.id}
@@ -414,6 +427,8 @@ export function UpdatesPage({
                     selected
                       ? opt.id === 'amd'
                         ? 'bg-rose-500/25 text-rose-200 border border-rose-500/40'
+                        : opt.id === 'amd-fork'
+                        ? 'bg-amber-500/25 text-amber-200 border border-amber-500/40'
                         : 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/40'
                       : 'text-[#A1A1AA] hover:text-white'
                   }`}
@@ -444,7 +459,7 @@ export function UpdatesPage({
             }`}
           >
             <Filter className="w-3.5 h-3.5" />{' '}
-            {activeEdition === 'amd'
+            {isAnyAmdChannel
               ? tr('Mostrar NVIDIA/Linux', 'Show NVIDIA/Linux')
               : tr('Mostrar AMD/Linux', 'Show AMD/Linux')}
           </button>

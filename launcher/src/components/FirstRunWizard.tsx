@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import {
   CheckCircle2,
@@ -18,6 +18,7 @@ import { api, formatBytes, formatError } from '../lib/tauri';
 import { compareSemver } from '../lib/version';
 import type {
   AppSnapshot,
+  LarpEditionChannel,
   ReleaseAssetInfo,
   ReleaseInfo,
   UpdateMonitorState,
@@ -29,7 +30,7 @@ interface FirstRunWizardProps {
   snapshot: AppSnapshot;
   updateState: UpdateMonitorState;
   onRefresh: () => Promise<void>;
-  onCheckUpdates: (edition?: 'nvidia' | 'amd') => Promise<void>;
+  onCheckUpdates: (edition?: LarpEditionChannel) => Promise<void>;
   onClose: () => void;
   onGoManualSettings: () => void;
   onToast: (kind: 'success' | 'error' | 'info', text: string) => void;
@@ -84,14 +85,19 @@ export function FirstRunWizard({
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<UpdateProgressEvent | null>(null);
   const [installedNow, setInstalledNow] = useState(false);
+  const prevOpenRef = useRef(false);
 
   useEffect(() => {
+    const justOpened = open && !prevOpenRef.current;
+    prevOpenRef.current = open;
     if (!open) return;
-    const readyForStep2 =
-      Boolean(snapshot.config.larp_dir.trim()) &&
-      Boolean(snapshot.config.game_dir.trim()) &&
-      !snapshot.larp_validation.larp_exe_exists;
-    setStep(readyForStep2 ? 2 : 1);
+    if (justOpened) {
+      const readyForStep2 =
+        Boolean(snapshot.config.larp_dir.trim()) &&
+        Boolean(snapshot.config.game_dir.trim()) &&
+        !snapshot.larp_validation.larp_exe_exists;
+      setStep(readyForStep2 ? 2 : 1);
+    }
     if (snapshot.config.game_dir && !gameDir) {
       setGameDir(snapshot.config.game_dir);
     }
@@ -116,18 +122,21 @@ export function FirstRunWizard({
 
   const previewRoot = normalizeNexusRootDisplay(workspaceRoot);
 
-  const wizardEdition: 'nvidia' | 'amd' =
-    snapshot.config.larp_edition === 'amd'
+  const wizardEdition: LarpEditionChannel =
+    snapshot.config.larp_edition === 'amd-fork'
+      ? 'amd-fork'
+      : snapshot.config.larp_edition === 'amd'
       ? 'amd'
       : snapshot.config.larp_edition === 'nvidia'
       ? 'nvidia'
       : snapshot.hardware.gpu.vendor === 'AMD'
       ? 'amd'
       : 'nvidia';
+  const isWizardAmd = wizardEdition === 'amd' || wizardEdition === 'amd-fork';
 
   const installableReleases = useMemo(() => {
     return [...updateState.releases]
-      .filter((r) => (includePrereleases || wizardEdition === 'amd' ? true : !r.prerelease))
+      .filter((r) => (includePrereleases || isWizardAmd ? true : !r.prerelease))
       .sort((a, b) => compareSemver(b.tag_name, a.tag_name))
       .map((r) => {
         const compatFull = r.assets.filter(
@@ -141,14 +150,14 @@ export function FirstRunWizard({
           assets:
             compatFull.length > 0
               ? compatFull
-              : includePrereleases || wizardEdition === 'amd'
+              : includePrereleases || isWizardAmd
               ? fallbackFull
               : [],
         };
       })
       .filter((item) => item.assets.length > 0)
       .slice(0, 6);
-  }, [updateState.releases, includePrereleases, wizardEdition]);
+  }, [updateState.releases, includePrereleases, isWizardAmd]);
 
   async function handlePickGameDir() {
     const dir = await api.pickDirectory(
@@ -409,52 +418,46 @@ export function FirstRunWizard({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              {(() => {
-                const wizardEdition: 'nvidia' | 'amd' =
-                  snapshot.config.larp_edition === 'amd'
-                    ? 'amd'
-                    : snapshot.config.larp_edition === 'nvidia'
-                    ? 'nvidia'
-                    : snapshot.hardware.gpu.vendor === 'AMD'
-                    ? 'amd'
-                    : 'nvidia';
-                return (
-                  <div className="inline-flex items-center rounded-lg bg-[#191927] border border-white/10 p-0.5 text-[11px] font-semibold">
-                    {(['nvidia', 'amd'] as const).map((ed) => {
-                      const selected = wizardEdition === ed;
-                      return (
-                        <button
-                          key={ed}
-                          type="button"
-                          disabled={busy || updateState.checking}
-                          onClick={async () => {
-                            if (selected) return;
-                            try {
-                              setBusy(true);
-                              await api.switchLarpEdition(ed);
-                              await onRefresh();
-                              await onCheckUpdates(ed);
-                            } catch (e) {
-                              onToast('error', formatError(e));
-                            } finally {
-                              setBusy(false);
-                            }
-                          }}
-                          className={`px-2 py-1 rounded-md cursor-pointer disabled:opacity-40 ${
-                            selected
-                              ? ed === 'amd'
-                                ? 'bg-rose-500/25 text-rose-200 border border-rose-500/40'
-                                : 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/40'
-                              : 'text-[#A1A1AA] hover:text-white'
-                          }`}
-                        >
-                          {ed === 'amd' ? 'AMD (larp-amd)' : 'NVIDIA'}
-                        </button>
-                      );
-                    })}
-                  </div>
-                );
-              })()}
+              <div className="inline-flex items-center rounded-lg bg-[#191927] border border-white/10 p-0.5 text-[11px] font-semibold">
+                {([
+                  { id: 'nvidia' as const, label: 'NVIDIA' },
+                  { id: 'amd' as const, label: 'AMD Oficial' },
+                  { id: 'amd-fork' as const, label: 'Fork larp-amd' },
+                ]).map((ed) => {
+                  const selected = wizardEdition === ed.id;
+                  return (
+                    <button
+                      key={ed.id}
+                      type="button"
+                      disabled={busy || updateState.checking}
+                      onClick={async () => {
+                        if (selected) return;
+                        try {
+                          setBusy(true);
+                          await api.switchLarpEdition(ed.id);
+                          await onRefresh();
+                          await onCheckUpdates(ed.id);
+                        } catch (e) {
+                          onToast('error', formatError(e));
+                        } finally {
+                          setBusy(false);
+                        }
+                      }}
+                      className={`px-2 py-1 rounded-md cursor-pointer disabled:opacity-40 ${
+                        selected
+                          ? ed.id === 'amd'
+                            ? 'bg-rose-500/25 text-rose-200 border border-rose-500/40'
+                            : ed.id === 'amd-fork'
+                            ? 'bg-amber-500/25 text-amber-200 border border-amber-500/40'
+                            : 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/40'
+                          : 'text-[#A1A1AA] hover:text-white'
+                      }`}
+                    >
+                      {ed.label}
+                    </button>
+                  );
+                })}
+              </div>
               <button
                 type="button"
                 onClick={() => setIncludePrereleases((v) => !v)}

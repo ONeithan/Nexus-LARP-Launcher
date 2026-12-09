@@ -1,6 +1,6 @@
 [package]
 name = "nexus-larp-launcher"
-version = "1.0.7"
+version = "1.0.8"
 description = "Launcher moderno e gerenciador integrado para o LARP"
 authors = ["Nexus LARP Launcher Contributors"]
 edition = "2021"
@@ -40,6 +40,7 @@ futures-util = "0.3"
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.58", features = [
     "Win32_Foundation",
+    "Win32_Security",
     "Win32_Graphics_Dxgi",
     "Win32_UI_WindowsAndMessaging",
     "Win32_UI_Shell",

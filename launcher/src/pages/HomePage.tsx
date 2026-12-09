@@ -250,7 +250,7 @@ export function HomePage({
           <div className="space-y-1.5">
             {(() => {
               const activeEdition: 'nvidia' | 'amd' =
-                config.larp_edition === 'amd'
+                config.larp_edition === 'amd' || config.larp_edition === 'amd-fork'
                   ? 'amd'
                   : config.larp_edition === 'nvidia'
                   ? 'nvidia'

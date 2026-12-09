@@ -2,6 +2,14 @@
 
 Todas as alterações relevantes deste projeto estão documentadas em ordem cronológica reversa.
 
+## [1.0.8] (Escudo Anti-2FPS 8 GB VRAM, 3 Canais Separados em Atualizações, Fix Loop do Wizard Inicial & Splash Dinâmico) - 2026-12-09
+
+### Adicionado / Corrigido
+- **Escudo Anti-2FPS em GPUs `<= 8.5 GB` (`effective_settings.rs`, `mods.rs`, `commands.rs`, `ModsPage.tsx`)**: `safe_kept_mips_mb_for_vram` agora fixa `LARP_KEPT_MIPS_MB=128` em `<= 8.5 GB` (~`170 MB` livres sem desligar o cache de mipmaps); `safe_texture_detail_for_quality_mod` e `ultra_40fps` aplicam `"2 levels down"` quando Frame Gen `3×`–`6×` é selecionado em `<= 8.5 GB`; adicionado `bvh_quality=low` a `QUALITY_FPS_TIER_QUALITY_UNTESTED`; `sanitize_legacy_preset_artifacts` desativa `doomsday_safe_queues` (`LARP_ONE_QUEUE=1`) em GPUs NVIDIA e ajusta presets `v1.0.7` ativos; `ModsPage.tsx` exibe aviso explícito em `4×`–`6×` no hardware de 8 GB VRAM.
+- **3 Canais Separados em Atualizações (`updater.rs`, `config.rs`, `commands.rs`, `UpdatesPage.tsx`, `FirstRunWizard.tsx`, `HomePage.tsx`, `types/api.ts`, `lib/tauri.ts`)**: separação entre **`LarpCity (NVIDIA)`** (`larpcity/larp`), **`LarpCity (AMD Oficial)`** (`larpcity/larp` apenas releases AMD) e **`Fork larp-amd (iceboerg00)`** (`iceboerg00/larp-amd`) com caches individuais em disco (`github-releases-cache-{nvidia,amd,amd-fork}.json`) e badge de origem por release.
+- **Fix do Loop de Configuração Inicial & Splash Dinâmico (`config.rs`, `commands.rs`, `App.tsx`, `FirstRunWizard.tsx`, `WhatsNewModal.tsx`, `Sidebar.tsx`, `TitleBar.tsx`, `SettingsPage.tsx`)**: adicionado campo persistido `initial_setup_completed` (com auto-migração em `load_config`), espelhamento de `config.json` + escrita de `HKCU\Software\NexusLARPLauncher\WorkspaceRoot` em `setup_nexus_workspace_cmd`, proteção contra reset de etapa via `prevOpenRef` em `FirstRunWizard.tsx` e substituição do texto fixo `v1.0.5` em `App.tsx:434` por `CURRENT_LAUNCHER_VERSION` (`1.0.8`).
+- **Empacotamento `dist's/v1.0.8/`**: `Nexus-LARP-Launcher.exe` (`8.723.456` bytes · SHA-256 `234b9d0195153201dc327c9d67d224654a6a5ba8fc27aa9d38a11678ae26d777`, contendo `nexus-larp-launcher.exe` + `WebView2Loader.dll` no `payload.zip`) + `SHA256SUMS.txt`.
+
 ## [1.0.7] (Pronto p/ LARP `v1.3.0` NVIDIA & AMD, Remoção Doomsday, Cache GitHub Zero-403, Confirmação Update, Discord 2 Estados & Pause Seguro) - 2026-12-08
 
 ### Adicionado / Corrigido
