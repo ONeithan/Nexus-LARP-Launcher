@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Archive,
@@ -7,6 +7,7 @@ import {
   Download,
   HardDrive,
   Info,
+  MemoryStick,
   RefreshCw,
   Sparkles,
   Upload,
@@ -17,7 +18,7 @@ import { StatusBadge } from '../components/ui/StatusBadge';
 import { ToggleSwitch } from '../components/ui/ToggleSwitch';
 import { useI18n } from '../i18n';
 import { api, formatError } from '../lib/tauri';
-import type { AppSnapshot, DiagnosticsReport } from '../types/api';
+import type { AppSnapshot, BackgroundVramReport, DiagnosticsReport } from '../types/api';
 
 interface ModsPageProps {
   snapshot: AppSnapshot;
@@ -27,9 +28,42 @@ interface ModsPageProps {
 }
 
 export function ModsPage({ snapshot, diagnostics, onRefresh, onToast }: ModsPageProps) {
-  const { tr } = useI18n();
+  const { lang, tr } = useI18n();
   const { config, hardware, running_status } = snapshot;
   const [busy, setBusy] = useState(false);
+  const [bgVram, setBgVram] = useState<BackgroundVramReport | null>(null);
+  const [selectedBgApps, setSelectedBgApps] = useState<Record<string, boolean>>({});
+  const [confirmKillBg, setConfirmKillBg] = useState(false);
+
+  async function refreshBgVram() {
+    try {
+      const rep = await api.inspectBackgroundVram();
+      setBgVram(rep);
+      setSelectedBgApps((prev) => {
+        const next: Record<string, boolean> = {};
+        for (const app of rep.heavy_apps) {
+          if (app.process_name in prev) {
+            next[app.process_name] = prev[app.process_name];
+          } else {
+            const l = app.process_name.toLowerCase();
+            next[app.process_name] =
+              l.includes('broadcast') ||
+              l.includes('wallpaper') ||
+              l.includes('orca') ||
+              l.includes('bambu') ||
+              l.includes('obs');
+          }
+        }
+        return next;
+      });
+    } catch {
+      // ignora em sistemas sem nvidia-smi
+    }
+  }
+
+  useEffect(() => {
+    refreshBgVram();
+  }, []);
 
   const tel = diagnostics?.telemetry;
   const totalRamGb = (hardware.total_ram_mb / 1024).toFixed(0);
@@ -298,10 +332,15 @@ export function ModsPage({ snapshot, diagnostics, onRefresh, onToast }: ModsPage
               </h3>
               <StatusBadge tone="info">{tr('Preserva sua resolução', 'Keeps your resolution')}</StatusBadge>
             </div>
-            <p className="text-xs text-[#D4D4D8]">
-              {tr(
-                'Preset exclusivo com snapshot reversível preservando sua resolução: escolha entre **Qualidade + Fluidez**, **Alto FPS Real** ou **Ultra 40+ FPS** (zero-flicker: mantém iluminação/GI/sombras base intactos e alivia apenas RT extra, sombras pesadas, água e volumetria + ativa o Nexus Turbo Booster e Frame Generation 2×–4×).',
-                'Exclusive preset with reversible snapshot keeping your chosen resolution: pick **Quality + Smooth**, **Max Real FPS**, or **Ultra 40+ FPS** (zero-flicker: leaves core lighting/GI/shadows untouched and trims extra RT, heavy shadows, water, and volumetrics + activates Nexus Turbo Booster and Frame Gen).',
+            <p className="text-xs text-[#D4D4D8] leading-relaxed">
+              {lang === 'en-US' ? (
+                <>
+                  Exclusive preset with reversible snapshot keeping your chosen resolution: pick <strong className="text-white">Quality + Smooth</strong>, <strong className="text-white">Max Real FPS</strong>, or <strong className="text-white">Ultra 40+ FPS</strong> (zero-flicker: leaves core lighting/GI/shadows untouched and trims extra RT, heavy shadows, water, and volumetrics + activates Nexus Turbo Booster and Frame Gen).
+                </>
+              ) : (
+                <>
+                  Preset exclusivo com snapshot reversível preservando sua resolução: escolha entre <strong className="text-white">Qualidade + Fluidez</strong>, <strong className="text-white">Alto FPS Real</strong> ou <strong className="text-white">Ultra 40+ FPS</strong> (zero-flicker: mantém iluminação/GI/sombras base intactos e alivia apenas RT extra, sombras pesadas, água e volumetria + ativa o Nexus Turbo Booster e Frame Generation 2×–4×).
+                </>
               )}
             </p>
             {is8GbOrLessVram && (
@@ -403,6 +442,43 @@ export function ModsPage({ snapshot, diagnostics, onRefresh, onToast }: ModsPage
                 )}
               />
             </div>
+
+            {activeEdition !== 'amd' && (
+              <div className="space-y-1.5 text-xs">
+                <span className="font-semibold text-[#A1A1AA]">
+                  {tr('Preset DLSS (LARP_DLSS_PRESET)', 'DLSS Preset (LARP_DLSS_PRESET)')}
+                </span>
+                <SegmentedControl
+                  size="sm"
+                  value={config.dlss_preset || ''}
+                  disabled={busy || running_status.running}
+                  onChange={async (preset) => {
+                    try {
+                      setBusy(true);
+                      await api.saveLauncherConfig({ ...config, dlss_preset: preset });
+                      await onRefresh();
+                      onToast(
+                        'success',
+                        tr(
+                          `Preset DLSS ajustado para: ${preset ? preset : 'Auto (E em 8 GB)'}`,
+                          `DLSS Preset set to: ${preset ? preset : 'Auto (E on 8 GB)'}`,
+                        ),
+                      );
+                    } catch (e) {
+                      onToast('error', formatError(e));
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                  options={[
+                    { value: '', label: tr('Auto (E em 8 GB)', 'Auto (E 8GB)') },
+                    { value: 'E', label: 'E (CNN +FPS)' },
+                    { value: 'K', label: 'K (Equil.)' },
+                    { value: 'M', label: 'M (Qual.)' },
+                  ]}
+                />
+              </div>
+            )}
           </div>
 
           <div className="lg:col-span-6 rounded-xl bg-[#09090F] border border-white/10 p-4 text-xs space-y-2">
@@ -411,20 +487,191 @@ export function ModsPage({ snapshot, diagnostics, onRefresh, onToast }: ModsPage
               {tr('Lendo o overlay FPS / FG e diferença 720p vs 1080p', 'Understanding FPS / FG overlay & 720p vs 1080p clarity')}
             </div>
             <p className="text-[#D4D4D8] leading-relaxed">
-              {tr(
-                'No overlay (`18 FPS  FG 37`), o primeiro número (`18`) é o FPS base real do motor e **`FG 37`** é o FPS final exibido com Frame Generation. Para buscar **35–45+ FPS reais (e 60–100+ com FG)**, selecione **`Ultra 40+ FPS`** — ele combina o alívio completo de RT/sombras/água/async_compute com o **Nexus Turbo Booster** no LARP.',
-                'In the overlay (`18 FPS  FG 37`), the first number (`18`) is real base engine FPS and **`FG 37`** is final displayed FPS. To reach **35–45+ real FPS (and 60–100+ with FG)**, choose **`Ultra 40+ FPS`** — it pairs full RT/shadow/water/async_compute relief with the **Nexus Turbo Booster** in LARP.',
+              {lang === 'en-US' ? (
+                <>
+                  In the overlay (<code>18 FPS  FG 37</code>), the first number (<code>18</code>) is real base FPS and <strong className="text-white">FG 37</strong> is final displayed FPS. To reach higher real FPS, use <strong className="text-white">Ultra 40+ FPS</strong> with DLSS Preset <strong className="text-white">E</strong> + Nexus Turbo Booster.
+                </>
+              ) : (
+                <>
+                  No overlay (<code>18 FPS  FG 37</code>), o primeiro número (<code>18</code>) é o FPS base real do motor e <strong className="text-white">FG 37</strong> é o FPS final exibido com Frame Generation. Para buscar <strong className="text-white">35–45+ FPS reais</strong>, selecione <strong className="text-white">Ultra 40+ FPS</strong> com Preset DLSS <strong className="text-white">E</strong> — ele libera GPU/VRAM e corrige <code>object_detail_distance</code> + Nexus Turbo Booster no LARP.
+                </>
               )}
             </p>
             <p className="text-[#A1A1AA] leading-relaxed">
-              {tr(
-                'Em `720p` no LARP a janela estica para o monitor: com `DLSS Quality` o render interno cai para `480p` e perde nitidez (agora em `720p` o mod aplica **`Ultra Quality` + nitidez `0.4`** automaticamente), enquanto em `1080p + DLSS Quality` ele renderiza a `720p` reais e reconstrói para `1080p` muito mais nítido. `FPS 30+` e `Qual.+FPS` são presets exclusivos; o **Mod Turbo Shaders** funciona com ambos.',
-                'At `720p`, LARP stretches borderless to your screen: `DLSS Quality` drops internal render to `480p` (so this mod now uses **`Ultra Quality` + `0.4` sharpening** at `720p`), while `1080p + DLSS Quality` renders internal `720p` upscaled cleanly to `1080p`. `FPS 30+` and `Qual.+FPS` are mutually exclusive; **Turbo Shaders** works with either.',
+              {lang === 'en-US' ? (
+                <>
+                  At <code>720p</code>, LARP stretches borderless: <code>DLSS Quality</code> drops internal res to <code>480p</code> (so the mod uses <strong className="text-white">Ultra Quality + 0.4</strong>), while <code>1080p</code>/<code>936p</code> keeps crisper edges.
+                </>
+              ) : (
+                <>
+                  Em <code>720p</code> no LARP a janela estica para o monitor: com <code>DLSS Quality</code> o render interno cai para <code>480p</code> (por isso em <code>720p</code> o mod aplica <strong className="text-white">Ultra Quality + nitidez 0.4</strong>), enquanto em <code>1080p</code> ou <code>936p + Equilibrado/Desempenho</code> a imagem reconstrói muito melhor.
+                </>
               )}
             </p>
           </div>
         </div>
       </div>
+
+      {/* Monitor & Liberador de VRAM em 2º Plano (PC com 8 GB VRAM) */}
+      {bgVram && (bgVram.gpu_used_mb !== null || bgVram.heavy_apps.length > 0) && (
+        <div
+          className={`rounded-2xl border p-5 space-y-3 ${
+            is8GbOrLessVram && (bgVram.gpu_used_mb ?? 0) >= 1800
+              ? 'bg-gradient-to-br from-amber-500/15 to-[#11111B] border-amber-400/45'
+              : 'nexus-panel'
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <MemoryStick className="w-5 h-5 text-amber-300" />
+                <h3 className="text-base font-bold text-white">
+                  {tr('Monitor & Liberador de VRAM em 2º Plano', 'Background VRAM Monitor & Liberator')}
+                </h3>
+                {bgVram.gpu_used_mb !== null && bgVram.gpu_total_mb !== null && (
+                  <StatusBadge
+                    tone={
+                      is8GbOrLessVram && bgVram.gpu_used_mb >= 1800
+                        ? 'warning'
+                        : 'success'
+                    }
+                  >
+                    {tr(
+                      `${(bgVram.gpu_used_mb / 1024).toFixed(1)} / ${(bgVram.gpu_total_mb / 1024).toFixed(1)} GB em uso`,
+                      `${(bgVram.gpu_used_mb / 1024).toFixed(1)} / ${(bgVram.gpu_total_mb / 1024).toFixed(1)} GB in use`,
+                    )}
+                  </StatusBadge>
+                )}
+              </div>
+              <p className="text-xs text-[#A1A1AA]">
+                {tr(
+                  'Aplicativos abertos em 2º plano (NVIDIA Broadcast, Wallpaper Engine, Overlays, navegadores) roubam até 2–3 GB de VRAM da sua RTX/RX antes do jogo abrir, encolhendo o orçamento do WDDM e causando engasgos no PCIe.',
+                  'Background apps (NVIDIA Broadcast, Wallpaper Engine, Overlays, browsers) reserve up to 2–3 GB of VRAM before the game launches, shrinking WDDM budget and causing PCIe stutters.',
+                )}
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={refreshBgVram}
+              className="px-3 py-1.5 rounded-xl text-xs font-medium bg-[#191927] border border-white/15 hover:border-[#8B5CF6] text-white flex items-center gap-1.5"
+            >
+              <RefreshCw className="w-3.5 h-3.5" /> {tr('Reescanear', 'Rescan')}
+            </button>
+          </div>
+
+          {bgVram.heavy_apps.length > 0 ? (
+            <>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
+                {bgVram.heavy_apps.map((app) => {
+                  const checked = Boolean(selectedBgApps[app.process_name]);
+                  return (
+                    <label
+                      key={app.process_name}
+                      className={`flex items-start gap-2.5 rounded-xl p-3 border cursor-pointer transition-colors ${
+                        checked
+                          ? 'bg-amber-500/10 border-amber-400/40'
+                          : 'bg-[#09090F] border-white/10 hover:border-white/25'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) => {
+                          setConfirmKillBg(false);
+                          setSelectedBgApps((prev) => ({
+                            ...prev,
+                            [app.process_name]: e.target.checked,
+                          }));
+                        }}
+                        className="mt-0.5 accent-[#8B5CF6]"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="font-semibold text-white truncate">
+                          {app.display_name}{' '}
+                          <span className="text-[#A1A1AA] font-normal">({app.instance_count}×)</span>
+                        </div>
+                        <div className="text-[11px] text-amber-200">{app.estimated_vram_note}</div>
+                        <div className="text-[11px] text-[#A1A1AA]">RAM: {app.ram_mb} MB</div>
+                      </div>
+                    </label>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
+                <span className="text-[#A1A1AA]">
+                  {tr(
+                    'Somente apps gráficos selecionados acima podem ser fechados (nunca fecha sistema, launcher ou jogo).',
+                    'Only selected background GPU apps above can be closed (never touches system, launcher, or game).',
+                  )}
+                </span>
+                {!confirmKillBg ? (
+                  <button
+                    type="button"
+                    disabled={
+                      busy ||
+                      !bgVram.heavy_apps.some((a) => selectedBgApps[a.process_name])
+                    }
+                    onClick={() => setConfirmKillBg(true)}
+                    className="px-4 py-2 rounded-xl font-semibold bg-amber-500/20 border border-amber-400/45 text-amber-100 hover:bg-amber-500/30 disabled:opacity-40"
+                  >
+                    {tr('Fechar selecionados e liberar VRAM', 'Close selected & free VRAM')}
+                  </button>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => setConfirmKillBg(false)}
+                      className="px-3 py-1.5 rounded-lg bg-[#191927] border border-white/10 text-[#D4D4D8]"
+                    >
+                      {tr('Cancelar', 'Cancel')}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={async () => {
+                        const targets = bgVram.heavy_apps
+                          .filter((a) => selectedBgApps[a.process_name])
+                          .map((a) => a.process_name);
+                        if (targets.length === 0) return;
+                        try {
+                          setBusy(true);
+                          const killed = await api.closeBackgroundVramApps(targets);
+                          setConfirmKillBg(false);
+                          await refreshBgVram();
+                          onToast(
+                            'success',
+                            tr(
+                              `${killed} processo(s) encerrado(s) — VRAM liberada!`,
+                              `${killed} process(es) closed — VRAM freed!`,
+                            ),
+                          );
+                        } catch (e) {
+                          onToast('error', formatError(e));
+                        } finally {
+                          setBusy(false);
+                        }
+                      }}
+                      className="px-4 py-1.5 rounded-lg font-bold bg-rose-600 hover:bg-rose-500 text-white"
+                    >
+                      {tr('Confirmar fechamento', 'Confirm close')}
+                    </button>
+                  </div>
+                )}
+              </div>
+            </>
+          ) : (
+            <div className="text-xs text-emerald-300">
+              {tr(
+                'Nenhum consumidor pesado de VRAM em 2º plano detectado neste momento.',
+                'No heavy background VRAM consumers detected right now.',
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
         {/* MOD 1: TURBO SHADER & PIPELINE CACHE */}

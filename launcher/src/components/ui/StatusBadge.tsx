@@ -16,7 +16,7 @@ const TONES: Record<StatusBadgeProps['tone'], string> = {
 export function StatusBadge({ tone, children, className = '' }: StatusBadgeProps) {
   return (
     <span
-      className={`inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-0.5 rounded-full border ${TONES[tone]} ${className}`}
+      className={`inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 text-xs font-medium px-2.5 py-0.5 rounded-full border ${TONES[tone]} ${className}`}
     >
       {children}
     </span>

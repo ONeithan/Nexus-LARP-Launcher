@@ -124,7 +124,7 @@ const QUALITY_FPS_TIER_HIGH_FPS_UNTESTED: &[(&str, &str)] = &[
     ("water_reflection_ssr", "off"),
     ("pom_quality", "low"),
     ("ssro_sample_count", "1"),
-    ("object_detail_distance", "0.85"),
+    ("object_detail_distance", "0.75"),
 ];
 
 const QUALITY_FPS_ALL_UNTESTED_KEYS: &[&str] = &[
@@ -191,7 +191,7 @@ const QUALITY_FPS_TIER_ULTRA_40FPS_UNTESTED: &[(&str, &str)] = &[
     ("water_surface_wave_sim_quality", "low"),
     ("pom_quality", "low"),
     ("ssro_sample_count", "1"),
-    ("object_detail_distance", "0.85"),
+    ("object_detail_distance", "0.5"),
 ];
 
 /// Aplica ou desativa o **Mod Turbo Cache de Shaders & Pipelines** em `settings.ini [layer]` e `config.json`.
@@ -1003,6 +1003,21 @@ pub fn sanitize_legacy_preset_artifacts_at(
                     }
                 }
             }
+            if mod_quality_active || mod_fps_active {
+                for dist_key in ["object_detail_distance", "lod_scale"] {
+                    if let Some(cur) = set_doc.get("untested", dist_key) {
+                        if cur.trim() == "0.85" {
+                            let valid_dist = if mod_quality_active && mod_quality_tier == "ultra_40fps" {
+                                "0.5"
+                            } else {
+                                "0.75"
+                            };
+                            set_doc.set("untested", dist_key, valid_dist);
+                            set_changed = true;
+                        }
+                    }
+                }
+            }
             if mod_quality_active && gpu_vram_mb > 0 && gpu_vram_mb <= 8_500 {
                 let cur_bvh = set_doc
                     .get_setting_compat("untested", "bvh_quality")
@@ -1038,9 +1053,9 @@ pub fn sanitize_legacy_preset_artifacts_at(
     any_changed
 }
 
-/// Executa na inicialização para limpar artefatos legados e aplicar o escudo Anti-2FPS v1.0.8 antes do jogo abrir.
+/// Executa na inicialização para limpar artefatos legados e aplicar o escudo Anti-2FPS v1.0.9 antes do jogo abrir.
 pub fn sanitize_legacy_preset_artifacts(cfg: &mut LauncherConfig) {
-    if cfg.last_seen_launcher_version.trim() == "1.0.8" {
+    if cfg.last_seen_launcher_version.trim() == "1.0.9" {
         return;
     }
     let host_vendor = crate::hardware::detect_gpu_vendor_fast();
@@ -1305,7 +1320,7 @@ mod tests {
         assert_eq!(st.get("picture", "upscaler_mode"), Some("balanced"));
         assert_eq!(st.get("picture", "upscaler_sharpening"), Some("0.3"));
         assert_eq!(st.get("picture", "frame_generation"), Some("3x"));
-        assert_eq!(st.get("untested", "lod_scale"), Some("0.85"));
+        assert_eq!(st.get("untested", "lod_scale"), Some("0.75"));
         assert_eq!(st.get("untested", "global_illumination_quality"), Some("default"));
         assert_eq!(st.get("untested", "lighting_quality"), Some("default"));
         assert_eq!(st.get("untested", "bvh_quality"), Some("low"));
@@ -1486,6 +1501,7 @@ mod tests {
         assert_eq!(st.get("untested", "volumetrics_lighting_quality"), Some("default"));
         assert_eq!(st.get("untested", "ssro_sample_count"), Some("1"));
         assert_eq!(st.get("untested", "grass_lod"), Some("0.5"));
+        assert_eq!(st.get("untested", "object_detail_distance"), Some("0.5"));
 
         toggle_quality_fps_boost_mod_at(
             &mut cfg,
@@ -1529,7 +1545,7 @@ mod tests {
         .unwrap();
         fs::write(
             title_data.join("settings.ini"),
-            "[untested]\ngrass_quality = default\nvrs_enabled = on\nglobal_illumination_quality = low\nbvh_quality = medium\n",
+            "[untested]\ngrass_quality = default\nvrs_enabled = on\nglobal_illumination_quality = low\nbvh_quality = medium\nobject_detail_distance = 0.85\n",
         )
         .unwrap();
 
@@ -1570,6 +1586,7 @@ mod tests {
         assert_eq!(st.get("untested", "vrs_enabled"), Some("default"));
         assert_eq!(st.get("untested", "global_illumination_quality"), Some("default"));
         assert_eq!(st.get("untested", "bvh_quality"), Some("low"));
+        assert_eq!(st.get("untested", "object_detail_distance"), Some("0.75"));
         assert_eq!(st.get("picture", "texture_detail"), Some("2 levels down"));
         assert_eq!(safe_texture_detail_for_quality_mod(8192, "2x"), "1 level down");
         assert_eq!(safe_texture_detail_for_quality_mod(8192, "3x"), "2 levels down");

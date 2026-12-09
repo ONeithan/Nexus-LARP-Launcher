@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::Emitter;
 
-use crate::atomic::{atomic_write_str, copy_dir_recursive, safe_extract_zip};
+use crate::atomic::{atomic_write_str, copy_dir_recursive, dir_size_and_count, safe_extract_zip};
 use crate::config::{app_data_dir, append_launcher_log, append_operation_history};
 use crate::error::{AppError, AppResult};
 use crate::saves::create_save_backup_at;
@@ -63,6 +63,14 @@ pub struct PreparedUpdate {
     pub expected_sha256: Option<String>,
     pub sha256_verified: Option<bool>,
     pub package_kind: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct UninstallLarpResult {
+    pub mode: String,
+    pub backup_id: Option<String>,
+    pub removed_items: usize,
+    pub freed_bytes: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -882,6 +890,171 @@ pub fn restore_rollback(larp_dir: &Path, snapshot_id: &str) -> AppResult<()> {
     Ok(())
 }
 
+/// Remove com segurança os binários do LARP (e opcionalmente cache/INIs) em 3 modos:
+/// - `binaries_only`: remove apenas binários/logs/scripts do LARP (troca limpa NVIDIA <-> AMD) preservando `data/` (saves) e `cache/`.
+/// - `binaries_and_cache`: remove binários + shaders/pipelines/dstorage para recompilar do zero, preservando saves e INIs.
+/// - `full_reset`: remove binários + cache + INIs de configuração (`settings.ini`, `menu_style.ini`, `controls.ini`), mantendo `storage/` (saves) intacto e criando backup prévio automático.
+pub fn uninstall_larp_at(
+    larp_dir: &Path,
+    effective_data_dir: &str,
+    effective_cache_dir: &str,
+    custom_backups_dir: Option<&str>,
+    title_id: &str,
+    current_version: &str,
+    mode: &str,
+) -> AppResult<UninstallLarpResult> {
+    let norm_mode = match mode.trim().to_ascii_lowercase().as_str() {
+        "binaries_only" | "binaries" => "binaries_only",
+        "binaries_and_cache" | "cache" => "binaries_and_cache",
+        "full_reset" | "full" => "full_reset",
+        other => {
+            return Err(AppError::Validation(format!(
+                "Modo de desinstalação inválido: {other}"
+            )));
+        }
+    };
+
+    if larp_dir.as_os_str().is_empty() {
+        return Err(AppError::InvalidPath(
+            "Pasta do LARP ainda não está configurada.".into(),
+        ));
+    }
+
+    // 1. Backup automático pré-desinstalação sempre que existir diretório de título/storage.
+    let title_data_dir = Path::new(effective_data_dir).join(title_id);
+    let backup_id = if title_data_dir.is_dir() && dir_size_and_count(&title_data_dir).1 > 0 {
+        let ver_arg = if current_version.trim().is_empty() {
+            "desconhecida"
+        } else {
+            current_version.trim()
+        };
+        create_save_backup_at(
+            effective_data_dir,
+            custom_backups_dir,
+            title_id,
+            ver_arg,
+            "pre-uninstall",
+        )
+        .ok()
+        .map(|m| m.id)
+    } else {
+        None
+    };
+
+    let mut removed_items = 0usize;
+    let mut freed_bytes = 0u64;
+
+    fn remove_dir_counted(p: &Path, freed_bytes: &mut u64, removed_items: &mut usize) {
+        if p.is_dir() {
+            let (sz, cnt) = dir_size_and_count(p);
+            if fs::remove_dir_all(p).is_ok() {
+                *freed_bytes = freed_bytes.saturating_add(sz);
+                *removed_items = removed_items.saturating_add(cnt.max(1));
+            }
+        }
+    }
+
+    fn remove_file_counted(p: &Path, freed_bytes: &mut u64, removed_items: &mut usize) {
+        if p.is_file() {
+            let sz = fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+            if fs::remove_file(p).is_ok() {
+                *freed_bytes = freed_bytes.saturating_add(sz);
+                *removed_items = removed_items.saturating_add(1);
+            }
+        }
+    }
+
+    // 2. Remove somente artefatos do runtime em `larp_dir` (NUNCA remove `data/`, `cache/` ou `backups/` caso coexistam ali).
+    if larp_dir.is_dir() {
+        for sub in [
+            "bin",
+            "xess",
+            "logs",
+            "Nexus-Rollback",
+            "dlss",
+            "fsr",
+            "D3D12",
+            "shader-replace",
+        ] {
+            remove_dir_counted(&larp_dir.join(sub), &mut freed_bytes, &mut removed_items);
+        }
+
+        if let Ok(entries) = fs::read_dir(larp_dir) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if !p.is_file() {
+                    continue;
+                }
+                let name = p
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                if matches!(
+                    name.as_str(),
+                    "build.txt"
+                        | "readme.txt"
+                        | "readme.md"
+                        | "changelog.md"
+                        | "options.ini"
+                        | "controls.ini"
+                        | "controls.example.ini"
+                        | ".nexus-larp-release.json"
+                ) || name.ends_with(".cmd")
+                    || name.ends_with(".ps1")
+                    || name.starts_with("bin.old.")
+                {
+                    remove_file_counted(&p, &mut freed_bytes, &mut removed_items);
+                }
+            }
+        }
+    }
+
+    // 3. Remove cache de shaders/pipelines se solicitado (`binaries_and_cache` ou `full_reset`).
+    if norm_mode == "binaries_and_cache" || norm_mode == "full_reset" {
+        let cache_root = Path::new(effective_cache_dir);
+        if cache_root.is_dir() {
+            for sub in ["shaders", "pipelines", "dstorage", "images", "versions"] {
+                remove_dir_counted(&cache_root.join(sub), &mut freed_bytes, &mut removed_items);
+            }
+            remove_file_counted(
+                &cache_root.join(".nexus-cache-version.txt"),
+                &mut freed_bytes,
+                &mut removed_items,
+            );
+        }
+    }
+
+    // 4. Em `full_reset`, remove apenas INIs de vídeo/controle (preservando `storage/` 100% intacto).
+    if norm_mode == "full_reset" && title_data_dir.is_dir() {
+        for ini_name in ["settings.ini", "menu_style.ini", "controls.ini"] {
+            remove_file_counted(
+                &title_data_dir.join(ini_name),
+                &mut freed_bytes,
+                &mut removed_items,
+            );
+        }
+    }
+
+    append_operation_history(
+        "update",
+        "Desinstalação limpa do LARP executada",
+        &format!(
+            "Modo: {norm_mode} · Removidos: {removed_items} · Liberados: {} MB · Backup: {}",
+            freed_bytes / (1024 * 1024),
+            backup_id.as_deref().unwrap_or("não havia saves")
+        ),
+        true,
+    );
+
+    Ok(UninstallLarpResult {
+        mode: norm_mode.to_string(),
+        backup_id,
+        removed_items,
+        freed_bytes,
+    })
+}
+
 pub const DOOMSDAY_071_AMD_SHA256: &str =
     "df3fe2ab3e031f28bb84a75d8cd2f543f02177a039c8750bbddeacb3bc79e75c";
 pub const DOOMSDAY_071_NVIDIA_SHA256: &str =
@@ -1306,6 +1479,83 @@ larp-v1.3.0-amd-windows-amd-FULL.zip         E767D83F171E1FBBE5526382F6FC766B973
         assert_eq!(fork_asset.gpu_channel, "AMD");
         assert_eq!(fork_asset.package_kind, "FULL");
         assert!(fork_asset.compatible_with_host);
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn uninstall_larp_preserves_saves_and_creates_backup_across_all_modes() {
+        let base = std::env::temp_dir().join(format!("nexus-uninstall-test-{}", std::process::id()));
+        let larp = base.join("larp");
+        let data = base.join("data");
+        let cache = base.join("cache");
+        let backups = base.join("backups");
+        let storage = data.join("7952987A").join("storage");
+        fs::create_dir_all(larp.join("bin").join("dlss")).unwrap();
+        fs::create_dir_all(larp.join("Nexus-Rollback").join("snap1")).unwrap();
+        fs::create_dir_all(cache.join("shaders")).unwrap();
+        fs::create_dir_all(cache.join("pipelines")).unwrap();
+        fs::create_dir_all(&storage).unwrap();
+
+        fs::write(larp.join("bin").join("larp.exe"), vec![0u8; 2048]).unwrap();
+        fs::write(larp.join("options.ini"), "frame_rate = 60\n").unwrap();
+        fs::write(larp.join("BUILD.txt"), "LarpCity v1.3.0 - Windows NVIDIA (FULL)\n").unwrap();
+        fs::write(cache.join("shaders").join("s1.dxil"), vec![1u8; 512]).unwrap();
+        fs::write(cache.join("pipelines").join("p1.bin"), vec![2u8; 1024]).unwrap();
+        fs::write(data.join("7952987A").join("settings.ini"), "[picture]\nresolution = 1664x936\n").unwrap();
+        fs::write(storage.join("save0.dat"), b"IMPORTANT_SAVE_DATA").unwrap();
+
+        // 1. binaries_only preserves cache, INI and saves
+        let res1 = uninstall_larp_at(
+            &larp,
+            &data.to_string_lossy(),
+            &cache.to_string_lossy(),
+            Some(&backups.to_string_lossy()),
+            "7952987A",
+            "v1.3.0",
+            "binaries_only",
+        )
+        .unwrap();
+        assert_eq!(res1.mode, "binaries_only");
+        assert!(res1.backup_id.is_some());
+        assert!(!larp.join("bin").exists());
+        assert!(cache.join("shaders").join("s1.dxil").is_file());
+        assert!(data.join("7952987A").join("settings.ini").is_file());
+        assert_eq!(fs::read(storage.join("save0.dat")).unwrap(), b"IMPORTANT_SAVE_DATA");
+
+        // 2. binaries_and_cache removes cache while preserving INI and saves
+        fs::create_dir_all(larp.join("bin")).unwrap();
+        fs::write(larp.join("bin").join("larp.exe"), b"MZ").unwrap();
+        let res2 = uninstall_larp_at(
+            &larp,
+            &data.to_string_lossy(),
+            &cache.to_string_lossy(),
+            Some(&backups.to_string_lossy()),
+            "7952987A",
+            "v1.3.0",
+            "binaries_and_cache",
+        )
+        .unwrap();
+        assert_eq!(res2.mode, "binaries_and_cache");
+        assert!(!larp.join("bin").exists());
+        assert!(!cache.join("shaders").exists());
+        assert!(data.join("7952987A").join("settings.ini").is_file());
+        assert_eq!(fs::read(storage.join("save0.dat")).unwrap(), b"IMPORTANT_SAVE_DATA");
+
+        // 3. full_reset removes INI too while still backing up and preserving storage/ saves
+        let res3 = uninstall_larp_at(
+            &larp,
+            &data.to_string_lossy(),
+            &cache.to_string_lossy(),
+            Some(&backups.to_string_lossy()),
+            "7952987A",
+            "v1.3.0",
+            "full_reset",
+        )
+        .unwrap();
+        assert_eq!(res3.mode, "full_reset");
+        assert!(!data.join("7952987A").join("settings.ini").exists());
+        assert_eq!(fs::read(storage.join("save0.dat")).unwrap(), b"IMPORTANT_SAVE_DATA");
 
         let _ = fs::remove_dir_all(&base);
     }

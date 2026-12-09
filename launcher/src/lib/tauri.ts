@@ -3,6 +3,7 @@ import { open, save } from '@tauri-apps/plugin-dialog';
 import type {
   AllIniSettings,
   AppSnapshot,
+  BackgroundVramReport,
   CacheOverview,
   ControllerLiveState,
   ControllersStatusReport,
@@ -31,6 +32,7 @@ import type {
   SaveScanResult,
   SettingOptionMeta,
   ShaderDualitySyncReport,
+  UninstallLarpResult,
 } from '../types/api';
 
 export function formatError(err: unknown): string {
@@ -149,9 +151,15 @@ export const api = {
       extractedDir,
       tagName: tagName ?? null,
     }),
+  uninstallLarp: (mode: 'binaries_only' | 'binaries_and_cache' | 'full_reset') =>
+    invoke<UninstallLarpResult>('uninstall_larp_cmd', { mode }),
   listRollbacks: () => invoke<RollbackSnapshot[]>('list_rollbacks_cmd'),
   restoreRollback: (snapshotId: string) =>
     invoke<void>('restore_rollback_cmd', { snapshotId }),
+  inspectBackgroundVram: () =>
+    invoke<BackgroundVramReport>('inspect_background_vram_cmd'),
+  closeBackgroundVramApps: (processNames: string[]) =>
+    invoke<number>('close_background_vram_apps_cmd', { processNames }),
 
   analyzeLogs: () => invoke<DiagnosticsReport>('analyze_logs_cmd'),
   exportTechnicalReport: (destPath: string, format: 'md' | 'json') =>

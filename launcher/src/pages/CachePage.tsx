@@ -36,7 +36,7 @@ export function CachePage({
   onAskModal,
   onOpenMigration,
 }: CachePageProps) {
-  const { tr } = useI18n();
+  const { lang, tr } = useI18n();
   const [overview, setOverview] = useState<CacheOverview | null>(null);
   const [history, setHistory] = useState<OperationHistoryEntry[]>([]);
   const [busy, setBusy] = useState(false);
@@ -225,15 +225,23 @@ export function CachePage({
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
         <div className="xl:col-span-6 nexus-panel rounded-2xl p-5 space-y-4">
           <div className="flex items-start justify-between gap-3">
-            <div>
-              <div className="text-sm font-bold text-white flex items-center gap-2">
-                <ShieldCheck className="w-5 h-5 text-[#34D399]" />
-                NVIDIA Shader Heap (`larp.exe nv-profile`)
+            <div className="min-w-0">
+              <div className="text-sm font-bold text-white flex flex-wrap items-center gap-2">
+                <ShieldCheck className="w-5 h-5 text-[#34D399] shrink-0" />
+                <span>NVIDIA Shader Heap</span>
+                <code className="text-xs text-[#A78BFA] bg-[#09090F] px-2 py-0.5 rounded-md border border-white/10">
+                  larp.exe nv-profile
+                </code>
               </div>
-              <p className="text-xs text-[#A1A1AA] mt-1">
-                {tr(
-                  'O padrão de 512 MiB do driver NVIDIA pode esgotar durante compilação pesada (0x887A0005). Recomendado oficial (`v1.2.6-rc.2` / `faq.md`): **1024 MiB em GPUs de 8 GB** (economiza 1 GB de VRAM contra queda de FPS/spill) e **2048 MiB em GPUs >= 10 GB**.',
-                  'NVIDIA driver default 512 MiB can exhaust during heavy shader compilation (0x887A0005). Official recommendation (`v1.2.6-rc.2` / `faq.md`): **1024 MiB on 8 GB GPUs** (saves 1 GB VRAM against PCIe spill) and **2048 MiB on >= 10 GB GPUs**.',
+              <p className="text-xs text-[#A1A1AA] mt-1 leading-relaxed">
+                {lang === 'en-US' ? (
+                  <>
+                    NVIDIA driver default 512 MiB can exhaust during heavy shader compilation (<code>0x887A0005</code>). Official recommendation (<code>v1.2.6-rc.2</code> / <code>faq.md</code>): <strong className="text-white">1024 MiB on 8 GB GPUs</strong> (saves 1 GB VRAM against PCIe spill) and <strong className="text-white">2048 MiB on &gt;= 10 GB GPUs</strong>.
+                  </>
+                ) : (
+                  <>
+                    O padrão de 512 MiB do driver NVIDIA pode esgotar durante compilação pesada (<code>0x887A0005</code>). Recomendado oficial (<code>v1.2.6-rc.2</code> / <code>faq.md</code>): <strong className="text-white">1024 MiB em GPUs de 8 GB</strong> (economiza 1 GB de VRAM contra queda de FPS/spill) e <strong className="text-white">2048 MiB em GPUs &gt;= 10 GB</strong>.
+                  </>
                 )}
               </p>
             </div>
@@ -305,16 +313,16 @@ export function CachePage({
               {overview.pipeline_blob_groups.map((bg) => (
                 <div
                   key={bg.folder_name}
-                  className="bg-[#09090F] border border-white/10 rounded-xl px-3.5 py-2.5 flex items-center justify-between text-xs"
+                  className="bg-[#09090F] border border-white/10 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs"
                 >
-                  <div>
-                    <div className="font-mono font-semibold text-white">{bg.folder_name}</div>
+                  <div className="min-w-0 flex-1">
+                    <div className="font-mono font-semibold text-white break-all">{bg.folder_name}</div>
                     <div className="text-[#A1A1AA]">
                       {bg.file_count} {tr('arquivo(s)', 'file(s)')} ·{' '}
                       {bg.is_legacy ? tr('Legado v1.1.0', 'Legacy v1.1.0') : tr('Escopo adaptador+driver', 'Adapter+driver scoped')}
                     </div>
                   </div>
-                  <strong className="text-[#A78BFA]">{formatBytes(bg.size_bytes)}</strong>
+                  <strong className="text-[#A78BFA] whitespace-nowrap shrink-0">{formatBytes(bg.size_bytes)}</strong>
                 </div>
               ))}
             </div>

@@ -1,5 +1,16 @@
 # PROGRESS — Nexus LARP Launcher
 
+## 2026-12-09 — v1.0.9 (Fix `object_detail_distance`, DLSS Preset E/K/M, Liberador VRAM 2º Plano, Desinstalar LARP, Inspetor Cruzado & Fix UI em `dist's/v1.0.9/` — Concluída)
+
+### Entregas e Verificações Reais
+- **+FPS Real & Qualidade (`mods.rs`, `effective_settings.rs`, `config.rs`, `hardware.rs`, `ModsPage.tsx`, `HomePage.tsx`):** corrigido `object_detail_distance` de `"0.85"` inválido para `"0.75"` / `"0.5"`; adicionado **`LARP_DLSS_PRESET=E`** automático em `<= 8.5 GB` para `Alto FPS Real` e `Ultra 40+ FPS` (com seletor `Auto | E | K | M`); criado **Monitor & Liberador de VRAM em 2º Plano** (via `nvidia-smi` + `sysinfo` com allowlist segura de apps gráficos pesados) em **Mods** + alerta rápido na **Home**.
+- **Desinstalar / Instalação Limpa do LARP (`updater.rs`, `commands.rs`, `UpdatesPage.tsx`):** 3 modos seguros (`binaries_only`, `binaries_and_cache`, `full_reset`) sempre com backup prévio automático de saves e preservação de `storage/`.
+- **Inspetor Dinâmico Cruzado & Correções Visuais (`GraphicsPage.tsx`, `StatusBadge.tsx`, `CachePage.tsx`, `ModsPage.tsx`):** barras **GPU / VRAM / CPU / Latência** recalculam dinamicamente pelo valor selecionado cruzando com GPU e `play.log`; corrigido selo espremido `1024 MiB ativo`, largura dos blobs e textos com markdown literal.
+- **Artefato em `dist's/v1.0.9/`:** `Nexus-LARP-Launcher.exe` (`8.768.000` bytes · SHA-256 `1223cb72ada9b53b3e5ba93a1c6613a0f808d3921565036d789c9fe195876d8e`) + `SHA256SUMS.txt`.
+- **Verificações:** `cargo test` (`48 passed / 0 failed / 1 ignored`, zero warnings, `0.81s`), `tsc && vite build` (`1633` módulos, `exit 0`), smoke test isolado Zero-AppData (`PRODUCT_VERSION=1.0.9`, `WORKSPACE_CREATED=True`, `PORTABLE_WEBVIEW2=True`, `APPDATA_NEW_WEBVIEW2_COUNT=0`, `CONFIG_HAS_DLSS_PRESET=True`).
+
+---
+
 ## 2026-12-09 — v1.0.8 (Escudo Anti-2FPS 8 GB VRAM, 3 Canais Separados em Atualizações, Fix Loop Wizard Inicial & Splash Dinâmico em `dist's/v1.0.8/` — Concluída)
 
 ### Entregas e Verificações Reais

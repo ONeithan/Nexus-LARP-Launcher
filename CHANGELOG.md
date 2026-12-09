@@ -2,6 +2,18 @@
 
 Consulte o histórico técnico detalhado em [`docs/CHANGELOG.md`](docs/CHANGELOG.md).
 
+## [1.0.9] (Correção `object_detail_distance`, Preset DLSS E/K/M, Liberador de VRAM em 2º Plano, Desinstalar LARP, Inspetor Real & Fix Cache/Mods UI) - 2026-12-09
+- **Mais FPS Real & Estabilidade (`mods.rs`, `effective_settings.rs`, `config.rs`, `hardware.rs`, `ModsPage.tsx`, `HomePage.tsx`):**
+  - Corrigido valor `"0.85"` em `object_detail_distance` (que o LARP ignorava conforme `play.log:49`) para `"0.75"` (`Alto FPS Real`) e `"0.5"` (`Ultra 40+ FPS`), reduzindo draw calls de geometria de verdade + sanitização automática ao iniciar.
+  - Adicionado controle de **Preset DLSS (`LARP_DLSS_PRESET`)**: em GPUs `<= 8.5 GB` nos modos `Alto FPS Real` e `Ultra 40+ FPS`, aplica o **Preset E (CNN rápido)** automaticamente quando em Auto (~3–6 ms mais rápido e ~120 MB menos VRAM que o Transformer `M` padrão), com seletor `Auto | E | K | M` em **Mods**.
+  - Novo **Monitor & Liberador de VRAM em 2º Plano** em **Mods** (e alerta na **Home** quando VRAM em uso >= `1.8 GB` em placas de `8 GB`): mede VRAM já ocupada via `nvidia-smi`, lista apps pesados com allowlist segura (`NVIDIA Broadcast`, `Wallpaper Engine`, `NVIDIA Overlay`, `OrcaSlicer`, `OBS`, navegadores) e permite encerrá-los em 1 clique antes de abrir o jogo.
+- **Sistema de Desinstalação / Instalação Limpa do LARP (`updater.rs`, `commands.rs`, `UpdatesPage.tsx`):**
+  - Novo modal **Desinstalar / Limpar LARP** em **Atualizações** com 3 modos seguros (sempre gerando backup automático prévio dos saves em `backups\` e nunca apagando `storage\`): **`binaries_only`** (trocar NVIDIA ↔ AMD), **`binaries_and_cache`** (zerar shaders DXIL/PSO/DirectStorage para recompilar do zero) e **`full_reset`** (limpar binários, cache e `.ini`s preservando saves).
+- **Inspetor de Impacto Cruzado com Diagnóstico + Correções Visuais (`GraphicsPage.tsx`, `StatusBadge.tsx`, `CachePage.tsx`, `ModsPage.tsx`):**
+  - **Inspetor de Opção (`Gráficos`)** agora recalcula as barras **GPU / VRAM / CPU / Latência** dinamicamente conforme o valor selecionado e cruza ao vivo com o seu hardware + gargalos medidos no último `play.log`.
+  - Corrigido selo vertical espremido **`1024 MiB ativo`** e alinhamento de tamanhos em **`Cache e Shaders`** + removidos asteriscos/crases literais em `CachePage` e `ModsPage`.
+- **Entrega final em `dist's/v1.0.9/`**: **`Nexus-LARP-Launcher.exe`** (`8.768.000` bytes · SHA-256 `1223cb72ada9b53b3e5ba93a1c6613a0f808d3921565036d789c9fe195876d8e`) + **`SHA256SUMS.txt`**.
+
 ## [1.0.8] (Escudo Anti-2FPS 8 GB VRAM, Separação dos 3 Canais em Atualizações, Fix Loop do Wizard Inicial & Splash Dinâmico) - 2026-12-09
 - **Escudo Anti-2FPS em GPUs de 8 GB VRAM (`effective_settings.rs`, `mods.rs`, `commands.rs`, `ModsPage.tsx`):**
   - Diagnosticado em `play.log` que `Qualidade + Fluidez (DLSS Quality)` + `FG 4×` (com `LARP_ONE_QUEUE=1` ligado) atingia `5898 MB` (teto WDDM ~`5.9 GB`), provocando spill de `1203 MB` para RAM compartilhada via PCIe e queda para `1.9–2.3 FPS` (`433–525 ms`) ao abrir o celular, entrar em 1ª pessoa ou dirigir.

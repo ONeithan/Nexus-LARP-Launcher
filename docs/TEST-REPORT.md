@@ -1,12 +1,24 @@
 # Relatório de Testes e Validação — Nexus LARP Launcher (`docs/TEST-REPORT.md`)
 
 **Data:** 2026-12-09  
-**Versão testada:** `1.0.8` (`Escudo Anti-2FPS 8 GB VRAM`, `Separação 3 Canais NVIDIA / AMD Oficial / Fork iceboerg00`, `Fix Loop Wizard Inicial`, `Splash Dinâmico v1.0.8` + `WebView2Loader.dll` empacotado)  
+**Versão testada:** `1.0.9` (`Fix object_detail_distance 0.75/0.5`, `LARP_DLSS_PRESET=E/K/M`, `Liberador VRAM 2º Plano`, `Desinstalar LARP 3 Modos`, `Inspetor Dinâmico c/ Diagnóstico`, `Fix Badges & Markdown UI`)  
 **Toolchain:** `rustc 1.100.1` (`stable-x86_64-pc-windows-gnu`), `w64devkit GCC`, `Node v24.18.0`, `npm 11.16.0`
 
 ---
 
-## 1. Resumo dos Resultados Executados na v1.0.8
+## 1. Resumo dos Resultados Executados na v1.0.9
+
+| Suíte / Verificação | Comando / Método | Resultado Real Observado |
+|---|---|---|
+| Backend Rust (`cargo test`) | `cargo test -- --nocapture` (`launcher/src-tauri`) | **48 passed / 0 failed** (`1 ignored` — `live_discord_ipc_handshake_and_set_activity`, zero warnings, `0.81s`) — inclui `allowlist_accepts_known_vram_hogs_and_rejects_system_and_game`, `uninstall_larp_preserves_saves_and_creates_backup_across_all_modes`, `effective_dlss_preset` (`E`/`K`/`M`/AMD) e `object_detail_distance` `0.75`/`0.5` + sanitização `0.85` |
+| TypeScript + Vite Build (`v1.0.9`) | `npx tsc --noEmit && npm run build` | **PASSOU** (`exit 0`, `1633` módulos transformados, `3.35s`) |
+| Build Standalone `v1.0.9` | `npm run tauri build -- --no-bundle` + `payload.zip` (`nexus-larp-launcher.exe` + `WebView2Loader.dll`) + `cargo build --release` (`launcher/standalone-exe`) | **PASSOU** — gerado único **`Nexus-LARP-Launcher.exe`** (`8.768.000` bytes · `ProductVersion='1.0.9'`, `SHA256='1223cb72ada9b53b3e5ba93a1c6613a0f808d3921565036d789c9fe195876d8e'`) |
+| Smoke Test Isolado Zero-AppData (`v1.0.9`) | Execução de `dist's/v1.0.9/Nexus-LARP-Launcher.exe --root <tmp>\TestDrive` em pasta vazia | **PASSOU** — **`PRODUCT_VERSION=1.0.9`**, **`WORKSPACE_CREATED=True`**, **`PORTABLE_WEBVIEW2=True`**, **`APPDATA_NEW_WEBVIEW2_COUNT=0`**, **`CONFIG_HAS_DLSS_PRESET=True`**, log `[2026-12-09 02:13:14] [INFO] Nexus LARP Launcher v1.0.9 iniciado.` |
+
+## Histórico Anterior — v1.0.8
+
+**Data:** 2026-12-09  
+**Versão testada:** `1.0.8` (`Escudo Anti-2FPS 8 GB VRAM`, `Separação 3 Canais NVIDIA / AMD Oficial / Fork iceboerg00`, `Fix Loop Wizard Inicial`, `Splash Dinâmico v1.0.8` + `WebView2Loader.dll` empacotado)  
 
 | Suíte / Verificação | Comando / Método | Resultado Real Observado |
 |---|---|---|

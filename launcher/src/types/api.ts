@@ -75,6 +75,7 @@ export interface LauncherConfig {
   doomsday_owned_addons: 'all' | 'none' | string;
   last_seen_launcher_version: string;
   initial_setup_completed: boolean;
+  dlss_preset: string;
 }
 
 export interface BackgroundJobProgress {
@@ -439,6 +440,28 @@ export interface ImportDoomsdayResult {
   version: string;
   sha256: string | null;
   official_hash_match: boolean | null;
+}
+
+export interface HeavyBackgroundApp {
+  process_name: string;
+  display_name: string;
+  instance_count: number;
+  ram_mb: number;
+  estimated_vram_note: string;
+}
+
+export interface BackgroundVramReport {
+  gpu_used_mb: number | null;
+  gpu_total_mb: number | null;
+  gpu_free_mb: number | null;
+  heavy_apps: HeavyBackgroundApp[];
+}
+
+export interface UninstallLarpResult {
+  mode: 'binaries_only' | 'binaries_and_cache' | 'full_reset' | string;
+  backup_id: string | null;
+  removed_items: number;
+  freed_bytes: number;
 }
 
 export interface RollbackSnapshot {

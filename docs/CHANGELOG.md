@@ -2,6 +2,15 @@
 
 Todas as alterações relevantes deste projeto estão documentadas em ordem cronológica reversa.
 
+## [1.0.9] (Correção `object_detail_distance`, Preset DLSS E/K/M, Liberador de VRAM em 2º Plano, Desinstalar LARP, Inspetor Real & Fix Cache/Mods UI) - 2026-12-09
+
+### Adicionado / Corrigido
+- **Mais FPS Real (`mods.rs`, `effective_settings.rs`, `config.rs`)**: substituído `"0.85"` inválido em `object_detail_distance` por `"0.75"` (`high_fps`) e `"0.5"` (`ultra_40fps`) + migração automática em `sanitize_legacy_preset_artifacts`; adicionado campo `dlss_preset` e `effective_dlss_preset()` aplicando **`LARP_DLSS_PRESET=E`** automaticamente em GPUs `<= 8.5 GB` nos modos `high_fps`/`ultra_40fps` (ou seleção manual `E`/`K`/`M`) com seletor em `ModsPage.tsx`.
+- **Monitor & Liberador de VRAM em 2º Plano (`hardware.rs`, `commands.rs`, `lib.rs`, `ModsPage.tsx`, `HomePage.tsx`)**: implementados `inspect_background_vram` (`nvidia-smi` + `sysinfo`) e `close_allowlisted_background_apps` (allowlist restrita a apps pesados de GPU/VRAM, nunca sistema/launcher/jogo) + UI interativa em **Mods** e aviso rápido na **Home**.
+- **Desinstalar / Instalação Limpa do LARP (`updater.rs`, `commands.rs`, `lib.rs`, `UpdatesPage.tsx`)**: adicionado `uninstall_larp_at` nos modos `binaries_only`, `binaries_and_cache` e `full_reset`, sempre criando backup prévio `pre-uninstall` e mantendo `storage/` intacto, exposto em modal próprio na tela de **Atualizações**.
+- **Inspetor Cruzado & UI (`GraphicsPage.tsx`, `StatusBadge.tsx`, `CachePage.tsx`, `ModsPage.tsx`)**: `computeDynamicImpact` cruza o valor selecionado com a VRAM da GPU e telemetria do último `play.log`; `StatusBadge` ganha `whitespace-nowrap shrink-0` corrigindo `1024 MiB ativo`; removidos asteriscos/crases literais em `CachePage` e `ModsPage`.
+- **Empacotamento `dist's/v1.0.9/`**: `Nexus-LARP-Launcher.exe` (`8.768.000` bytes · SHA-256 `1223cb72ada9b53b3e5ba93a1c6613a0f808d3921565036d789c9fe195876d8e`) + `SHA256SUMS.txt`.
+
 ## [1.0.8] (Escudo Anti-2FPS 8 GB VRAM, 3 Canais Separados em Atualizações, Fix Loop do Wizard Inicial & Splash Dinâmico) - 2026-12-09
 
 ### Adicionado / Corrigido

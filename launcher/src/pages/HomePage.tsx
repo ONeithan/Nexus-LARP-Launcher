@@ -35,6 +35,7 @@ import { api, formatError } from '../lib/tauri';
 import type {
   AllIniSettings,
   AppSnapshot,
+  BackgroundVramReport,
   ControllersStatusReport,
   DiagnosticsReport,
   DiscordRpcStatus,
@@ -106,6 +107,7 @@ export function HomePage({
   const [controllerRecheckMsg, setControllerRecheckMsg] = useState<string | null>(null);
   const [discordModalOpen, setDiscordModalOpen] = useState(false);
   const [discordAppIdDraft, setDiscordAppIdDraft] = useState(snapshot.config.discord_app_id || '');
+  const [bgVram, setBgVram] = useState<BackgroundVramReport | null>(null);
 
   const heroSrc = config.custom_cover_path
     ? convertFileSrc(config.custom_cover_path)
@@ -121,6 +123,10 @@ export function HomePage({
       api.getLaunchPreview(true).then(setLaunchPreview).catch(() => {});
     }
   }, [previewOpen, snapshot]);
+
+  useEffect(() => {
+    api.inspectBackgroundVram().then(setBgVram).catch(() => {});
+  }, []);
 
   async function applyQuickField(patch: {
     picture?: Record<string, string>;
@@ -475,6 +481,26 @@ export function HomePage({
               </button>
             </div>
           )}
+
+          {hardware.gpu.vram_mb > 0 &&
+            hardware.gpu.vram_mb <= 8500 &&
+            (bgVram?.gpu_used_mb ?? 0) >= 1800 && (
+              <div className="rounded-xl bg-amber-500/10 border border-amber-400/35 px-3 py-1.5 flex items-center justify-between gap-2 text-xs text-amber-200">
+                <span>
+                  {tr(
+                    `VRAM alta em 2º plano: ${((bgVram?.gpu_used_mb ?? 0) / 1024).toFixed(1)} GB já usados antes de abrir o jogo (${bgVram?.heavy_apps.length ?? 0} apps gráficos detectados).`,
+                    `High background VRAM: ${((bgVram?.gpu_used_mb ?? 0) / 1024).toFixed(1)} GB already in use before launch.`,
+                  )}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('mods')}
+                  className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-100 shrink-0"
+                >
+                  {tr('Liberar VRAM', 'Free VRAM')}
+                </button>
+              </div>
+            )}
 
           {/* Switches Rápidos de Mods Nexus: Shaders (independente) + Seletor de Perfil FPS (Off | FPS 30+ | Qual.+FPS) */}
           <div className="flex flex-wrap items-center gap-2 pt-0.5">

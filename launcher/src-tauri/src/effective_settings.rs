@@ -252,6 +252,40 @@ pub fn resolve_effective_settings(
     }
 }
 
+/// Resolve o preset DLSS (`LARP_DLSS_PRESET`) no LARP v1.3.0+:
+/// `E` usa o modelo CNN rápido (~3-6 ms mais rápido e ~120 MB menos VRAM que o Transformer `M` padrão).
+pub fn effective_dlss_preset(
+    cfg: &LauncherConfig,
+    effective_edition: &str,
+    gpu_vram_mb: u64,
+) -> Option<&'static str> {
+    if effective_edition == "amd" {
+        return None;
+    }
+    match cfg.dlss_preset.trim().to_ascii_uppercase().as_str() {
+        "E" => Some("E"),
+        "J" => Some("J"),
+        "K" => Some("K"),
+        "M" => Some("M"),
+        "" | "AUTO" => {
+            if gpu_vram_mb > 0
+                && gpu_vram_mb <= 8_500
+                && (cfg.mod_fps_boost
+                    || (cfg.mod_quality_fps_boost
+                        && matches!(
+                            cfg.mod_quality_fps_tier.as_str(),
+                            "high_fps" | "ultra_40fps"
+                        )))
+            {
+                Some("E")
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
 /// Limite seguro de `LARP_KEPT_MIPS_MB` (em MiB de VRAM): em GPUs <= 8.5 GB trava em `128 MiB`
 /// (em vez de ~297 MiB automático ou `0` que causava pisca-pisca), mantendo o cache de mipmaps ativo
 /// e liberando ~170 MiB extras de headroom contra o cliff de 2 FPS no WDDM.
@@ -745,6 +779,18 @@ pub fn build_launch_preview(cfg: &LauncherConfig, execute: bool) -> LaunchPrevie
         }
     }
 
+    // Preset DLSS (`LARP_DLSS_PRESET=E/K/M`): em 8 GB com Alto FPS / Ultra 40+, usa `E` automaticamente quando em Auto.
+    if !is_doomsday {
+        let gpu_vram_mb = crate::hardware::detect_gpu_vram_mb();
+        if let Some(preset) = effective_dlss_preset(cfg, effective_edition, gpu_vram_mb) {
+            if let Some(existing) = env_vars.iter_mut().find(|(ek, _)| ek == "LARP_DLSS_PRESET") {
+                existing.1 = preset.to_string();
+            } else {
+                env_vars.push(("LARP_DLSS_PRESET".to_string(), preset.to_string()));
+            }
+        }
+    }
+
     for (k, v) in &cfg.custom_larp_env {
         let key = k.trim();
         let val_s = v.trim();
@@ -1113,6 +1159,19 @@ mod tests {
             .env_vars
             .contains(&("LARP_FRAME_GENERATOR".to_string(), "fsr".to_string())));
         assert!(!p.env_vars.iter().any(|(k, _)| k == "LARP_XESS_FG"));
+
+        assert_eq!(effective_dlss_preset(&cfg, "amd", 8192), None);
+        let mut nv_cfg = LauncherConfig {
+            mod_quality_fps_boost: true,
+            mod_quality_fps_tier: "ultra_40fps".to_string(),
+            ..Default::default()
+        };
+        assert_eq!(effective_dlss_preset(&nv_cfg, "nvidia", 7896), Some("E"));
+        assert_eq!(effective_dlss_preset(&nv_cfg, "nvidia", 16384), None);
+        nv_cfg.dlss_preset = "K".to_string();
+        assert_eq!(effective_dlss_preset(&nv_cfg, "nvidia", 16384), Some("K"));
+        nv_cfg.dlss_preset = "M".to_string();
+        assert_eq!(effective_dlss_preset(&nv_cfg, "nvidia", 7896), Some("M"));
 
         let _ = fs::remove_dir_all(&base);
     }

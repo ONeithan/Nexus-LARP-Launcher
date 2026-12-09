@@ -9,7 +9,9 @@ import {
   RefreshCw,
   RotateCcw,
   ShieldCheck,
+  Trash2,
 } from 'lucide-react';
+import { Modal } from '../components/Modal';
 import { StatusBadge } from '../components/ui/StatusBadge';
 import { CURRENT_LAUNCHER_VERSION } from '../components/WhatsNewModal';
 import { useI18n } from '../i18n';
@@ -59,6 +61,7 @@ export function UpdatesPage({
   const [progress, setProgress] = useState<UpdateProgressEvent | null>(null);
   const [prepared, setPrepared] = useState<PreparedUpdate | null>(null);
   const [busyAction, setBusyAction] = useState(false);
+  const [uninstallOpen, setUninstallOpen] = useState(false);
 
   const installedVer = snapshot.larp_validation.build_info?.version ?? '';
   const isUnknownInstalled =
@@ -472,6 +475,15 @@ export function UpdatesPage({
             <RefreshCw className={`w-3.5 h-3.5 ${checking ? 'animate-spin' : ''}`} />
             {tr('Verificar GitHub', 'Check GitHub')}
           </button>
+          <button
+            type="button"
+            disabled={busyAction || snapshot.running_status.running || !snapshot.config.larp_dir.trim()}
+            onClick={() => setUninstallOpen(true)}
+            className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-rose-500/15 border border-rose-500/35 hover:bg-rose-500/25 text-rose-200 flex items-center gap-1.5 disabled:opacity-40"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            {tr('Desinstalar / Limpar LARP', 'Uninstall / Clean LARP')}
+          </button>
         </div>
       </div>
 
@@ -605,6 +617,102 @@ export function UpdatesPage({
           </div>
         )}
       </div>
+
+      {/* Modal: Desinstalar / Instalação Limpa do LARP */}
+      <Modal
+        open={uninstallOpen}
+        onClose={() => !busyAction && setUninstallOpen(false)}
+        title={tr('Desinstalar / Instalação Limpa do LARP', 'Uninstall / Clean Install LARP')}
+        footer={
+          <button
+            type="button"
+            disabled={busyAction}
+            onClick={() => setUninstallOpen(false)}
+            className="px-4 py-2 rounded-xl text-xs font-medium bg-[#191927] border border-white/10 text-[#D4D4D8] hover:text-white"
+          >
+            {tr('Fechar', 'Close')}
+          </button>
+        }
+      >
+        <div className="space-y-3 text-xs">
+          <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/35 px-3.5 py-2.5 text-emerald-200">
+            {tr(
+              'Seus saves nunca são apagados: em qualquer modo abaixo, o launcher cria um backup automático em backups\\ antes de remover arquivos.',
+              'Your saves are never deleted: all modes create an automatic save backup under backups\\ before removing files.',
+            )}
+          </div>
+
+          {([
+            {
+              mode: 'binaries_only' as const,
+              title: tr(
+                '1. Desinstalar apenas o LARP (Trocar NVIDIA ↔ AMD)',
+                '1. Uninstall LARP Binaries Only (Switch NVIDIA ↔ AMD)',
+              ),
+              desc: tr(
+                'Remove somente bin\\, scripts e logs antigos dentro de larp\\. Preserva 100% os seus saves, caches de shaders e configurações gráficas — ideal se baixou a edição errada ou quer instalar uma versão do zero.',
+                'Removes only bin\\, scripts, and logs in larp\\. Preserves saves, shader caches, and INIs.',
+              ),
+              tone: 'border-white/15 hover:border-[#8B5CF6]',
+            },
+            {
+              mode: 'binaries_and_cache' as const,
+              title: tr(
+                '2. Desinstalar LARP + Zerar Shaders & Pipelines',
+                '2. Uninstall LARP + Wipe Shaders & Pipelines',
+              ),
+              desc: tr(
+                'Remove os binários do LARP e limpa cache\\ (shaders DXIL, blobs PSO e DirectStorage) para recompilar tudo do zero sem lixo antigo. Mantém saves e settings.ini.',
+                'Removes LARP binaries and wipes cache\\ (DXIL, PSO blobs, DirectStorage) to recompile shaders from scratch while keeping saves and INIs.',
+              ),
+              tone: 'border-amber-400/35 hover:border-amber-400',
+            },
+            {
+              mode: 'full_reset' as const,
+              title: tr(
+                '3. Reset Total (Binários + Shaders + INIs)',
+                '3. Full Environment Reset (Binaries + Shaders + INIs)',
+              ),
+              desc: tr(
+                'Remove binários, cache completo e os arquivos .ini de vídeo/controle (settings.ini, menu_style.ini, controls.ini). Cria backup prévio e preserva seus saves em storage\\.',
+                'Removes binaries, caches, and video/control INIs while backing up and preserving storage\\ saves.',
+              ),
+              tone: 'border-rose-500/40 hover:border-rose-400',
+            },
+          ]).map((opt) => (
+            <button
+              key={opt.mode}
+              type="button"
+              disabled={busyAction || snapshot.running_status.running}
+              onClick={async () => {
+                try {
+                  setBusyAction(true);
+                  const res = await api.uninstallLarp(opt.mode);
+                  setPrepared(null);
+                  await onRefresh();
+                  await Promise.all([refreshRollbacks(), onCheckUpdates()]);
+                  setUninstallOpen(false);
+                  onToast(
+                    'success',
+                    tr(
+                      `LARP limpo (${res.removed_items} itens · ${formatBytes(res.freed_bytes)} liberados${res.backup_id ? ` · Backup: ${res.backup_id}` : ''}). Escolha a nova versão para instalar.`,
+                      `LARP cleaned (${res.removed_items} items · ${formatBytes(res.freed_bytes)} freed${res.backup_id ? ` · Backup: ${res.backup_id}` : ''}).`,
+                    ),
+                  );
+                } catch (e) {
+                  onToast('error', formatError(e));
+                } finally {
+                  setBusyAction(false);
+                }
+              }}
+              className={`w-full text-left rounded-xl bg-[#09090F] border ${opt.tone} p-3.5 space-y-1 transition-colors disabled:opacity-40 cursor-pointer`}
+            >
+              <div className="font-bold text-white">{opt.title}</div>
+              <p className="text-[#A1A1AA] leading-relaxed">{opt.desc}</p>
+            </button>
+          ))}
+        </div>
+      </Modal>
     </div>
   );
 }

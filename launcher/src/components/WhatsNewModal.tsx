@@ -9,33 +9,33 @@ interface WhatsNewModalProps {
   onClose: () => void;
 }
 
-export const CURRENT_LAUNCHER_VERSION = '1.0.8';
+export const CURRENT_LAUNCHER_VERSION = '1.0.9';
 
 export function WhatsNewModal({ open, onClose }: WhatsNewModalProps) {
   const { tr } = useI18n();
   const [showPrevious, setShowPrevious] = useState(false);
 
-  const itemsV108 = [
+  const itemsV109 = [
     {
-      badge: 'v1.0.8 · Escudo Anti-2FPS (VRAM 8 GB)',
+      badge: 'v1.0.9 · +FPS Real + DLSS Preset E/K/M + VRAM Livre',
       title: tr(
-        'Proteção contra queda para 2 FPS ao abrir celular, entrar em 1ª pessoa ou dirigir em GPUs de 8 GB',
-        'Anti-2FPS WDDM VRAM Shield for Phone / First-Person / Driving on 8 GB GPUs',
+        'Correção object_detail_distance, Preset DLSS E (CNN rápido) & Monitor/Liberador de VRAM em 2º Plano',
+        'object_detail_distance Fix, DLSS Preset E (Fast CNN) & Background VRAM Liberator',
       ),
       desc: tr(
-        'Trava LARP_KEPT_MIPS_MB=128 (economia de ~170 MB mantendo mip cache ativo sem piscar texturas), adiciona bvh_quality=low no perfil Qualidade, usa texturas "2 levels down" ao combinar 8 GB VRAM + Frame Gen 3×–6× e desativa LARP_ONE_QUEUE automaticamente em placas NVIDIA.',
-        'Caps LARP_KEPT_MIPS_MB=128 (~170 MB saved while keeping mip cache on without blinking), adds bvh_quality=low on Quality tier, uses 2-level-down textures with 3×–6× FG on 8 GB GPUs, and disables LARP_ONE_QUEUE on NVIDIA.',
+        'Corrigido "0.85" ignorado pelo LARP para 0.75/0.5 (menos draws e GPU livre), adicionado LARP_DLSS_PRESET=E automático em 8 GB nos modos Alto FPS Real / Ultra 40+ FPS (~3–6 ms mais rápido que o Preset M) + seletor E/K/M, e novo painel em Mods que detecta e fecha NVIDIA Broadcast, Wallpaper Engine, Overlays e navegadores que roubam VRAM.',
+        'Fixed invalid 0.85 object_detail_distance ignored by LARP (now 0.75/0.5), added automatic LARP_DLSS_PRESET=E on 8 GB GPUs (~3–6 ms faster than Preset M) + E/K/M selector, and added Background VRAM Monitor & Liberator in Mods.',
       ),
     },
     {
-      badge: 'v1.0.8 · Atualizações Separadas + Wizard + Splash',
+      badge: 'v1.0.9 · Desinstalar LARP + Inspetor Real + Cache UI',
       title: tr(
-        '3 canais separados em Atualizações (NVIDIA, AMD Oficial e Fork larp-amd), fix do Wizard e Splash dinâmico',
-        'Split Updates Channels (NVIDIA, Official AMD & Fork larp-amd), Setup Loop Fix & Dynamic Splash Version',
+        'Desinstalação/Instalação Limpa do LARP, Inspetor Cruzado c/ Diagnóstico & Fix Visual',
+        'Safe Clean Uninstall LARP (3 Modes), Diagnostics-Linked Inspector & Cache UI Polish',
       ),
       desc: tr(
-        'Builds AMD do LarpCity (larpcity/larp) e do fork iceboerg00/larp-amd agora ficam em abas separadas com caches próprios (sem misturar v2026 com v1.3.0), corrigida a reabertura do Assistente Inicial após configurar a pasta Nexus-LARP e tela de inicialização sincronizada dinamicamente com a versão atual.',
-        'Separated LarpCity Official AMD and iceboerg00/larp-amd fork into dedicated tabs/caches, fixed the first-run setup wizard re-prompt loop on restart, and synced splash screen version dynamically.',
+        'Botão Desinstalar / Limpar LARP em Atualizações com backup automático de saves (trocar NVIDIA ↔ AMD, zerar shaders/pipelines ou reset total), Inspetor em Gráficos calculando impacto dinâmico pelo valor escolhido e último play.log, e correção do selo espremido "1024 MiB ativo" e markdown literal.',
+        'Added 3-mode Clean Uninstall in Updates (always backs up saves first), dynamic Option Inspector crossed with PC VRAM and latest play.log metrics, and fixed wrapped badges and raw markdown labels in Cache & Mods.',
       ),
     },
   ];
@@ -70,7 +70,7 @@ export function WhatsNewModal({ open, onClose }: WhatsNewModalProps) {
         </div>
 
         <div className="space-y-2.5 max-h-[340px] overflow-y-auto pr-1">
-          {itemsV108.map((item) => (
+          {itemsV109.map((item) => (
             <div
               key={item.title}
               className="rounded-xl bg-[#09090F] border border-white/10 p-3.5 space-y-1 text-xs"
@@ -94,10 +94,17 @@ export function WhatsNewModal({ open, onClose }: WhatsNewModalProps) {
             className="text-xs text-[#A78BFA] hover:underline flex items-center gap-1"
           >
             {showPrevious ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-            {tr('Ver novidades anteriores (v1.0.7, v1.0.6, v1.0.5, v1.0.4, v1.0.3, v1.0.2 e v1.0.1)', 'View earlier highlights (v1.0.7, v1.0.6, v1.0.5, v1.0.4, v1.0.3, v1.0.2 & v1.0.1)')}
+            {tr('Ver novidades anteriores (v1.0.8, v1.0.7, v1.0.6, v1.0.5, v1.0.4, v1.0.3, v1.0.2 e v1.0.1)', 'View earlier highlights (v1.0.8, v1.0.7, v1.0.6, v1.0.5, v1.0.4, v1.0.3, v1.0.2 & v1.0.1)')}
           </button>
           {showPrevious && (
             <div className="mt-2 space-y-1.5 text-[11px] text-[#A1A1AA] bg-[#09090F] rounded-xl p-3 border border-white/10">
+              <div>
+                <strong className="text-white">v1.0.8:</strong>{' '}
+                {tr(
+                  'Escudo Anti-2FPS em 8 GB VRAM (LARP_KEPT_MIPS_MB=128, bvh_quality=low, 2 levels down em FG 3×+, LARP_ONE_QUEUE OFF em NVIDIA), 3 canais separados em Atualizações, fix do Wizard Inicial e splash dinâmico.',
+                  '8 GB VRAM Anti-2FPS Shield, 3 separated Updates channels, first-run wizard loop fix, and dynamic splash version.',
+                )}
+              </div>
               <div>
                 <strong className="text-white">v1.0.7:</strong>{' '}
                 {tr(

@@ -76,14 +76,136 @@ function mapItemToCategory(item: SettingOptionMeta): CategoryId {
   return 'avancadas';
 }
 
-function estimateImpactScores(item: SettingOptionMeta): { gpu: number; cpu: number; vram: number; latency: number } {
+interface DynamicImpactResult {
+  gpu: number;
+  cpu: number;
+  vram: number;
+  latency: number;
+  vramWarning: boolean;
+  gpuWarning: boolean;
+  cpuWarning: boolean;
+  crossNote: string | null;
+}
+
+function computeDynamicImpact(
+  item: SettingOptionMeta,
+  rawSelected: string,
+  snapshot: AppSnapshot,
+  diagnostics: DiagnosticsReport | null,
+  lang: string,
+): DynamicImpactResult {
   const txt = `${item.key} ${item.perf_impact_pt}`.toLowerCase();
-  return {
-    gpu: txt.includes('muito alto') ? 5 : txt.includes('gpu') || txt.includes('alto') ? 4 : txt.includes('médio') ? 3 : 1,
-    cpu: txt.includes('cpu') ? 4 : txt.includes('frame_rate') ? 3 : 1,
-    vram: txt.includes('vram') || txt.includes('texture') || txt.includes('budget') ? 5 : txt.includes('muito alto') ? 4 : 2,
-    latency: txt.includes('frame_generat') || txt.includes('reflex') || txt.includes('latência') ? 4 : 1,
-  };
+  const val = (rawSelected || item.default_value || 'default').trim().toLowerCase();
+  let gpu = txt.includes('muito alto') ? 5 : txt.includes('gpu') || txt.includes('alto') ? 4 : txt.includes('médio') ? 3 : 1;
+  let cpu = txt.includes('cpu') ? 4 : txt.includes('frame_rate') ? 3 : 1;
+  let vram = txt.includes('vram') || txt.includes('texture') || txt.includes('budget') ? 5 : txt.includes('muito alto') ? 4 : 2;
+  let latency = txt.includes('frame_generat') || txt.includes('reflex') || txt.includes('latência') ? 4 : 1;
+
+  // Ajuste dinâmico pelo valor atualmente selecionado
+  if (item.key === 'console') {
+    if (val === 'series-x') {
+      gpu = 5;
+      vram = 5;
+    } else {
+      gpu = 2;
+      vram = 2;
+    }
+  } else if (item.key === 'resolution') {
+    if (val.includes('2560') || val.includes('3840')) {
+      gpu = 5;
+      vram = 5;
+    } else if (val.includes('1920')) {
+      gpu = 4;
+      vram = 4;
+    } else if (val.includes('1664')) {
+      gpu = 3;
+      vram = 3;
+    } else if (val.includes('1280')) {
+      gpu = 2;
+      vram = 2;
+    }
+  } else if (item.key === 'upscaler_mode') {
+    if (val === 'native' || val === 'ultra quality') {
+      gpu = 5;
+      vram = 4;
+    } else if (val === 'quality') {
+      gpu = 4;
+      vram = 3;
+    } else if (val === 'balanced') {
+      gpu = 3;
+      vram = 2;
+    } else if (val.includes('performance')) {
+      gpu = 2;
+      vram = 2;
+    }
+  } else if (item.key === 'frame_generation') {
+    if (val === 'off') {
+      gpu = 1;
+      vram = 1;
+      latency = 1;
+    } else if (val === '2x') {
+      gpu = 2;
+      vram = 3;
+      latency = 3;
+    } else if (val === '3x') {
+      gpu = 3;
+      vram = 4;
+      latency = 4;
+    } else if (val === '4x' || val === '5x' || val === '6x') {
+      gpu = 4;
+      vram = 5;
+      latency = 5;
+    }
+  } else if (item.key === 'texture_detail') {
+    vram = val === 'full' ? 5 : val === '1 level down' ? 3 : 2;
+  } else if (item.key === 'object_detail_distance' || item.key === 'lod_scale' || item.key === 'grass_lod') {
+    const n = parseFloat(val);
+    if (!Number.isNaN(n)) {
+      cpu = n >= 1.5 ? 5 : n >= 1 ? 4 : n <= 0.5 ? 2 : 3;
+      gpu = n >= 1.5 ? 5 : n >= 1 ? 4 : 2;
+    }
+  } else if (val === 'off' || val === '0' || val === 'low' || val === 'false') {
+    gpu = Math.max(1, gpu - 2);
+    vram = Math.max(1, vram - 2);
+  } else if (val === 'high' || val === 'ultra' || val === 'veryhigh' || val === 'on') {
+    gpu = Math.min(5, gpu + 1);
+    vram = Math.min(5, vram + 1);
+  }
+
+  // Cruzamento real com hardware e último play.log
+  const agg = diagnostics?.telemetry.aggregates;
+  const peakVram = agg?.peak_vram_mb ?? 0;
+  const budgetVram = diagnostics?.telemetry.vram_budget_mb ?? snapshot.hardware.gpu.vram_mb;
+  const peakShared = agg?.peak_shared_ram_mb ?? 0;
+  const avgGpuBusy = agg?.avg_gpu_busy_pct ?? 0;
+  const vramPressure = budgetVram > 0 ? peakVram / budgetVram : 0;
+
+  const isEn = lang === 'en-US';
+  const vramTight = snapshot.hardware.gpu.vram_mb <= 8500 && (vramPressure >= 0.85 || peakShared >= 800 || peakVram === 0);
+  const vramWarning = vram >= 4 && vramTight;
+  const gpuWarning = gpu >= 4 && avgGpuBusy >= 90;
+  const cpuWarning = cpu >= 4 && (agg?.avg_fps ?? 0) > 0 && avgGpuBusy < 85;
+
+  let crossNote: string | null = null;
+  if (vramWarning && agg?.peak_vram_mb) {
+    crossNote = isEn
+      ? `Cross-check with last session (${peakVram}/${budgetVram} MB VRAM, ${peakShared} MB PCIe shared): high VRAM setting on your ${Math.round(snapshot.hardware.gpu.vram_mb / 1024)} GB GPU — raising this risks stutters or 2 FPS stalls.`
+      : `Cruzamento com seu último log (${peakVram}/${budgetVram} MB VRAM, ${peakShared} MB PCIe compartilhado): opção sensível em VRAM na sua GPU de ${Math.round(snapshot.hardware.gpu.vram_mb / 1024)} GB — manter baixa evita quedas bruscas.`;
+  } else if (gpuWarning) {
+    crossNote = isEn
+      ? `Cross-check with last session (GPU ${avgGpuBusy}% busy at ${agg?.avg_fps?.toFixed(1) ?? '?'} FPS): reducing this option directly improves base FPS.`
+      : `Cruzamento com seu último log (GPU a ${avgGpuBusy}% de carga com ${agg?.avg_fps?.toFixed(1) ?? '?'} FPS): reduzir esta opção dá ganho direto no FPS base.`;
+  } else if (cpuWarning) {
+    crossNote = isEn
+      ? `Cross-check with last session (GPU at ${avgGpuBusy}% < 85%): lowering this helps relieve CPU draw/preparation bottleneck.`
+      : `Cruzamento com seu último log (GPU com folga em ${avgGpuBusy}%): aliviar esta opção reduz draws e gargalo de CPU.`;
+  } else if (vramWarning) {
+    crossNote = isEn
+      ? `Hardware check: ${Math.round(snapshot.hardware.gpu.vram_mb / 1024)} GB VRAM detected — prefer conservative values here to avoid WDDM spillover.`
+      : `Cruzamento com seu hardware (${Math.round(snapshot.hardware.gpu.vram_mb / 1024)} GB VRAM): prefira valores conservadores aqui para evitar estouro de VRAM.`;
+  }
+
+  return { gpu, cpu, vram, latency, vramWarning, gpuWarning, cpuWarning, crossNote };
 }
 
 export function GraphicsPage({
@@ -651,32 +773,52 @@ export function GraphicsPage({
                   </div>
                 )}
 
-                {/* Barras qualitativas de impacto (GPU / CPU / VRAM / Latência) */}
+                {/* Barras dinâmicas de impacto (cruzadas com valor escolhido, GPU e play.log) */}
                 <div className="space-y-2.5 pt-1">
-                  <div className="text-xs font-semibold uppercase tracking-wider text-[#A1A1AA]">
-                    {tr('Impacto relativo esperado', 'Expected relative impact')}
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-[#A1A1AA]">
+                      {tr('Impacto real estimado (seu PC + log)', 'Dynamic impact (PC + logs)')}
+                    </span>
+                    <StatusBadge tone="purple">
+                      {Math.round(snapshot.hardware.gpu.vram_mb / 1024) || '?'} GB VRAM
+                    </StatusBadge>
                   </div>
                   {(() => {
-                    const s = estimateImpactScores(inspectedItem);
+                    const selectedVal = draft[inspectedItem.key] ?? inspectedItem.default_value;
+                    const s = computeDynamicImpact(inspectedItem, selectedVal, snapshot, diagnostics, lang);
                     return (
-                      <div className="grid grid-cols-2 gap-2.5 text-xs">
-                        {[
-                          { label: 'GPU', score: s.gpu, color: 'bg-[#8B5CF6]' },
-                          { label: 'VRAM', score: s.vram, color: 'bg-[#6366F1]' },
-                          { label: 'CPU', score: s.cpu, color: 'bg-[#34D399]' },
-                          { label: tr('Latência', 'Latency'), score: s.latency, color: 'bg-[#FBBF24]' },
-                        ].map((bar) => (
-                          <div key={bar.label} className="bg-[#09090F] rounded-xl p-2.5 border border-white/10">
-                            <div className="flex justify-between text-[#D4D4D8] mb-1.5">
-                              <span>{bar.label}</span>
-                              <span className="text-[#A1A1AA]">{bar.score}/5</span>
+                      <>
+                        <div className="grid grid-cols-2 gap-2.5 text-xs">
+                          {[
+                            { label: 'GPU', score: s.gpu, warn: s.gpuWarning, color: s.gpuWarning ? 'bg-amber-400' : 'bg-[#8B5CF6]' },
+                            { label: 'VRAM', score: s.vram, warn: s.vramWarning, color: s.vramWarning ? 'bg-rose-400' : 'bg-[#6366F1]' },
+                            { label: 'CPU', score: s.cpu, warn: s.cpuWarning, color: s.cpuWarning ? 'bg-amber-400' : 'bg-[#34D399]' },
+                            { label: tr('Latência', 'Latency'), score: s.latency, warn: false, color: 'bg-[#FBBF24]' },
+                          ].map((bar) => (
+                            <div
+                              key={bar.label}
+                              className={`bg-[#09090F] rounded-xl p-2.5 border ${
+                                bar.warn ? 'border-amber-400/45' : 'border-white/10'
+                              }`}
+                            >
+                              <div className="flex justify-between text-[#D4D4D8] mb-1.5">
+                                <span>{bar.label}</span>
+                                <span className={bar.warn ? 'text-amber-300 font-semibold' : 'text-[#A1A1AA]'}>
+                                  {bar.score}/5
+                                </span>
+                              </div>
+                              <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+                                <div className={`h-full transition-all duration-200 ${bar.color}`} style={{ width: `${bar.score * 20}%` }} />
+                              </div>
                             </div>
-                            <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
-                              <div className={`h-full ${bar.color}`} style={{ width: `${bar.score * 20}%` }} />
-                            </div>
+                          ))}
+                        </div>
+                        {s.crossNote && (
+                          <div className="rounded-xl bg-amber-500/10 border border-amber-400/35 px-3 py-2 text-[11px] text-amber-200 leading-relaxed">
+                            {s.crossNote}
                           </div>
-                        ))}
-                      </div>
+                        )}
+                      </>
                     );
                   })()}
                 </div>

@@ -33,7 +33,10 @@ use crate::effective_settings::{
 };
 use crate::error::{AppError, AppResult};
 use crate::graphics_schema::{get_graphics_schema, SettingOptionMeta};
-use crate::hardware::{detect_hardware, HardwareInfo};
+use crate::hardware::{
+    close_allowlisted_background_apps, detect_hardware, inspect_background_vram,
+    BackgroundVramReport, HardwareInfo,
+};
 use crate::ini::{load_ini, save_ini, IniDocument};
 use crate::larp_install::{
     read_title_id_from_game_dir, validate_game_dir, validate_larp_dir, write_game_dir_txt,
@@ -64,8 +67,9 @@ use crate::storage_migration::{
 };
 use crate::updater::{
     apply_prepared_update_with_progress, download_and_prepare_update, fetch_releases,
-    import_doomsday_package, list_rollbacks, restore_rollback, ImportDoomsdayResult,
-    PreparedUpdate, ReleaseAssetInfo, ReleaseInfo, RollbackSnapshot,
+    import_doomsday_package, list_rollbacks, restore_rollback, uninstall_larp_at,
+    ImportDoomsdayResult, PreparedUpdate, ReleaseAssetInfo, ReleaseInfo, RollbackSnapshot,
+    UninstallLarpResult,
 };
 
 pub struct AppState {
@@ -1651,6 +1655,64 @@ pub fn mark_whats_new_seen_cmd(
     save_config(&cfg)?;
     *state.config.lock().unwrap() = cfg;
     get_app_state(state)
+}
+
+#[tauri::command]
+pub async fn uninstall_larp_cmd(
+    state: State<'_, AppState>,
+    mode: String,
+) -> AppResult<UninstallLarpResult> {
+    ensure_not_running(&state.process)?;
+    let cfg = state.config.lock().unwrap().clone();
+    tokio::task::spawn_blocking(move || {
+        let host_vendor = crate::hardware::detect_gpu_vendor_fast();
+        let runtime_dir = crate::config::active_runtime_dir(&cfg, &host_vendor);
+        let val = validate_larp_dir(
+            &runtime_dir,
+            cfg.persistent_data_dir.as_deref(),
+            cfg.persistent_cache_dir.as_deref(),
+        );
+        let title_id = read_title_id_from_game_dir(Path::new(cfg.game_dir.trim()));
+        let cur_ver = val
+            .build_info
+            .as_ref()
+            .map_or("desconhecida", |b| b.version.as_str())
+            .to_string();
+        uninstall_larp_at(
+            Path::new(runtime_dir.trim()),
+            &val.effective_data_dir,
+            &val.effective_cache_dir,
+            cfg.backups_dir.as_deref(),
+            &title_id,
+            &cur_ver,
+            &mode,
+        )
+    })
+    .await
+    .map_err(|e| AppError::Process(e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn inspect_background_vram_cmd() -> AppResult<BackgroundVramReport> {
+    tokio::task::spawn_blocking(inspect_background_vram)
+        .await
+        .map_err(|e| AppError::Process(e.to_string()))
+}
+
+#[tauri::command]
+pub async fn close_background_vram_apps_cmd(process_names: Vec<String>) -> AppResult<usize> {
+    tokio::task::spawn_blocking(move || {
+        let count = close_allowlisted_background_apps(&process_names);
+        append_operation_history(
+            "config",
+            "VRAM em 2º plano liberada",
+            &format!("Encerrados {count} processo(s) de fundo para liberar VRAM/GPU antes do jogo."),
+            true,
+        );
+        count
+    })
+    .await
+    .map_err(|e| AppError::Process(e.to_string()))
 }
 
 #[tauri::command]

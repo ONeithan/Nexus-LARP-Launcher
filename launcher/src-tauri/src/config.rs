@@ -105,6 +105,8 @@ pub struct LauncherConfig {
     pub last_seen_launcher_version: String,
     #[serde(default)]
     pub initial_setup_completed: bool,
+    #[serde(default)]
+    pub dlss_preset: String,
 }
 
 fn default_true() -> bool {
@@ -186,6 +188,7 @@ impl Default for LauncherConfig {
             doomsday_owned_addons: "all".to_string(),
             last_seen_launcher_version: String::new(),
             initial_setup_completed: false,
+            dlss_preset: String::new(),
         }
     }
 }
