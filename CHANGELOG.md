@@ -2,6 +2,15 @@
 
 Consulte o histórico técnico detalhado em [`docs/CHANGELOG.md`](docs/CHANGELOG.md).
 
+## [1.0.6] (Fim Definitivo do Pisca-Pisca de Texturas & Luz/Sombra: Remoção de `--card-budget 6144` & `LARP_KEPT_MIPS_MB=0` + Auto-Limpeza na Abertura) - 2026-12-08
+- **Fim Definitivo do Pisca-Pisca de Texturas (Auditoria `pager.rs` & `mips.rs` — `mods.rs`, `effective_settings.rs`, `profiles.rs`):**
+  - Confirmado em `larp-gpu/src/pager.rs` (`auto_stream_budget`) que passar `--card-budget 6144` fazia o LARP calcular `6144 / 3 = 2048 MB` para o streamer automaticamente mesmo com `stream_budget = default`, causando milhares de recusas e texturas alternando entre borradas e nítidas; `safe_card_budget_for_vram` agora retorna `None` e remove `card_budget` dos presets e perfis embutidos.
+  - Confirmado em `larp-gpu/src/mips.rs` que injetar `LARP_KEPT_MIPS_MB=0` desativava totalmente o cache de mipmaps mesmo com o Booster desligado; agora em GPUs `<= 8.5 GB` a variável é omitida para o LARP usar seu cache adaptativo nativo `(target/24)` (~297 MiB, autogerenciado sob pressão de VRAM).
+- **Fim do Pisca-Pisca de Iluminação/Sombras & Auto-Limpeza (`mods.rs`, `commands.rs`, `ModsPage.tsx`):**
+  - Removidas as 5 chaves centrais `[untested]` de iluminação/GI/sombras/reflexos (`global_illumination_quality`, `lighting_quality`, `directional_shadow_quality`, `local_shadow_quality`, `reflection_quality`) dos presets (resetadas para `default`), substituída a chave inválida `grass_quality` por `grass_lod` e removidos `bvh_quality=medium`/`volumetrics_quality=medium` do tier `Qualidade + Fluidez`.
+  - Nova rotina automática `sanitize_legacy_preset_artifacts` executada na abertura do launcher para limpar imediatamente `card_budget=6144`, `stream_budget=2048`, `grass_quality`, chaves de flicker e snapshots antigos herdados da `v1.0.4`/`v1.0.5`.
+- **Entrega final em `dist's/v1.0.6/`**: **`Nexus-LARP-Launcher.exe`** (`8.676.352` bytes · SHA-256 `5cc942d7ee8e95b7db57bb4873b895373e0c9f2499cd8a35d00ea2d73fb35e76`) + **`SHA256SUMS.txt`**.
+
 ## [1.0.5] (Fim do Pisca-Pisca de Texturas/Sombras, `stream_budget = default`, Doomsday 1-Clique na Home & `doomsday.exe nvprofile`) - 2026-12-08
 - **Eliminação Completa de Texturas/Sombras Piscando (`mods.rs`, `effective_settings.rs`):**
   - Diagnosticado via `play.log.err` que `stream_budget = 2048` em 8 GB causava **60,3 milhões de recusas/min** de streaming com ~2.77 GB de VRAM ociosa, e que 5 flags experimentais (`LARP_COPY_MEMO`, `LARP_QUAD_PREWARM`, `LARP_WAIT_SPIN_US`, `LARP_PIPELINE_WAIT_MS`, `LARP_NO_TEARING`) + 7 chaves `[untested]` agressivas (`vrs_enabled`, `small_cull_threshold`, `async_compute_enabled`, `world_height_shadow_quality`, `shadow_alpha_shadow_quality`, `shadow_alpha_tinted_shadows`, `shadow_soft_shadows`) causavam flicker de texturas, sombras e tela.

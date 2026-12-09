@@ -324,15 +324,15 @@ export function ModsPage({ snapshot, diagnostics, onRefresh, onToast }: ModsPage
             </div>
             <p className="text-xs text-[#D4D4D8]">
               {tr(
-                'Preset exclusivo com snapshot reversível preservando sua resolução: escolha entre **Qualidade + Fluidez**, **Alto FPS Real** ou **Ultra 40+ FPS** (alivia todas as 36 chaves pesadas de RT/sombras/água/volumetria + desliga Async Compute instável + ativa o Nexus Turbo Booster junto com Frame Generation 2×–4×).',
-                'Exclusive preset with reversible snapshot keeping your chosen resolution: pick **Quality + Smooth**, **Max Real FPS**, or **Ultra 40+ FPS** (relieves all 36 heavy RT/shadow/water/volumetric settings + disables unstable Async Compute + activates Nexus Turbo Booster + Frame Gen).',
+                'Preset exclusivo com snapshot reversível preservando sua resolução: escolha entre **Qualidade + Fluidez**, **Alto FPS Real** ou **Ultra 40+ FPS** (zero-flicker: mantém iluminação/GI/sombras base intactos e alivia apenas RT extra, sombras pesadas, água e volumetria + ativa o Nexus Turbo Booster e Frame Generation 2×–4×).',
+                'Exclusive preset with reversible snapshot keeping your chosen resolution: pick **Quality + Smooth**, **Max Real FPS**, or **Ultra 40+ FPS** (zero-flicker: leaves core lighting/GI/shadows untouched and trims extra RT, heavy shadows, water, and volumetrics + activates Nexus Turbo Booster and Frame Gen).',
               )}
             </p>
             {is8GbOrLessVram && (
               <div className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/35 px-2.5 py-1 text-[11px] font-medium text-emerald-300">
                 {tr(
-                  `Escudo Anti-Queda 2–3 FPS ativo (${(hardware.gpu.vram_mb / 1024).toFixed(1)} GB VRAM): card_budget=6144 MB · stream_budget=2560 MB · texturas 1 level down`,
-                  `Anti 2–3 FPS VRAM Shield Active (${(hardware.gpu.vram_mb / 1024).toFixed(1)} GB VRAM): card_budget=6144 MB · stream_budget=2560 MB · 1 level down textures`,
+                  `Escudo Anti-Flicker ativo (${(hardware.gpu.vram_mb / 1024).toFixed(1)} GB VRAM): stream_budget=default (auto ~2.4 GB sem card_budget 6144) · mip cache automático · texturas 1 level down`,
+                  `Anti-Flicker VRAM Shield Active (${(hardware.gpu.vram_mb / 1024).toFixed(1)} GB VRAM): stream_budget=default (auto ~2.4 GB without card_budget 6144) · automatic mip cache · 1 level down textures`,
                 )}
               </div>
             )}
@@ -541,7 +541,7 @@ export function ModsPage({ snapshot, diagnostics, onRefresh, onToast }: ModsPage
                   disabled={busy || is8GbOrLessVram}
                   onChange={(m) => toggleShaderTurbo(config.mod_shader_turbo_cache, undefined, Number(m))}
                   options={[
-                    { value: '0', label: tr('0 (Seguro 8 GB)', '0 (Safe 8 GB)') },
+                    { value: '0', label: tr('Auto (LARP nativo)', 'Auto (native LARP)') },
                     { value: '256', label: '256 MB' },
                     { value: '512', label: '512 MB' },
                     { value: '1024', label: '1 GB' },
@@ -550,8 +550,8 @@ export function ModsPage({ snapshot, diagnostics, onRefresh, onToast }: ModsPage
                 {is8GbOrLessVram && (
                   <p className="text-[10px] text-emerald-300/90">
                     {tr(
-                      'Travado em 0 MB na sua GPU (<= 8 GB VRAM): essa flag usa VRAM, não RAM do PC — zero retém folga contra quedas para 2 FPS.',
-                      'Auto-locked to 0 MB on <= 8 GB VRAM GPUs: this flag consumes GPU VRAM, not system RAM — keeps headroom against 2 FPS drops.',
+                      'Modo Automático ativo na sua GPU (<= 8 GB VRAM): o LARP mantém ~297 MB adaptativos de mipmaps (sem injetar =0) evitando texturas piscando entre borrado e nítido.',
+                      'Automatic mode active on your <= 8 GB VRAM GPU: LARP keeps an adaptive ~297 MB mipmap budget (never forcing =0) to prevent blurry/sharp texture popping.',
                     )}
                   </p>
                 )}
@@ -574,7 +574,9 @@ export function ModsPage({ snapshot, diagnostics, onRefresh, onToast }: ModsPage
                 <div>• LARP_PIPELINE_HOLD_PRIORITY=normal · LARP_PIPELINE_BLOBS=1</div>
                 <div>
                   • LARP_PRELOAD_THREADS={config.mod_shader_preload_threads || 'max'} · LARP_KEPT_MIPS_MB=
-                  {is8GbOrLessVram ? '0 (escudo 8 GB VRAM)' : config.mod_shader_kept_mips_mb} · Dualidade:{' '}
+                  {is8GbOrLessVram || config.mod_shader_kept_mips_mb === 0
+                    ? 'auto (nativo LARP ~297 MB)'
+                    : config.mod_shader_kept_mips_mb} · Dualidade:{' '}
                   {config.mod_shader_isolate_cache_by_version ? 'Isolado (c/ pré-seed)' : 'Pool Compartilhado (ON)'}
                 </div>
                 <div>

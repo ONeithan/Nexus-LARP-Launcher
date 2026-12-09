@@ -2,6 +2,13 @@
 
 Todas as alterações relevantes deste projeto estão documentadas em ordem cronológica reversa.
 
+## [1.0.6] (Fim Definitivo de Texturas & Luz/Sombra Piscando: Sem `--card-budget 6144`, Sem `LARP_KEPT_MIPS_MB=0` & Auto-Limpeza na Abertura) - 2026-12-08
+
+### Adicionado / Corrigido
+- **Correção Raiz de Texturas Piscando (`mods.rs`, `effective_settings.rs`, `profiles.rs`, `ModsPage.tsx`)**: `safe_card_budget_for_vram` agora retorna `None` e remove `card_budget = 6144` (que acionava `auto_stream_budget = 6144/3 = 2048 MB` em `larp-gpu/src/pager.rs` causando milhares de recusas); `safe_kept_mips_mb_for_vram` agora retorna `Option<u32>` (`None` em GPUs `<= 8.5 GB` para manter o cache adaptativo nativo `(target/24)` de `mips.rs` em vez de forçar `LARP_KEPT_MIPS_MB=0`); perfis `qualidade-series-s` e `estabilidade` limpos de `card_budget` forçado.
+- **Correção Raiz de Iluminação/Sombras & Auto-Limpeza (`mods.rs`, `commands.rs`)**: removidas as 5 chaves centrais `[untested]` de iluminação/GI/sombras/reflexos dos presets (`global_illumination_quality`, `lighting_quality`, `directional_shadow_quality`, `local_shadow_quality`, `reflection_quality`), removida chave inválida `grass_quality` (substituída por `grass_lod`), removidos `bvh_quality=medium`/`volumetrics_quality=medium` do tier `quality`, e adicionada `sanitize_legacy_preset_artifacts` em `init_app_state()` para higienizar INIs e snapshots antigos da `v1.0.4`/`v1.0.5` automaticamente.
+- **Empacotamento `dist's/v1.0.6/`**: `Nexus-LARP-Launcher.exe` (`8.676.352` bytes · SHA-256 `5cc942d7ee8e95b7db57bb4873b895373e0c9f2499cd8a35d00ea2d73fb35e76`) + `SHA256SUMS.txt`.
+
 ## [1.0.5] (Zero Flicker: `stream_budget = default`, Remoção de Flags/Chaves Instáveis, Import Doomsday na Home & `doomsday.exe nvprofile`) - 2026-12-08
 
 ### Adicionado / Corrigido

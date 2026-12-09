@@ -252,13 +252,18 @@ pub fn resolve_effective_settings(
     }
 }
 
-/// Limite seguro de `LARP_KEPT_MIPS_MB` (em MiB de VRAM): em GPUs <= 8.5 GB retorna `0`
-/// para não reter mipmaps extras na VRAM e evitar colapso WDDM para ~2 FPS.
-pub fn safe_kept_mips_mb_for_vram(requested_mb: u32, gpu_vram_mb: u64) -> u32 {
+/// Limite seguro de `LARP_KEPT_MIPS_MB` (em MiB de VRAM): em GPUs <= 8.5 GB retorna `None`
+/// para deixar o LARP usar seu teto adaptativo nativo `(target/24).clamp(128, 512)` (~297 MiB)
+/// em vez de injetar `0` (que desativa o cache de mipmaps e faz texturas piscarem entre borrado e nítido).
+pub fn safe_kept_mips_mb_for_vram(requested_mb: u32, gpu_vram_mb: u64) -> Option<u32> {
     if gpu_vram_mb > 0 && gpu_vram_mb <= 8_500 {
-        0
+        None
+    } else if requested_mb == 0 {
+        None
+    } else if gpu_vram_mb > 8_500 && gpu_vram_mb <= 12_500 {
+        Some(requested_mb.clamp(256, 512))
     } else {
-        requested_mb.clamp(0, 2048)
+        Some(requested_mb.clamp(256, 1024))
     }
 }
 
@@ -514,7 +519,6 @@ pub fn build_launch_preview(cfg: &LauncherConfig, execute: bool) -> LaunchPrevie
         } else {
             cfg.mod_shader_kept_mips_mb
         };
-        let mips_mb = safe_kept_mips_mb_for_vram(req_mips, gpu_vram_mb).to_string();
         let keep_all_graphics = if cfg.mod_shader_preload_all_pso && !cfg.nexus_booster_enabled {
             "1"
         } else {
@@ -527,12 +531,19 @@ pub fn build_launch_preview(cfg: &LauncherConfig, execute: bool) -> LaunchPrevie
             ("LARP_PIPELINE_HOLD_PRIORITY", "normal"),
             ("LARP_PIPELINE_BLOBS", "1"),
             ("LARP_PRELOAD_THREADS", threads),
-            ("LARP_KEPT_MIPS_MB", mips_mb.as_str()),
         ] {
             if let Some(existing) = env_vars.iter_mut().find(|(ek, _)| ek == k) {
                 existing.1 = v.to_string();
             } else {
                 env_vars.push((k.to_string(), v.to_string()));
+            }
+        }
+        if let Some(mb) = safe_kept_mips_mb_for_vram(req_mips, gpu_vram_mb) {
+            let mb_s = mb.to_string();
+            if let Some(existing) = env_vars.iter_mut().find(|(ek, _)| ek == "LARP_KEPT_MIPS_MB") {
+                existing.1 = mb_s;
+            } else {
+                env_vars.push(("LARP_KEPT_MIPS_MB".to_string(), mb_s));
             }
         }
         if cfg.nexus_booster_enabled {
@@ -913,6 +924,9 @@ mod tests {
         assert!(p_fast
             .env_vars
             .contains(&("LARP_KEEP_WORLD_LOAD".to_string(), "1".to_string())));
+        assert!(!p_fast
+            .env_vars
+            .contains(&("LARP_KEPT_MIPS_MB".to_string(), "0".to_string())));
 
         cfg.mod_shader_preload_all_pso = true;
         let p_full = build_launch_preview(&cfg, false);
@@ -920,9 +934,11 @@ mod tests {
             .env_vars
             .contains(&("LARP_KEEP_GRAPHICS_PIPELINES".to_string(), "1".to_string())));
 
-        assert_eq!(safe_kept_mips_mb_for_vram(4096, 8192), 0);
-        assert_eq!(safe_kept_mips_mb_for_vram(4096, 16384), 2048);
-        assert_eq!(safe_kept_mips_mb_for_vram(512, 16384), 512);
+        assert_eq!(safe_kept_mips_mb_for_vram(4096, 8192), None);
+        assert_eq!(safe_kept_mips_mb_for_vram(4096, 16384), Some(1024));
+        assert_eq!(safe_kept_mips_mb_for_vram(512, 16384), Some(512));
+        assert_eq!(safe_kept_mips_mb_for_vram(4096, 12288), Some(512));
+        assert_eq!(safe_kept_mips_mb_for_vram(0, 16384), None);
 
         let _ = fs::remove_dir_all(&base);
     }

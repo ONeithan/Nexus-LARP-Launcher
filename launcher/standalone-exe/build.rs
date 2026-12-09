@@ -17,6 +17,7 @@ fn main() {
         .trim_start_matches(r"\\?\")
         .replace('\\', "/");
 
+    println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=../src-tauri/icons/icon.ico");
     println!("cargo:rerun-if-changed=payload.zip");
 
@@ -28,8 +29,8 @@ fn main() {
         r#"1 ICON "{icon}"
 
 1 VERSIONINFO
-FILEVERSION 1,0,5,0
-PRODUCTVERSION 1,0,5,0
+FILEVERSION 1,0,6,0
+PRODUCTVERSION 1,0,6,0
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0x0L
 FILEOS 0x40004L
@@ -41,11 +42,11 @@ BEGIN
     BLOCK "040904B0"
     BEGIN
       VALUE "FileDescription", "Nexus LARP Launcher\0"
-      VALUE "FileVersion", "1.0.5\0"
+      VALUE "FileVersion", "1.0.6\0"
       VALUE "InternalName", "Nexus-LARP-Launcher\0"
       VALUE "OriginalFilename", "Nexus-LARP-Launcher.exe\0"
       VALUE "ProductName", "Nexus LARP Launcher\0"
-      VALUE "ProductVersion", "1.0.5\0"
+      VALUE "ProductVersion", "1.0.6\0"
     END
   END
   BLOCK "VarFileInfo"

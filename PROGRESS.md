@@ -1,5 +1,15 @@
 # PROGRESS — Nexus LARP Launcher
 
+## 2026-12-08 — v1.0.6 (Fim Definitivo de Texturas & Luz/Sombra Piscando + Auto-Limpeza em `dist's/v1.0.6/` — Concluída)
+
+### Entregas e Verificações Reais
+- **Causas-raiz comprovadas em `larp-main/` (`pager.rs:187`, `mips.rs:1742`, `settings.rs`) e logs reais:** `--card-budget 6144` forçava `auto_stream_budget = 6144 / 3 = 2048 MB` (gerando `9.330` recusas em 40 s); `LARP_KEPT_MIPS_MB=0` desligava o cache de mipmaps mesmo com Booster OFF; 5 chaves centrais de iluminação/GI/sombras geravam flicker; `grass_quality` era chave inválida e `bvh_quality=medium` elevava o padrão `low` do Series S; além disso, INIs/snapshots antigos da `v1.0.4`/`v1.0.5` persistiam após auto-update.
+- **Correções (`mods.rs`, `effective_settings.rs`, `profiles.rs`, `commands.rs`, `ModsPage.tsx`, `WhatsNewModal.tsx`, `build.rs`):** `safe_card_budget_for_vram -> None`, `safe_kept_mips_mb_for_vram -> Option<u32>` (`None` em `<= 8.5 GB` para cache nativo adaptativo do LARP), remoção das 5 chaves de flicker + `grass_quality -> grass_lod` + `bvh_quality=medium`, e limpeza automática `sanitize_legacy_preset_artifacts` na abertura.
+- **Artefato em `dist's/v1.0.6/`:** `Nexus-LARP-Launcher.exe` (`8.676.352` bytes · SHA-256 `5cc942d7ee8e95b7db57bb4873b895373e0c9f2499cd8a35d00ea2d73fb35e76`) + `SHA256SUMS.txt`.
+- **Verificações:** `cargo test` (`44 passed / 0 failed / 1 ignored`, zero warnings), `tsc && vite build` (`1633` módulos, `exit 0`), smoke test isolado Zero-AppData (`PRODUCT_VERSION=1.0.6`, `WORKSPACE_CREATED=True`, `PORTABLE_WEBVIEW2=True`, `APPDATA_NEW_WEBVIEW2_COUNT=0`).
+
+---
+
 ## 2026-12-08 — v1.0.5 (Zero Flicker `stream_budget = default`, Import Doomsday na Home & `doomsday.exe nvprofile` em `dist's/v1.0.5/` — Concluída)
 
 ### Entregas e Verificações Reais

@@ -9,7 +9,7 @@ interface WhatsNewModalProps {
   onClose: () => void;
 }
 
-export const CURRENT_LAUNCHER_VERSION = '1.0.5';
+export const CURRENT_LAUNCHER_VERSION = '1.0.6';
 
 export function WhatsNewModal({ open, onClose }: WhatsNewModalProps) {
   const { tr } = useI18n();
@@ -17,25 +17,25 @@ export function WhatsNewModal({ open, onClose }: WhatsNewModalProps) {
 
   const itemsV103 = [
     {
-      badge: 'v1.0.5 · Zero Flicker',
+      badge: 'v1.0.6 · Zero Pisca-Pisca Texturas',
       title: tr(
-        'Fim do pisca-pisca de texturas, sombras e tela (stream_budget = default)',
-        'Zero Texture / Shadow / Screen Flicker Fix (stream_budget = default)',
+        'Fim definitivo do pisca-pisca de texturas (--card-budget 6144 & LARP_KEPT_MIPS_MB=0 removidos)',
+        'Permanent Texture Popping Fix (--card-budget 6144 & LARP_KEPT_MIPS_MB=0 Removed)',
       ),
       desc: tr(
-        'Em GPUs 8 GB+, stream_budget volta para default (eliminando 60M+ recusas/min de streaming) com texturas 1 level down; removidas flags experimentais (LARP_COPY_MEMO, LARP_QUAD_PREWARM, LARP_WAIT_SPIN_US, LARP_PIPELINE_WAIT_MS, LARP_NO_TEARING) e 7 chaves [untested] agressivas (vrs_enabled, async_compute, small_cull, world_height_shadow etc.).',
-        'Restores stream_budget = default on 8 GB+ GPUs with 1 level down textures (eliminating 60M+/min stream refusals), removes unstable experimental env flags and aggressive [untested] keys, and automatically resets them to default when applying presets.',
+        'Auditoria real no pager.rs e mips.rs provou que --card-budget 6144 dividia o orçamento do streamer para 2048 MB automaticamente e LARP_KEPT_MIPS_MB=0 desativava o cache de mipmaps mesmo com o Booster desligado. Agora o LARP usa o orçamento real do SO e seu cache adaptativo de ~297 MB.',
+        'Source audit of pager.rs & mips.rs revealed --card-budget 6144 forced automatic stream_budget down to 2048 MB and LARP_KEPT_MIPS_MB=0 disabled mipmap caching even with Booster off. LARP now uses the real OS budget and adaptive ~297 MB mip cache.',
       ),
     },
     {
-      badge: 'Doomsday na Home · 30–45+ FPS',
+      badge: 'v1.0.6 · Zero Flicker Luz/Sombra',
       title: tr(
-        'Importação 1-clique do Doomsday na Home + suporte a doomsday.exe nvprofile',
-        '1-Click Doomsday Import on Home + doomsday.exe nvprofile Support',
+        'Fim do pisca-pisca de iluminação/sombras + Auto-limpeza automática na abertura',
+        'Lighting & Shadow Flicker Fix + Automatic Upgrade Sanitizer',
       ),
       desc: tr(
-        'Alterne para Doomsday na Tela Inicial e importe sua pasta ou .zip direto acima do botão JOGAR para sair do teto de ~21 FPS de CPU do LARP v1.2.4 e alcançar 30–45+ FPS base; Cache & Shaders agora também suporta doomsday.exe nvprofile.',
-        'Switch to Doomsday directly on Home and import its folder or .zip right above PLAY to unlock 30–45+ real base FPS; Cache & Shaders also supports doomsday.exe nvprofile.',
+        'Removidas 5 chaves centrais de iluminação/GI/sombras dos presets, eliminada a chave inválida grass_quality (substituída por grass_lod) e o bvh_quality=medium no preset Qualidade. Ao abrir, o launcher limpa automaticamente card_budget=6144, stream_budget=2048 e snapshots antigos herdados da v1.0.4/v1.0.5.',
+        'Removed 5 core lighting/GI/shadow keys from presets, fixed invalid grass_quality -> grass_lod and backwards bvh_quality=medium. On startup, the launcher automatically cleans legacy card_budget=6144, stream_budget=2048, and stale snapshots from v1.0.4/v1.0.5.',
       ),
     },
   ];
@@ -44,7 +44,7 @@ export function WhatsNewModal({ open, onClose }: WhatsNewModalProps) {
     <Modal
       open={open}
       onClose={onClose}
-      title={tr('O que há de novo — Nexus LARP Launcher v1.0.5', "What's New — Nexus LARP Launcher v1.0.5")}
+      title={tr('O que há de novo — Nexus LARP Launcher v1.0.6', "What's New — Nexus LARP Launcher v1.0.6")}
       footer={
         <button
           type="button"
@@ -60,8 +60,8 @@ export function WhatsNewModal({ open, onClose }: WhatsNewModalProps) {
           <Sparkles className="w-4 h-4 text-[#A78BFA] shrink-0" />
           <span>
             {tr(
-              'Resumo rápido das novidades instaladas nesta atualização. Você pode reabrir esta janela clicando em v1.0.5 na barra superior ou em Configurações.',
-              'Quick summary of new improvements in this update. Reopen anytime by clicking v1.0.5 in the title bar or Settings.',
+              'Resumo rápido das novidades instaladas nesta atualização. Você pode reabrir esta janela clicando em v1.0.6 na barra superior ou em Configurações.',
+              'Quick summary of new improvements in this update. Reopen anytime by clicking v1.0.6 in the title bar or Settings.',
             )}
           </span>
         </div>
@@ -91,10 +91,17 @@ export function WhatsNewModal({ open, onClose }: WhatsNewModalProps) {
             className="text-xs text-[#A78BFA] hover:underline flex items-center gap-1"
           >
             {showPrevious ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-            {tr('Ver novidades anteriores (v1.0.4, v1.0.3, v1.0.2 e v1.0.1)', 'View earlier highlights (v1.0.4, v1.0.3, v1.0.2 & v1.0.1)')}
+            {tr('Ver novidades anteriores (v1.0.5, v1.0.4, v1.0.3, v1.0.2 e v1.0.1)', 'View earlier highlights (v1.0.5, v1.0.4, v1.0.3, v1.0.2 & v1.0.1)')}
           </button>
           {showPrevious && (
             <div className="mt-2 space-y-1.5 text-[11px] text-[#A1A1AA] bg-[#09090F] rounded-xl p-3 border border-white/10">
+              <div>
+                <strong className="text-white">v1.0.5:</strong>{' '}
+                {tr(
+                  'stream_budget = default, remoção de flags experimentais e 7 chaves [untested] agressivas, import 1-clique do Doomsday na Home e doomsday.exe nvprofile.',
+                  'stream_budget = default, removed experimental env flags and 7 aggressive [untested] keys, 1-click Doomsday Home import and doomsday.exe nvprofile.',
+                )}
+              </div>
               <div>
                 <strong className="text-white">v1.0.4:</strong>{' '}
                 {tr(

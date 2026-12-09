@@ -1634,8 +1634,10 @@ pub async fn apply_launcher_update_cmd(
 }
 
 pub fn init_app_state() -> AppState {
+    let cfg = load_config();
+    crate::mods::sanitize_legacy_preset_artifacts(&cfg);
     AppState {
-        config: Mutex::new(load_config()),
+        config: Mutex::new(cfg),
         process: Arc::new(Mutex::new(ProcessManager::default())),
         discord_rpc: Arc::new(Mutex::new(DiscordRpcManager::default())),
     }

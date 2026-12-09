@@ -46,7 +46,7 @@ const FPS_BOOST_UNTESTED_KEYS: &[(&str, &str)] = &[
     ("shadow_grass_shadows", "low"),
     ("shadow_particle_shadows", "off"),
     ("shadow_long_shadows", "off"),
-    ("grass_quality", "low"),
+    ("grass_lod", "0.5"),
     ("tree_tessellation_enabled", "off"),
     ("water_tessellation_quality", "low"),
     ("water_reflection_ssr", "off"),
@@ -75,14 +75,11 @@ pub fn safe_stream_budget_for_vram(gpu_vram_mb: u64) -> &'static str {
     }
 }
 
-/// Em GPUs <= 8.5 GB, limita o orçamento total da placa para `6144 MB` (`--card-budget 6144`),
-/// preservando ~1 GB de folga abaixo do teto do Windows (~7128 MB) sem estrangular o streamer de texturas.
-pub fn safe_card_budget_for_vram(gpu_vram_mb: u64) -> Option<&'static str> {
-    if gpu_vram_mb > 0 && gpu_vram_mb <= 8_500 {
-        Some("6144")
-    } else {
-        None
-    }
+/// NÃO força `--card-budget 6144` em GPUs de 8 GB+: em `larp-gpu/src/pager.rs` (`auto_stream_budget`),
+/// `--card-budget 6144` divide `6144 / 3 = 2048.0 MB` automaticamente e derruba o streamer de texturas mesmo com
+/// `stream_budget = default`, causando milhares de recusas e texturas piscando. Deixar `None` usa o orçamento real do SO (~7128 MB).
+pub fn safe_card_budget_for_vram(_gpu_vram_mb: u64) -> Option<&'static str> {
+    None
 }
 
 /// Em GPUs <= 8.5 GB usando Frame Generation, mantém texturas um nível abaixo (`1 level down`)
@@ -102,8 +99,6 @@ const QUALITY_FPS_TIER_QUALITY_UNTESTED: &[(&str, &str)] = &[
     ("shadow_long_shadows", "off"),
     ("tree_tessellation_enabled", "off"),
     ("water_reflection_ssr", "off"),
-    ("bvh_quality", "medium"),
-    ("volumetrics_quality", "medium"),
 ];
 
 const QUALITY_FPS_TIER_HIGH_FPS_UNTESTED: &[(&str, &str)] = &[
@@ -112,11 +107,6 @@ const QUALITY_FPS_TIER_HIGH_FPS_UNTESTED: &[(&str, &str)] = &[
     ("shadow_grass_shadows", "low"),
     ("shadow_particle_shadows", "off"),
     ("shadow_long_shadows", "off"),
-    ("global_illumination_quality", "low"),
-    ("directional_shadow_quality", "low"),
-    ("local_shadow_quality", "low"),
-    ("reflection_quality", "low"),
-    ("lighting_quality", "medium"),
     ("bvh_quality", "low"),
     ("volumetrics_quality", "low"),
     ("particle_quality", "low"),
@@ -157,7 +147,7 @@ const QUALITY_FPS_ALL_UNTESTED_KEYS: &[&str] = &[
     "decal_quality",
     "deepsurface_quality",
     "fur_display_quality",
-    "grass_quality",
+    "grass_lod",
     "tree_quality",
     "tree_tessellation_enabled",
     "imposter_quality",
@@ -176,11 +166,6 @@ const QUALITY_FPS_ALL_UNTESTED_KEYS: &[&str] = &[
 const QUALITY_FPS_TIER_ULTRA_40FPS_UNTESTED: &[(&str, &str)] = &[
     ("rt_lod_light_shadows", "off"),
     ("rt_dynamic_shadows", "off"),
-    ("global_illumination_quality", "low"),
-    ("directional_shadow_quality", "low"),
-    ("local_shadow_quality", "low"),
-    ("reflection_quality", "low"),
-    ("lighting_quality", "low"),
     ("bvh_quality", "low"),
     ("volumetrics_quality", "low"),
     ("volumetrics_lighting_quality", "low"),
@@ -194,7 +179,7 @@ const QUALITY_FPS_TIER_ULTRA_40FPS_UNTESTED: &[(&str, &str)] = &[
     ("shadow_grass_shadows", "low"),
     ("shadow_particle_shadows", "off"),
     ("shadow_long_shadows", "off"),
-    ("grass_quality", "low"),
+    ("grass_lod", "0.5"),
     ("tree_quality", "low"),
     ("tree_tessellation_enabled", "off"),
     ("imposter_quality", "low"),
@@ -450,6 +435,8 @@ pub fn toggle_fps_boost_mod_at(
         ms_doc.set("", "stream_budget", sb);
         if let Some(cb) = safe_card_budget_for_vram(gpu_vram_mb) {
             ms_doc.set("", "card_budget", cb);
+        } else {
+            ms_doc.remove_key("", "card_budget");
         }
         let target_fps = if cfg.mod_fps_boost_lock_30 { "30" } else { "60" };
         opt_doc.set("", "frame_rate", target_fps);
@@ -508,6 +495,7 @@ pub fn toggle_fps_boost_mod_at(
         cfg.mod_fps_boost = false;
     }
 
+    set_doc.remove_key("untested", "grass_quality");
     save_ini(&ms_path, &ms_doc)?;
     save_ini(&opt_path, &opt_doc)?;
     save_ini(&set_path, &set_doc)?;
@@ -835,10 +823,224 @@ pub fn toggle_quality_fps_boost_mod_at(
         cfg.mod_quality_fps_boost = false;
     }
 
+    set_doc.remove_key("untested", "grass_quality");
     save_ini(&ms_path, &ms_doc)?;
     save_ini(&opt_path, &opt_doc)?;
     save_ini(&set_path, &set_doc)?;
     Ok(())
+}
+
+const LEGACY_FLICKER_UNTESTED_KEYS: &[&str] = &[
+    "vrs_enabled",
+    "small_cull_threshold",
+    "async_compute_enabled",
+    "world_height_shadow_quality",
+    "shadow_alpha_shadow_quality",
+    "shadow_alpha_tinted_shadows",
+    "shadow_soft_shadows",
+    "global_illumination_quality",
+    "lighting_quality",
+    "directional_shadow_quality",
+    "local_shadow_quality",
+    "reflection_quality",
+];
+
+fn sanitize_snapshot_file(snapshot_path: &Path, reset_stream_budget: bool) -> bool {
+    let Ok(raw) = fs::read_to_string(snapshot_path) else {
+        return false;
+    };
+    let Ok(mut snap) = serde_json::from_str::<FpsBoostSnapshot>(&raw) else {
+        return false;
+    };
+    let mut changed = false;
+
+    if snap
+        .menu_style
+        .get("card_budget")
+        .and_then(|v| v.as_deref())
+        .is_some_and(|v| v.trim() == "6144")
+    {
+        snap.menu_style.insert("card_budget".to_string(), None);
+        changed = true;
+    }
+    if reset_stream_budget {
+        if let Some(Some(sb)) = snap.menu_style.get("stream_budget").cloned() {
+            if matches!(sb.trim(), "2048" | "2560") {
+                snap.menu_style
+                    .insert("stream_budget".to_string(), Some("default".to_string()));
+                changed = true;
+            }
+        }
+        if let Some(Some(sb)) = snap.options_ini.get("stream_budget").cloned() {
+            if matches!(sb.trim(), "2048" | "2560") {
+                snap.options_ini
+                    .insert("stream_budget".to_string(), Some("default".to_string()));
+                changed = true;
+            }
+        }
+    }
+    if snap.settings_untested.remove("grass_quality").is_some() {
+        changed = true;
+    }
+    if snap
+        .settings_untested
+        .get("vrs_enabled")
+        .and_then(|v| v.as_deref())
+        .is_some_and(|v| v.trim().eq_ignore_ascii_case("on"))
+    {
+        snap.settings_untested
+            .insert("vrs_enabled".to_string(), Some("default".to_string()));
+        changed = true;
+    }
+    if snap
+        .settings_untested
+        .get("bvh_quality")
+        .and_then(|v| v.as_deref())
+        .is_some_and(|v| v.trim().eq_ignore_ascii_case("medium"))
+    {
+        snap.settings_untested
+            .insert("bvh_quality".to_string(), Some("default".to_string()));
+        changed = true;
+    }
+
+    if changed {
+        if let Ok(json) = serde_json::to_string_pretty(&snap) {
+            let _ = atomic_write_str(snapshot_path, &json);
+        }
+    }
+    changed
+}
+
+/// Sanitiza INIs e snapshots herdados de v1.0.4/v1.0.5 que persistiram após auto-update.
+#[allow(clippy::too_many_arguments)]
+pub fn sanitize_legacy_preset_artifacts_at(
+    larp_dir: &Path,
+    effective_data_dir: &Path,
+    title_id: &str,
+    gpu_vram_mb: u64,
+    quality_snap_path: &Path,
+    fps_snap_path: &Path,
+    mod_quality_active: bool,
+    mod_quality_tier: &str,
+    mod_fps_active: bool,
+) -> bool {
+    let title_data = effective_data_dir.join(title_id);
+    if !title_data.is_dir() {
+        return false;
+    }
+
+    let mut any_changed = false;
+    let reset_stream_budget = gpu_vram_mb == 0 || gpu_vram_mb >= 7_500;
+
+    let ms_path = title_data.join("menu_style.ini");
+    if ms_path.is_file() {
+        let mut ms_doc = load_ini(&ms_path);
+        let mut ms_changed = false;
+        if ms_doc.get("", "card_budget").is_some_and(|v| v.trim() == "6144") {
+            ms_doc.remove_key("", "card_budget");
+            ms_changed = true;
+        }
+        if reset_stream_budget
+            && ms_doc.get("", "stream_budget").is_some_and(|v| v.trim() == "2048")
+        {
+            ms_doc.set("", "stream_budget", "default");
+            ms_changed = true;
+        }
+        if ms_changed && save_ini(&ms_path, &ms_doc).is_ok() {
+            any_changed = true;
+        }
+    }
+
+    let opt_path = larp_dir.join("options.ini");
+    if reset_stream_budget && opt_path.is_file() {
+        let mut opt_doc = load_ini(&opt_path);
+        if opt_doc.get("", "stream_budget").is_some_and(|v| v.trim() == "2048") {
+            opt_doc.set("", "stream_budget", "default");
+            if save_ini(&opt_path, &opt_doc).is_ok() {
+                any_changed = true;
+            }
+        }
+    }
+
+    let set_path = title_data.join("settings.ini");
+    if set_path.is_file() {
+        let mut set_doc = load_ini(&set_path);
+        let mut set_changed = false;
+        if set_doc.get("untested", "grass_quality").is_some() {
+            set_doc.remove_key("untested", "grass_quality");
+            set_changed = true;
+        }
+        if mod_quality_active || mod_fps_active {
+            for k in LEGACY_FLICKER_UNTESTED_KEYS {
+                if let Some(cur) = set_doc.get_setting_compat("untested", k) {
+                    if !cur.trim().eq_ignore_ascii_case("default") {
+                        set_doc.set_setting_compat("untested", k, "default", false);
+                        set_changed = true;
+                    }
+                }
+            }
+            if mod_quality_active && mod_quality_tier == "quality" {
+                for k in ["bvh_quality", "volumetrics_quality"] {
+                    if let Some(cur) = set_doc.get_setting_compat("untested", k) {
+                        if cur.trim().eq_ignore_ascii_case("medium") {
+                            set_doc.set_setting_compat("untested", k, "default", false);
+                            set_changed = true;
+                        }
+                    }
+                }
+            }
+        }
+        if set_changed && save_ini(&set_path, &set_doc).is_ok() {
+            any_changed = true;
+        }
+    }
+
+    if sanitize_snapshot_file(quality_snap_path, reset_stream_budget) {
+        any_changed = true;
+    }
+    if sanitize_snapshot_file(fps_snap_path, reset_stream_budget) {
+        any_changed = true;
+    }
+
+    any_changed
+}
+
+/// Executa na inicialização para limpar `card_budget=6144`, `grass_quality` e chaves de flicker antes do jogo abrir.
+pub fn sanitize_legacy_preset_artifacts(cfg: &LauncherConfig) {
+    if cfg.last_seen_launcher_version.trim() == "1.0.6" {
+        return;
+    }
+    let host_vendor = crate::hardware::detect_gpu_vendor_fast();
+    let runtime_dir = crate::config::active_runtime_dir(cfg, &host_vendor);
+    if runtime_dir.trim().is_empty() {
+        return;
+    }
+    let val = validate_larp_dir(
+        &runtime_dir,
+        cfg.persistent_data_dir.as_deref(),
+        cfg.persistent_cache_dir.as_deref(),
+    );
+    let title_id = read_title_id_from_game_dir(Path::new(cfg.game_dir.trim()));
+    let gpu_vram_mb = crate::hardware::detect_gpu_vram_mb();
+    let q_snap = quality_fps_boost_snapshot_path();
+    let f_snap = fps_boost_snapshot_path();
+
+    if sanitize_legacy_preset_artifacts_at(
+        Path::new(runtime_dir.trim()),
+        Path::new(&val.effective_data_dir),
+        &title_id,
+        gpu_vram_mb,
+        &q_snap,
+        &f_snap,
+        cfg.mod_quality_fps_boost,
+        &cfg.mod_quality_fps_tier,
+        cfg.mod_fps_boost,
+    ) {
+        append_launcher_log(
+            "INFO",
+            "Auto-limpeza v1.0.6 aplicada: removidos card_budget=6144, grass_quality e chaves [untested] de flicker herdados de versões anteriores.",
+        );
+    }
 }
 
 /// Exporta os diretórios locais `shaders/` e `pipelines/` do cache ativo em um pacote `.zip` portátil.
@@ -982,11 +1184,13 @@ mod tests {
         let ms = load_ini(&title_data.join("menu_style.ini"));
         assert_eq!(ms.get("", "console"), Some("series-s"));
         assert_eq!(ms.get("", "stream_budget"), Some("default"));
-        assert_eq!(ms.get("", "card_budget"), Some("6144"));
+        assert_eq!(ms.get("", "card_budget"), None);
         let st = load_ini(&title_data.join("settings.ini"));
         assert_eq!(st.get("picture", "resolution"), Some("1280x720"));
         assert_eq!(st.get("picture", "frame_generation"), Some("2x"));
         assert_eq!(st.get("untested", "lod_scale"), Some("0.75"));
+        assert_eq!(st.get("untested", "grass_lod"), Some("0.5"));
+        assert_eq!(st.get("untested", "grass_quality"), None);
 
         // Desativar restaura os valores originais
         toggle_fps_boost_mod_at(
@@ -1051,7 +1255,7 @@ mod tests {
         let ms = load_ini(&title_data.join("menu_style.ini"));
         assert_eq!(ms.get("", "console"), Some("series-s"));
         assert_eq!(ms.get("", "stream_budget"), Some("default"));
-        assert_eq!(ms.get("", "card_budget"), Some("6144"));
+        assert_eq!(ms.get("", "card_budget"), None);
         assert_eq!(ms.get("", "mfg_unlocker"), Some("1"));
         let st = load_ini(&title_data.join("settings.ini"));
         assert_eq!(st.get("picture", "resolution"), Some("2560x1440"));
@@ -1060,8 +1264,10 @@ mod tests {
         assert_eq!(st.get("picture", "upscaler_sharpening"), Some("0.3"));
         assert_eq!(st.get("picture", "frame_generation"), Some("3x"));
         assert_eq!(st.get("untested", "lod_scale"), Some("0.85"));
-        assert_eq!(st.get("untested", "global_illumination_quality"), Some("low"));
+        assert_eq!(st.get("untested", "global_illumination_quality"), Some("default"));
+        assert_eq!(st.get("untested", "lighting_quality"), Some("default"));
         assert_eq!(st.get("untested", "bvh_quality"), Some("low"));
+        assert_eq!(st.get("untested", "grass_quality"), None);
 
         // Caso 2: GPU >= 10 GB -> mantém stream_budget=default e texture_detail=full
         toggle_quality_fps_boost_mod_at(
@@ -1254,6 +1460,90 @@ mod tests {
         assert_eq!(st2.get("picture", "motion_blur"), Some("on"));
         assert_eq!(st2.get("untested", "async_compute_enabled"), Some("default"));
         assert_eq!(st2.get("untested", "mirror_quality"), Some("default"));
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn sanitize_legacy_preset_artifacts_cleans_v104_v105_poisoned_files() {
+        let base = std::env::temp_dir().join(format!("nexus-sanitize-test-{}", std::process::id()));
+        let larp = base.join("larp");
+        let data = base.join("data");
+        let title_data = data.join("7952987A");
+        fs::create_dir_all(&larp).unwrap();
+        fs::create_dir_all(&title_data).unwrap();
+        fs::write(
+            larp.join("options.ini"),
+            "frame_rate = 60\nstream_budget = 2048\n",
+        )
+        .unwrap();
+        fs::write(
+            title_data.join("menu_style.ini"),
+            "console = series-s\ncard_budget = 6144\nstream_budget = 2048\n",
+        )
+        .unwrap();
+        fs::write(
+            title_data.join("settings.ini"),
+            "[untested]\ngrass_quality = default\nvrs_enabled = on\nglobal_illumination_quality = low\nbvh_quality = medium\n",
+        )
+        .unwrap();
+
+        let q_snap = base.join("quality-fps-boost-snapshot.json");
+        let f_snap = base.join("fps-boost-snapshot.json");
+        fs::write(
+            &q_snap,
+            r#"{
+  "menu_style": { "card_budget": "6144", "stream_budget": "2560" },
+  "options_ini": { "stream_budget": "2560" },
+  "settings_picture": {},
+  "settings_untested": { "bvh_quality": "medium", "vrs_enabled": "on", "grass_quality": "default" }
+}"#,
+        )
+        .unwrap();
+
+        let changed = sanitize_legacy_preset_artifacts_at(
+            &larp,
+            &data,
+            "7952987A",
+            8192,
+            &q_snap,
+            &f_snap,
+            true,
+            "quality",
+            false,
+        );
+        assert!(changed);
+
+        let ms = load_ini(&title_data.join("menu_style.ini"));
+        assert_eq!(ms.get("", "card_budget"), None);
+        assert_eq!(ms.get("", "stream_budget"), Some("default"));
+        let opt = load_ini(&larp.join("options.ini"));
+        assert_eq!(opt.get("", "stream_budget"), Some("default"));
+        let st = load_ini(&title_data.join("settings.ini"));
+        assert_eq!(st.get("untested", "grass_quality"), None);
+        assert_eq!(st.get("untested", "vrs_enabled"), Some("default"));
+        assert_eq!(st.get("untested", "global_illumination_quality"), Some("default"));
+        assert_eq!(st.get("untested", "bvh_quality"), Some("default"));
+
+        let snap: FpsBoostSnapshot = serde_json::from_str(&fs::read_to_string(&q_snap).unwrap()).unwrap();
+        assert_eq!(snap.menu_style.get("card_budget").and_then(|v| v.as_deref()), None);
+        assert_eq!(
+            snap.menu_style.get("stream_budget").and_then(|v| v.as_deref()),
+            Some("default")
+        );
+        assert_eq!(
+            snap.options_ini.get("stream_budget").and_then(|v| v.as_deref()),
+            Some("default")
+        );
+        assert!(!snap.settings_untested.contains_key("grass_quality"));
+        assert_eq!(
+            snap.settings_untested.get("vrs_enabled").and_then(|v| v.as_deref()),
+            Some("default")
+        );
+        assert_eq!(
+            snap.settings_untested.get("bvh_quality").and_then(|v| v.as_deref()),
+            Some("default")
+        );
 
         let _ = fs::remove_dir_all(&base);
     }
