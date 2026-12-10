@@ -1,0 +1,125 @@
+--- a/crates/larp-gpu/src/pipeline/make.rs
++++ b/crates/larp-gpu/src/pipeline/make.rs
+@@ -286,7 +286,9 @@
+             return false;
+         }
+         let _queue = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
+-        if self.asked.load(Ordering::Relaxed) != u64::MAX {
++        if self.asked.load(Ordering::Relaxed) != u64::MAX
++            || (self.world.load(Ordering::Relaxed) && !DRAWN_COMMIT_LOW.load(Ordering::Relaxed))
++        {
+             return false;
+         }
+         self.warmed.store(true, Ordering::Relaxed);
+@@ -1330,6 +1332,38 @@
+     }
+ }
+ 
++const SLOW_ENTRY_PAIRS: &[(&str, &str)] = &[
++    ("0df5e7acf5505efa", "75f0b9823e13fd3e"),
++    ("212223f6706294f8", "07d0c21b7a7b7664"),
++    ("2475023fb5517763", "fbea37db116d7554"),
++    ("31758b99f0294ea5", "f528d8c6304e759a"),
++    ("3379b910860d2de8", "68bfeb314c5144d3"),
++    ("3f4f22119d1058ce", "c720c39d47924869"),
++    ("43f79341295e5779", "d7ec720fa23917cc"),
++    ("6939fb105884711a", "441ebca0172d741b"),
++    ("7cf4f214dbf89597", "6531f7f99607e38a"),
++    ("8080f70025d7d159", "ae28b5b0c66e6d9e"),
++    ("89098b3e4d19a8eb", "efd7d8225ebc9b1c"),
++    ("9087520fdbab22ca", "58c459256b3cd998"),
++    ("ab4dd8b3107b8df6", "257fb752e6b64ce4"),
++    ("af2f46b20a731ac4", "e1277d6d3b1c66d3"),
++    ("b4ad47dcee25a660", "fdaca2f53c7de45e"),
++    ("bdf0eecf5a887763", "0f9a514d840157ec"),
++    ("bfc9c20391917493", "94adcebba2226432"),
++    ("e4d0c0bfc5ae5735", "50dbcf240dbce0e7"),
++    ("eb3bbe124091bbae", "a92db69494c01e13"),
++    ("f0805fca83b68676", "d7ec720fa23917cc"),
++    ("f46f46aac4e16157", "407b96a376ce4acb"),
++];
++
++// During catalog loading, warm up to 96 additional state variants of the
++// mesh/pixel pairs that stalled in driving traces. Draw history has priority.
++fn entry_variant(shaders: &[Arc<Shader>]) -> bool {
++    let [mesh, pixel] = shaders else { return false };
++    mesh.stage == "mesh" && pixel.stage == "pixel"
++        && SLOW_ENTRY_PAIRS.binary_search(&(mesh.hash.as_str(), pixel.hash.as_str())).is_ok()
++}
++
+ /// Whether [`queue`] leaves a pipeline to its first draw: one warmed from
+ /// its blob and released, unless it is kept for the world's load.
+ fn queue_skips_warmed(warmed: bool, world: bool) -> bool {
+@@ -1485,12 +1519,23 @@
+         // passed over undescribed (`Pending::make`).
+         super::manifest::load();
+         let with_variant = super::created::quads();
++        let mut entry_variants = 0u32;
+         let [mut queued, mut variants] = [0u64; 2];
+         // What is read here is also what the first save of the list needs
+         // of the files (`super::created::seed`), so that the blobs' writer
+         // does not read and key them again; only when both read whole.
+         let read = super::blobs::dir().map(|dir| super::created::read_listed(dir, |pending| {
+             let p = shared(pending);
++            if entry_variants < 96 && keep_drawn_pipelines_enabled()
++                && !DRAWN_COMMIT_LOW.load(Ordering::Relaxed)
++                && entry_variant(&p.shaders) && !drawn_before(p.key())
++            {
++                refresh_drawn_commit_guard();
++                if !DRAWN_COMMIT_LOW.load(Ordering::Relaxed) {
++                    p.world.store(true, Ordering::Relaxed);
++                    entry_variants += 1;
++                }
++            }
+             queue(&p);
+             queued += 1;
+             // `LARP_QUAD_PREWARM=1`: also every pipeline that can take the
+@@ -1529,6 +1574,7 @@
+         tracing::info!(
+             listed = queued + without_shader,
+             queued,
++            entry_variants,
+             quad_mask_variants = variants,
+             without_a_stored_shader = without_shader,
+             ms = began.elapsed().as_millis() as u64,
+@@ -2615,6 +2661,12 @@
+     use super::*;
+ 
+     #[test]
++    fn measured_entry_pairs_are_sorted_and_unique() {
++        assert!(!SLOW_ENTRY_PAIRS.is_empty());
++        assert!(SLOW_ENTRY_PAIRS.windows(2).all(|p| p[0] < p[1]));
++    }
++
++    #[test]
+     fn first_bind_reservations_stay_bounded_across_threads() {
+         let count = AtomicU32::new(0);
+         std::thread::scope(|scope| {
+--- a/crates/larp-gpu/src/pipeline.rs
++++ b/crates/larp-gpu/src/pipeline.rs
+@@ -542,6 +542,8 @@
+     packet: [u32; 8],
+     /// Each used stage's container.
+     shaders: Vec<Arc<Shader>>,
++    /// The process-wide skip list is immutable.
++    skipped: bool,
+     /// Whether a list has bound it yet (its shaders are logged then).
+     bound: std::sync::atomic::AtomicBool,
+     /// What its host pipeline is made from, and the host pipeline once made
+@@ -658,7 +660,7 @@
+ }
+ 
+ pub(crate) fn is_skipped(this: This) -> bool {
+-    !this.is_null() && skipped_shader(&pipeline(this).shaders).is_some()
++    !this.is_null() && pipeline(this).skipped
+ }
+ 
+ /// Counts a draw or dispatch of `this` intentionally skipped or dropped
+@@ -762,6 +764,7 @@
+         host,
+         quad,
+         builder,
++        skipped: skipped_shader(&shaders).is_some(),
+         shaders,
+         bound: std::sync::atomic::AtomicBool::new(false),
+     });

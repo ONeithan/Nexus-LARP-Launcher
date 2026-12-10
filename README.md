@@ -1,5 +1,7 @@
 # Nexus LARP Launcher
 
+[Compilar o Nexus Hydra e o launcher v1.0.13 no Windows](BUILD-v13.md)
+
 <p align="center">
   <img src="docs/screenshots/01-home.png" alt="Nexus LARP Launcher — Tela Inicial" width="100%" />
 </p>

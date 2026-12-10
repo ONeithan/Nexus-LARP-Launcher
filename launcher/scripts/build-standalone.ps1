@@ -1,6 +1,8 @@
 param(
   [string]$OutDir = "",
-  [string]$HydraPackage = ""
+  [string]$HydraPackage = "",
+  [ValidatePattern("^[0-9a-fA-F]{64}$")]
+  [string]$HydraSha256 = "AC80A901BAD279ED0083EF654BF3EFFE4BAD4692CB1D32BA67C5E50097E484C9"
 )
 
 $ErrorActionPreference = "Stop"
@@ -11,11 +13,11 @@ $repoRoot = Split-Path -Parent $launcherDir
 $standaloneDir = Join-Path $launcherDir "standalone-exe"
 $hydraZip = Join-Path $standaloneDir "hydra.zip"
 if ($HydraPackage) {
-  if ((Get-FileHash -LiteralPath $HydraPackage).Hash -ne "AC80A901BAD279ED0083EF654BF3EFFE4BAD4692CB1D32BA67C5E50097E484C9") { throw "Pacote Hydra v13 divergente." }
+  if ((Get-FileHash -LiteralPath $HydraPackage).Hash -ne $HydraSha256) { throw "Pacote Hydra v13 divergente." }
   if ((Resolve-Path $HydraPackage).Path -ne $hydraZip) { Copy-Item -LiteralPath $HydraPackage -Destination $hydraZip -Force }
 }
-if (!(Test-Path -LiteralPath $hydraZip) -or (Get-FileHash -LiteralPath $hydraZip).Hash -ne "AC80A901BAD279ED0083EF654BF3EFFE4BAD4692CB1D32BA67C5E50097E484C9") {
-  throw "Para recompilar a v13, use -HydraPackage com o Nexus-Hydra-runtime.zip dos assets da release."
+if (!(Test-Path -LiteralPath $hydraZip) -or (Get-FileHash -LiteralPath $hydraZip).Hash -ne $HydraSha256) {
+  throw "Gere o pacote Hydra e informe -HydraSha256 conforme BUILD-v13.md."
 }
 $payloadZip = Join-Path $standaloneDir "payload.zip"
 
