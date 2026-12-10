@@ -20,6 +20,7 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=../src-tauri/icons/icon.ico");
     println!("cargo:rerun-if-changed=payload.zip");
+    println!("cargo:rerun-if-changed=hydra.zip");
 
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
     let rc_path = out_dir.join("app.rc");
@@ -29,8 +30,8 @@ fn main() {
         r#"1 ICON "{icon}"
 
 1 VERSIONINFO
-FILEVERSION 1,0,11,0
-PRODUCTVERSION 1,0,11,0
+FILEVERSION 1,0,12,0
+PRODUCTVERSION 1,0,12,0
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0x0L
 FILEOS 0x40004L
@@ -42,11 +43,11 @@ BEGIN
     BLOCK "040904B0"
     BEGIN
       VALUE "FileDescription", "Nexus LARP Launcher\0"
-      VALUE "FileVersion", "1.0.11\0"
+      VALUE "FileVersion", "1.0.12\0"
       VALUE "InternalName", "Nexus-LARP-Launcher\0"
       VALUE "OriginalFilename", "Nexus-LARP-Launcher.exe\0"
       VALUE "ProductName", "Nexus LARP Launcher\0"
-      VALUE "ProductVersion", "1.0.11\0"
+      VALUE "ProductVersion", "1.0.12\0"
     END
   END
   BLOCK "VarFileInfo"

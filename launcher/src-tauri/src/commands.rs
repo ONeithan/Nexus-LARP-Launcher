@@ -79,6 +79,17 @@ use crate::updater::{
     UninstallLarpResult,
 };
 
+#[derive(Default)]
+struct PresenceLabels {
+    larp_dir: String,
+    version: String,
+    console: String,
+    resolution: String,
+    fps: String,
+}
+
+static PRESENCE_LABELS: std::sync::OnceLock<Mutex<PresenceLabels>> = std::sync::OnceLock::new();
+
 pub struct AppState {
     pub config: Mutex<LauncherConfig>,
     pub process: Arc<Mutex<ProcessManager>>,
@@ -151,6 +162,18 @@ pub fn get_app_state(state: State<'_, AppState>) -> AppResult<AppSnapshot> {
     let running_status = get_running_status(&state.process);
     let profiles = load_profiles();
     let effective_settings = resolve_effective_settings(&cfg, &profiles);
+    // Discord runs on a timer. Refresh its metadata here, where validation is already requested.
+    let labels = PresenceLabels {
+        larp_dir: cfg.larp_dir.clone(),
+        version: larp_validation.build_info.as_ref().map_or("—", |v|v.version.as_str()).into(),
+        console: if effective_settings.console.value.eq_ignore_ascii_case("series-x") { "Xbox Series X" } else { "Xbox Series S" }.into(),
+        resolution: match effective_settings.resolution.value.as_str() {
+            "1280x720" => "720p", "1664x936" => "936p", "1920x1080" => "1080p",
+            "2560x1440" => "1440p", "" | "default" => "Padrão", other => other,
+        }.into(),
+        fps: format!("{} FPS", effective_settings.frame_rate.value),
+    };
+    *PRESENCE_LABELS.get_or_init(Default::default).lock().unwrap() = labels;
     Ok(AppSnapshot {
         config: cfg,
         hardware,
@@ -341,6 +364,73 @@ pub fn read_all_ini_settings(state: State<'_, AppState>) -> AppResult<AllIniSett
         controls_source,
         uses_legacy_untested_keys: uses_legacy,
     })
+}
+
+#[tauri::command]
+pub async fn install_optiscaler(state: State<'_, AppState>) -> AppResult<()> {
+    ensure_not_running(&state.process)?;
+    let process = state.process.clone();
+    let root = state.config.lock().unwrap().larp_dir.clone();
+    if !Path::new(root.trim()).is_absolute() {
+        return Err(AppError::InvalidPath(root));
+    }
+    tokio::task::spawn_blocking(move || {
+        let _gate = crate::process::LAUNCH_GATE.lock().unwrap();
+        ensure_not_running(&process)?;
+        let system = std::env::var_os("SystemRoot")
+            .ok_or_else(|| AppError::Validation("Windows system directory missing".into()))?;
+        let mut cmd = std::process::Command::new(Path::new(&system)
+            .join(r"System32\WindowsPowerShell\v1.0\powershell.exe"));
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x08000000);
+        }
+        let result = cmd.args(["-NoProfile", "-NonInteractive", "-Command",
+            include_str!("../../scripts/install-optiscaler.ps1").trim_start_matches('\u{feff}')])
+            .env("NEXUS_OPTI_RUNTIME", root).output()?;
+        if !result.status.success() {
+            return Err(AppError::Process(String::from_utf8_lossy(&result.stderr).into_owned()));
+        }
+        Ok(())
+    }).await.map_err(|e| AppError::Process(e.to_string()))?
+}
+
+const OPTISCALER_FIELDS: &[(&str, &str, &[&str])] = &[
+    ("FrameGen", "Enabled", &["auto", "true", "false"]),
+    ("FrameGen", "FGInput", &["auto", "nofg", "upscaler", "dlssg", "nvngxfg", "fsrfg", "fsrfg30", "xefg"]),
+    ("FrameGen", "FGOutput", &["auto", "nofg", "xefg", "dlssg", "fsrfg", "flipmeter"]),
+    ("Upscalers", "Dx12Upscaler", &["auto", "dlss", "xess", "ffx", "fsr21", "fsr22"]),
+    ("Menu", "OverlayMenu", &["auto", "true", "false"]),
+    ("OptiFG", "HUDFix", &["auto", "true", "false"]),
+];
+
+#[tauri::command]
+pub fn optiscaler_settings(
+    state: State<'_, AppState>,
+    change: Option<(String, String)>,
+) -> AppResult<Option<BTreeMap<String, String>>> {
+    if change.is_some() {
+        ensure_not_running(&state.process)?;
+    }
+    let config = state.config.lock().unwrap();
+    let root = Path::new(config.larp_dir.trim());
+    let bin = root.join("bin");
+    let path = bin.join("OptiScaler.ini");
+    if !root.is_absolute() || !bin.join("dxgi.dll").is_file() || !path.is_file() {
+        return Ok(None);
+    }
+    let mut doc = IniDocument::parse(&fs::read_to_string(&path)?);
+    if let Some((key, value)) = change {
+        let (section, name, _) = OPTISCALER_FIELDS.iter()
+            .find(|(_, name, options)| *name == key && options.contains(&value.as_str()))
+            .ok_or_else(|| AppError::Validation("OptiScaler: invalid setting".into()))?;
+        doc.set(section, name, &value);
+        save_ini(&path, &doc)?;
+    }
+    Ok(Some(OPTISCALER_FIELDS.iter().map(|(section, key, _)| {
+        (key.to_string(), doc.get(section, key).unwrap_or("auto").to_ascii_lowercase())
+    }).collect()))
 }
 
 #[tauri::command]
@@ -1144,14 +1234,14 @@ pub async fn apply_prepared_update_cmd(
         if let Some(tag) = resolved_tag {
             let is_amd = cfg_clone.larp_edition.eq_ignore_ascii_case("amd")
                 || tag.to_ascii_lowercase().contains("amd");
+            let root = Path::new(cfg_clone.larp_dir.trim());
+            let executable = root.join("bin").join("larp.exe");
             let marker = serde_json::json!({
                 "version": tag,
-                "channel": if is_amd { "AMD (larp-amd)" } else { "Windows NVIDIA" }
+                "channel": if is_amd { "AMD (larp-amd)" } else { "Windows NVIDIA" },
+                "exe_sha256": if executable.is_file() { Some(crate::atomic::sha256_file(&executable)?) } else { None }
             });
-            let _ = fs::write(
-                Path::new(cfg_clone.larp_dir.trim()).join(".nexus-larp-release.json"),
-                marker.to_string(),
-            );
+            atomic_write_str(&root.join(".nexus-larp-release.json"), &marker.to_string())?;
         }
         let g = Path::new(cfg_clone.game_dir.trim());
         if g.is_dir() {
@@ -1358,12 +1448,28 @@ pub async fn import_shader_cache_pack_cmd(
 }
 
 #[tauri::command]
-pub fn launch_game_cmd(
+pub async fn launch_game_cmd(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> AppResult<RunningGameStatus> {
     let cfg = state.config.lock().unwrap().clone();
-    launch_game(&app, &state.process, &cfg)
+    let process = state.process.clone();
+    let ui = app.clone();
+    let _ = ui.emit("launch-preparation", ("launch", 0usize, 0usize));
+    let result = tokio::task::spawn_blocking(move || {
+        if cfg.active_project_id == "nexus-vodka" {
+            let project = list_managed_projects().into_iter()
+                .find(|p| p.manifest.id == cfg.active_project_id)
+                .ok_or_else(|| AppError::Validation("Projeto selecionado não encontrado.".into()))?;
+            let version = project.installed_versions.iter()
+                .find(|v| v.tag == cfg.active_project_version)
+                .ok_or_else(|| AppError::Validation("Versão selecionada não instalada.".into()))?;
+            return crate::vodka::launch(&app, &process, &cfg, Path::new(&version.install_dir), &version.tag);
+        }
+        launch_game(&app, &process, &cfg)
+    }).await;
+    let _ = ui.emit("launch-preparation", ("done", 0usize, 0usize));
+    result.map_err(|e| AppError::Process(e.to_string()))?
 }
 
 #[tauri::command]
@@ -1439,33 +1545,12 @@ pub fn sync_discord_rpc_snapshot(
     rpc: &Arc<Mutex<DiscordRpcManager>>,
 ) -> DiscordRpcStatus {
     let running = get_running_status(mgr).running;
-    let val = validate_larp_dir(
-        &cfg.larp_dir,
-        cfg.persistent_data_dir.as_deref(),
-        cfg.persistent_cache_dir.as_deref(),
-    );
-    let profiles = load_profiles();
-    let eff = resolve_effective_settings(cfg, &profiles);
-    let larp_ver = val
-        .build_info
-        .as_ref()
-        .map(|b| b.version.as_str())
-        .unwrap_or("—");
-    let console_lbl = if eff.console.value.eq_ignore_ascii_case("series-x") {
-        "Xbox Series X"
-    } else {
-        "Xbox Series S"
-    };
-    let res_lbl = match eff.resolution.value.as_str() {
-        "1280x720" => "720p",
-        "1664x936" => "936p",
-        "1920x1080" => "1080p",
-        "2560x1440" => "1440p",
-        _ => "Padrão",
-    };
-    let fps_lbl = format!("{} FPS", eff.frame_rate.value);
+    let labels = PRESENCE_LABELS.get_or_init(Default::default).lock().unwrap();
     let mut rpc_guard = rpc.lock().unwrap();
-    rpc_guard.sync_presence(cfg, running, larp_ver, console_lbl, res_lbl, &fps_lbl)
+    if labels.larp_dir != cfg.larp_dir || labels.version.is_empty() {
+        return rpc_guard.sync_presence(cfg, running, "—", "—", "—", "—");
+    }
+    rpc_guard.sync_presence(cfg, running, &labels.version, &labels.console, &labels.resolution, &labels.fps)
 }
 
 #[tauri::command]
@@ -1940,10 +2025,9 @@ pub async fn install_project_release_cmd(
     asset_name: String,
     expected_sha256: Option<String>,
 ) -> AppResult<ManagedProject> {
-    let cfg_larp_dir = state.config.lock().unwrap().larp_dir.clone();
+    ensure_not_running(&state.process)?;
     install_project_release(
         Some(&app),
-        &cfg_larp_dir,
         &project_id,
         &tag,
         &asset_url,
@@ -1951,6 +2035,55 @@ pub async fn install_project_release_cmd(
         expected_sha256.as_deref(),
     )
     .await
+}
+
+/// Explicit user action in the Projects view, separate from the LARP runtime.
+#[tauri::command]
+pub async fn repair_vodka_dependencies_cmd(state: State<'_, AppState>) -> AppResult<()> {
+    let process = state.process.clone();
+    tokio::task::spawn_blocking(move || {
+        let _gate = crate::process::LAUNCH_GATE.lock().unwrap();
+        ensure_not_running(&process)?;
+        let engines = crate::project_manager::engines_install_root();
+        let relative = Path::new("nexus-vodka").join(crate::project_manager::sanitize_slug(crate::vodka::TAG));
+        let path = engines.join(&relative);
+        if path.canonicalize()? != engines.canonicalize()?.join(relative) {
+            return Err(AppError::InvalidPath(path.display().to_string()));
+        }
+        crate::vodka::install_dependencies(&path)
+    }).await.map_err(|e| AppError::Process(e.to_string()))?
+}
+
+#[tauri::command]
+pub fn launch_independent_project_cmd(app: tauri::AppHandle, state: State<'_, AppState>, project_id: String, tag: String) -> AppResult<()> {
+    ensure_not_running(&state.process)?;
+    let project = list_managed_projects().into_iter().find(|p| p.manifest.id == project_id)
+        .ok_or_else(|| AppError::Validation("Projeto desconhecido.".into()))?;
+    let ver = project.installed_versions.iter().find(|v| v.tag == tag)
+        .ok_or_else(|| AppError::Validation("Instalação desconhecida.".into()))?;
+    let dir = Path::new(&ver.install_dir).canonicalize()?;
+    let exe = Path::new(&ver.executable_path).canonicalize()?;
+    let rel = Path::new(&project.manifest.executable_rel_path);
+    if project.manifest.compatibility != "independent" || rel.is_absolute() || !exe.starts_with(&dir)
+        || !exe.is_file() || !exe.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe"))
+        || dir.join(rel).canonicalize()? != exe
+    {
+        return Err(AppError::Validation("Executável independente incompatível com o manifest desta instalação.".into()));
+    }
+    let cwd = if project.manifest.working_dir_mode == "exe_dir" { exe.parent().unwrap_or(&dir) } else { &dir };
+    // Earlier auto-discovery assigned the LARP template to standalone programs.
+    let legacy = ["run", "{game_exe}", "--execute"];
+    let mut cmd = std::process::Command::new(&exe);
+    if project_id == "nexus-vodka" {
+        let cfg = state.config.lock().unwrap().clone();
+        crate::vodka::launch(&app, &state.process, &cfg, &dir, &tag)?;
+        return Ok(());
+    } else if project.manifest.launch_args_template != legacy {
+        cmd.args(&project.manifest.launch_args_template);
+    }
+    let mut child = cmd.current_dir(cwd).envs(&project.manifest.extra_env).spawn()?;
+    std::thread::spawn(move || { let _ = child.wait(); });
+    Ok(())
 }
 
 #[tauri::command]
@@ -1983,14 +2116,41 @@ pub fn activate_project_version_cmd(
             ver.install_dir
         )));
     }
-    if list[idx].manifest.compatibility == "independent"
-        || list[idx].manifest.compatibility == "unknown"
-    {
+    if list[idx].manifest.compatibility == "unknown" {
         return Err(AppError::Validation(
             "Este projeto não usa a estrutura compatível do LARP; configure um perfil/adaptador compatível antes de ativá-lo como runtime principal.".into(),
         ));
     }
 
+    // Independent runtimes (currently Nexus Hybrid/VODKA) are selectable as
+    // the active launcher project, but must not be forced through the LARP
+    // executable/layout validation below. Their own launch adapter validates
+    // the installed executable when the user presses Play.
+    if list[idx].manifest.compatibility == "independent" {
+        if project_id != "nexus-vodka" {
+            return Err(AppError::Validation("Este projeto independente deve ser iniciado pelo seu próprio card.".into()));
+        }
+        crate::vodka::validate_runtime(Path::new(&ver.install_dir))?;
+        list[idx].active_version = Some(tag.clone());
+        let proj_name = list[idx].manifest.name.clone();
+        save_projects_at(&reg, &adapters, &list)?;
+        let mut cfg = state.config.lock().unwrap().clone();
+        cfg.active_project_id = project_id.clone();
+        cfg.active_project_version = tag.clone();
+        cfg.mod_shader_isolate_cache_by_version = true;
+        save_config(&cfg)?;
+        *state.config.lock().unwrap() = cfg;
+        append_launcher_log("INFO", &format!("Ativado runtime independente {tag} do projeto {proj_name} em {}.", ver.install_dir));
+        append_operation_history("update", &format!("Projeto ativado: {proj_name} ({tag})"), "Runtime independente com dados e cache isolados.", true);
+        return get_app_state(state);
+    }
+
+    let dir = Path::new(&ver.install_dir).canonicalize()?;
+    let exe = Path::new(&ver.executable_path).canonicalize()?;
+    if !exe.starts_with(&dir) || crate::larp_install::resolve_runtime_exe(&dir)
+        .and_then(|(p, _)| p.canonicalize().ok()).as_ref() != Some(&exe) {
+        return Err(AppError::Validation("O perfil selecionado não resolve um executável LARP compatível dentro da instalação.".into()));
+    }
     list[idx].active_version = Some(tag.clone());
     let proj_name = list[idx].manifest.name.clone();
     save_projects_at(&reg, &adapters, &list)?;
@@ -1999,9 +2159,9 @@ pub fn activate_project_version_cmd(
     cfg.active_project_id = project_id.clone();
     cfg.active_project_version = tag.clone();
     if project_id == "iceboerg-larp-amd" {
-        cfg.larp_edition = "amd".to_string();
+        cfg.larp_edition = "amd-fork".to_string();
     } else if project_id == "larpcity-larp" {
-        cfg.larp_edition = if crate::hardware::detect_gpu_vendor_fast() == "AMD" {
+        cfg.larp_edition = if tag.to_ascii_lowercase().contains("amd") || fs::read_to_string(dir.join("BUILD.txt")).unwrap_or_default().lines().next().unwrap_or("").to_ascii_lowercase().contains("amd") {
             "amd".to_string()
         } else {
             "nvidia".to_string()
@@ -2036,14 +2196,10 @@ pub fn uninstall_project_version_cmd(
 ) -> AppResult<ManagedProject> {
     ensure_not_running(&state.process)?;
     let cfg = state.config.lock().unwrap().clone();
-    let engines_root = if !cfg.larp_dir.trim().is_empty() {
-        Path::new(cfg.larp_dir.trim())
-            .parent()
-            .map(|p| p.join("engines"))
-            .unwrap_or_else(|| crate::config::app_data_dir().join("engines"))
-    } else {
-        crate::config::app_data_dir().join("engines")
-    };
+    let engines_root = crate::project_manager::engines_install_root();
+    if cfg.active_project_id == project_id && cfg.active_project_version == tag {
+        return Err(AppError::Validation("Ative outra versão antes de remover o runtime em uso.".into()));
+    }
     let reg = crate::config::app_data_dir().join("projects.json");
     let adapters = crate::config::app_data_dir().join("adapters");
     uninstall_project_version_at(&reg, &adapters, &engines_root, &project_id, &tag)

@@ -1,3 +1,4 @@
+import { AssetDiagnostics } from '../components/AssetDiagnostics';
 import { useEffect, useState } from 'react';
 import {
   Activity,
@@ -11,6 +12,7 @@ import {
   ShieldCheck,
   Volume2,
 } from 'lucide-react';
+import { SessionHistory } from '../components/SessionHistory';
 import { StatusBadge } from '../components/ui/StatusBadge';
 import { TelemetryChart, type ChartSeriesPoint } from '../components/ui/TelemetryChart';
 import { ToggleSwitch } from '../components/ui/ToggleSwitch';
@@ -140,6 +142,8 @@ export function DiagnosticsPage({ snapshot, onRefresh, onToast }: DiagnosticsPag
 
   return (
     <div className="space-y-6 w-full">
+      <AssetDiagnostics running={snapshot.running_status.running} />
+      <SessionHistory running={snapshot.running_status.running} />
       {/* Header */}
       <div className="nexus-panel rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-1">
@@ -206,12 +210,12 @@ export function DiagnosticsPage({ snapshot, onRefresh, onToast }: DiagnosticsPag
             {agg?.avg_fps !== null && agg?.avg_fps !== undefined ? `${agg.avg_fps.toFixed(1)} fps` : unavail}
           </div>
           <div className="text-[11px] text-[#A1A1AA] mt-0.5">
-            {agg?.fps_1pct_low ? `1% low: ${agg.fps_1pct_low.toFixed(1)}` : tr('Sem amostras', 'No samples')}
+            {agg?.fps_p1_samples != null ? `${tr('P1 das amostras', 'Sample P1')}: ${agg.fps_p1_samples.toFixed(1)}` : tr('Sem amostras', 'No samples')}
           </div>
         </div>
 
         <div className="nexus-surface rounded-2xl p-4">
-          <div className="text-xs text-[#A1A1AA]">{tr('FPS Apresentado (FG)', 'Presented FPS (FG)')}</div>
+          <div className="text-xs text-[#A1A1AA]">{tr('FPS apresentado estimado (FG)', 'Estimated presented FPS (FG)')}</div>
           <div className="text-xl font-bold text-[#A78BFA] mt-1">
             {agg?.estimated_presented_fps !== null && agg?.estimated_presented_fps !== undefined
               ? `${agg.estimated_presented_fps.toFixed(1)} fps`
@@ -233,7 +237,7 @@ export function DiagnosticsPage({ snapshot, onRefresh, onToast }: DiagnosticsPag
         </div>
 
         <div className="nexus-surface rounded-2xl p-4">
-          <div className="text-xs text-[#A1A1AA]">{tr('Frametime P50 / P95 / P99', 'Frametime P50 / P95 / P99')}</div>
+          <div className="text-xs text-[#A1A1AA]">{tr('Intervalos · P50 / P95 / P99', 'Intervals · P50 / P95 / P99')}</div>
           <div className="text-base font-bold text-white mt-1">
             {agg?.p50_frametime_ms ? `${agg.p50_frametime_ms.toFixed(1)}` : '—'} / {agg?.p95_frametime_ms ? `${agg.p95_frametime_ms.toFixed(1)}` : '—'} / {agg?.p99_frametime_ms ? `${agg.p99_frametime_ms.toFixed(1)} ms` : '—'}
           </div>

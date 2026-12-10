@@ -61,6 +61,8 @@ export function formatUnixDate(sec: number | null | undefined): string {
 }
 
 export const api = {
+  installOptiScaler: () => invoke<void>('install_optiscaler'),
+  optiScaler: (change: [string, string] | null = null) => invoke<Record<string, string> | null>('optiscaler_settings', { change }),
   getAppState: () => invoke<AppSnapshot>('get_app_state'),
   saveLauncherConfig: (newConfig: LauncherConfig) =>
     invoke<AppSnapshot>('save_launcher_config', { newConfig }),
@@ -293,6 +295,9 @@ export const api = {
       assetName,
       expectedSha256: expectedSha256 ?? null,
     }),
+  launchIndependentProject: (projectId: string, tag: string) =>
+    invoke<void>('launch_independent_project_cmd', { projectId, tag }),
+  repairVodkaDependencies: () => invoke<void>('repair_vodka_dependencies_cmd'),
   activateProjectVersion: (projectId: string, tag: string) =>
     invoke<AppSnapshot>('activate_project_version_cmd', { projectId, tag }),
   uninstallProjectVersion: (projectId: string, tag: string) =>

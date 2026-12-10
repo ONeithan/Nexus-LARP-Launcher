@@ -12,6 +12,12 @@
 
 ---
 
+## Novidades da v1.0.12
+
+Em **Gráficos → Geração de quadros**, use **OptiScaler** para controlar o perfil da instalação ativa. Em uma instalação nova, o botão baixa aproximadamente 349 MB dos repositórios oficiais e verifica os dois arquivos por SHA-256. Para usar o perfil OptiFG/XeFG, selecione entrada `upscaler`, saída `xefg` e geração ativada, com o FG interno do LARP desligado. A escolha de qualidade e resolução permanece no perfil gráfico do jogo.
+
+Em **Diagnóstico**, selecione duas sessões para comparar métricas ou exportar o ZIP com logs e resumo. A Central de Atualizações identifica pré-releases instaladas por UPDATE. A versão base exigida pela test1 da NVIDIA é a rc.2.
+
 ## Como Baixar e Usar (Para Jogadores — Sem Código!)
 
 Você **não precisa compilar nada nem instalar Python/Rust/Node**. Siga os 3 passos:
@@ -97,6 +103,9 @@ cargo test
 ---
 
 ## English Version
+
+In v1.0.12, **Graphics → Frame Generation → OptiScaler** installs the verified upstream components or edits the existing profile. **Diagnostics** compares saved sessions and exports their logs. The updater reports installed pre-release tags.
+
 
 > 🇧🇷 [Voltar para o topo em Português](#nexus-larp-launcher)
 

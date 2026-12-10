@@ -1,3 +1,4 @@
+import { runtimeName } from '../lib/runtimeName';
 import { useEffect, useState } from 'react';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import {
@@ -94,6 +95,8 @@ export function HomePage({
     profiles,
     effective_settings: eff,
   } = snapshot;
+  const vodkaSelected = config.active_project_id === 'nexus-vodka';
+  const runtimeReady = vodkaSelected ? Boolean(config.active_project_version) : larp_validation.valid;
 
   const activeProfile =
     profiles.find((p) => p.id === config.active_profile_id) ?? profiles[0] ?? null;
@@ -265,7 +268,7 @@ export function HomePage({
                   : hardware.gpu.vendor === 'AMD'
                   ? 'amd'
                   : 'nvidia';
-              const rawVer = larp_validation.build_info?.version ?? '';
+              const rawVer = vodkaSelected ? config.active_project_version : larp_validation.build_info?.version ?? '';
               const displayVer =
                 !rawVer.trim() || /^(desconhecida|unknown)$/i.test(rawVer.trim())
                   ? tr('desconhecida', 'unknown')
@@ -274,7 +277,7 @@ export function HomePage({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <StatusBadge tone="purple">
-                      LARP {displayVer}
+                      {runtimeName(config.active_project_id)} {displayVer}
                     </StatusBadge>
                     <StatusBadge tone="info">ID {game_validation.title_id}</StatusBadge>
                     <StatusBadge tone={eff.profile_in_sync ? 'success' : 'warning'}>
@@ -430,7 +433,7 @@ export function HomePage({
             ) : (
               <button
                 type="button"
-                disabled={busy || !larp_validation.valid || !game_validation.valid}
+                disabled={busy || !runtimeReady || !game_validation.valid}
                 onClick={handlePlayClick}
                 className="nexus-play-glow flex-1 py-3 rounded-xl text-base font-extrabold tracking-wide text-white flex items-center justify-center gap-2 disabled:opacity-40 cursor-pointer"
               >
@@ -466,7 +469,7 @@ export function HomePage({
             </button>
           </div>
 
-          {(!larp_validation.valid || !game_validation.valid) && (
+          {(!runtimeReady || !game_validation.valid) && (
             <div className="rounded-xl border border-[#FBBF24]/40 bg-[#FBBF24]/10 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex items-start gap-2 text-[#FDE68A] min-w-0 flex-1">
                 <AlertTriangle className="w-4 h-4 text-[#FBBF24] shrink-0 mt-0.5" />
@@ -982,6 +985,10 @@ export function HomePage({
                 ) : updateState.error ? (
                   <span className="text-[#A1A1AA]">
                     {tr('Sem conexão no momento para checar updates.', 'Unable to reach GitHub right now.')}
+                  </span>
+                ) : !updateState.latestStable ? (
+                  <span className="text-[#D4D4D8]">
+                    {tr('Sem versão estável disponível para comparação.', 'No stable release available for comparison.')}
                   </span>
                 ) : (
                   <span className="text-[#D4D4D8]">

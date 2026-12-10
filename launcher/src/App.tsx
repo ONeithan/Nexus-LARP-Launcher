@@ -1,3 +1,4 @@
+import { runtimeName } from './lib/runtimeName';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { FirstRunWizard } from './components/FirstRunWizard';
@@ -52,7 +53,6 @@ const ROUTES_ORDER: NavRoute[] = [
   'controls',
   'mods',
   'profiles',
-  'projects',
   'saves',
   'cache',
   'updates',
@@ -81,6 +81,13 @@ export default function App() {
   const [wizardDismissed, setWizardDismissed] = useState(false);
   const [whatsNewOpen, setWhatsNewOpen] = useState(false);
   const whatsNewDismissedRef = useRef(false);
+  const [prep, setPrep] = useState<[string, number, number] | null>(null);
+  useEffect(() => {
+    const subscription = listen<[string, number, number]>('launch-preparation', ({payload}) => {
+      setPrep(payload[0] === 'done' ? null : payload);
+    });
+    return () => { void subscription.then(stop => stop()); };
+  }, []);
   const [bgJob, setBgJob] = useState<BackgroundJobProgress | null>(null);
 
   useEffect(() => {
@@ -233,9 +240,9 @@ export default function App() {
         .getRunningStatus()
         .then((rs) => {
           setSnapshot((prev) => (prev ? { ...prev, running_status: rs } : prev));
+          if (!rs.running && !document.hidden) refreshControllersOnly();
         })
         .catch(() => {});
-      refreshControllersOnly();
     }, 3500);
 
     return () => {
@@ -406,6 +413,9 @@ export default function App() {
         e.preventDefault();
         const idx = Number(e.key) - 1;
         if (ROUTES_ORDER[idx]) setRoute(ROUTES_ORDER[idx]);
+      } else if (e.altKey && e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        setRoute('projects');
       } else if (e.altKey && e.key === '0') {
         e.preventDefault();
         setRoute('settings');
@@ -430,6 +440,18 @@ export default function App() {
     },
     [],
   );
+
+  const startAppliedRef = useRef(false);
+  useEffect(() => {
+    if (!snapshot || startAppliedRef.current) return;
+    startAppliedRef.current = true;
+    if (snapshot.config.start_in_game_picture && !snapshot.config.room_mode_enabled) {
+      api
+        .saveLauncherConfig({ ...snapshot.config, room_mode_enabled: true })
+        .then(setSnapshot)
+        .catch(() => {});
+    }
+  }, [snapshot]);
 
   if (!snapshot) {
     return (
@@ -483,18 +505,6 @@ export default function App() {
     }
   }
 
-  const startAppliedRef = useRef(false);
-  useEffect(() => {
-    if (!snapshot || startAppliedRef.current) return;
-    startAppliedRef.current = true;
-    if (snapshot.config.start_in_game_picture && !snapshot.config.room_mode_enabled) {
-      api
-        .saveLauncherConfig({ ...snapshot.config, room_mode_enabled: true })
-        .then(setSnapshot)
-        .catch(() => {});
-    }
-  }, [snapshot]);
-
   async function toggleRoomMode(goRoute?: NavRoute) {
     if (!snapshot) return;
     try {
@@ -536,7 +546,8 @@ export default function App() {
       }`}
     >
       <TitleBar
-        larpVersion={larpVer}
+        runtimeName={runtimeName(snapshot.config.active_project_id)}
+        larpVersion={snapshot.config.active_project_id === 'nexus-vodka' ? snapshot.config.active_project_version : larpVer}
         availableUpdateTag={availableUpdateTag}
         launcherUpdateVersion={launcherUpdate?.update_available ? launcherUpdate.latest_version : null}
         onApplyLauncherUpdate={() =>
@@ -812,6 +823,17 @@ export default function App() {
       />
       <WhatsNewModal open={whatsNewOpen} onClose={handleCloseWhatsNew} />
 
+      {prep && (
+        <div role="status" className="fixed top-16 left-1/2 -translate-x-1/2 z-50 nexus-panel rounded-xl px-5 py-3 text-sm shadow-xl">
+          {prep[0] === 'files' ? (isEn
+            ? `Preparing cache · ${prep[1]} / ${prep[2]} files · ${prep[2]-prep[1]} remaining`
+            : `Preparando cache · ${prep[1]} / ${prep[2]} arquivos · faltam ${prep[2]-prep[1]}`)
+            : prep[0] === 'scan' ? (isEn ? 'Checking missing cache files…' : 'Contando arquivos que faltam no cache…')
+            : prep[0] === 'starting' ? (isEn ? 'Starting game…' : 'Iniciando o jogo…')
+            : (isEn ? 'Preparing launch…' : 'Preparando a inicialização…')}
+          {prep[0] === 'files' && prep[2] > 0 && <progress className="block w-full mt-2" value={prep[1]} max={prep[2]} />}
+        </div>
+      )}
       {/* Indicador flutuante de auto-atualização do Nexus LARP Launcher */}
       {launcherUpdateProgress && (
         <div className="fixed bottom-4 right-4 z-50 w-80 nexus-panel rounded-2xl p-3.5 border border-emerald-400/50 shadow-2xl space-y-1.5">

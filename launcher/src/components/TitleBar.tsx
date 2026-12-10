@@ -5,6 +5,7 @@ import { CURRENT_LAUNCHER_VERSION } from './WhatsNewModal';
 
 interface TitleBarProps {
   larpVersion: string;
+  runtimeName?: string;
   availableUpdateTag?: string | null;
   launcherUpdateVersion?: string | null;
   onApplyLauncherUpdate?: () => void;
@@ -20,6 +21,7 @@ interface TitleBarProps {
 
 export function TitleBar({
   larpVersion,
+  runtimeName = 'LARP',
   availableUpdateTag,
   launcherUpdateVersion,
   onApplyLauncherUpdate,
@@ -77,7 +79,7 @@ export function TitleBar({
           </button>
         )}
         <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-[#8B5CF6]/15 text-[#A78BFA] border border-[#8B5CF6]/30 shrink-0">
-          LARP {displayVer}
+          {runtimeName} {displayVer}
         </span>
 
         {availableUpdateTag && onGoUpdates && (

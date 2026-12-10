@@ -1,0 +1,16 @@
+--- a/crates/larp-gpu/src/pipeline/make.rs
++++ b/crates/larp-gpu/src/pipeline/make.rs
+@@ -650,6 +650,13 @@
+ /// The host pipeline if it is made (or is made within the frame's budget);
+ /// queues it on first use.
+ pub(crate) fn ready(p: &Arc<Pending>) -> Option<&HostPipeline> {
++    // Repeated draws can share this immutable result. A warmed object can
++    // already be resident on its first draw, which must still record history.
++    if p.asked.load(Ordering::Relaxed) != u64::MAX
++        && let Some(made) = p.made.get()
++    {
++        return made.as_ref();
++    }
+     let frame = crate::frame::current();
+     if p.asked.load(Ordering::Relaxed) == u64::MAX
+         && p.asked.compare_exchange(u64::MAX, frame, Ordering::Relaxed, Ordering::Relaxed).is_ok()

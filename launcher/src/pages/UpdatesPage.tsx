@@ -16,7 +16,7 @@ import { StatusBadge } from '../components/ui/StatusBadge';
 import { CURRENT_LAUNCHER_VERSION } from '../components/WhatsNewModal';
 import { useI18n } from '../i18n';
 import { api, formatBytes, formatError } from '../lib/tauri';
-import { compareBaseSemver, compareSemver, isNewerVersion } from '../lib/version';
+import { compareBaseSemver, compareSemver, isNewerVersion, parseSemver } from '../lib/version';
 import type {
   AppSnapshot,
   LarpEditionChannel,
@@ -63,7 +63,11 @@ export function UpdatesPage({
   const [busyAction, setBusyAction] = useState(false);
   const [uninstallOpen, setUninstallOpen] = useState(false);
 
-  const installedVer = snapshot.larp_validation.build_info?.version ?? '';
+  const detected = snapshot.larp_validation.build_info;
+  const binaryMismatch = detected?.sha256_matches === false;
+  const installedVer = snapshot.larp_validation.larp_exe_exists && !binaryMismatch
+    ? detected?.version ?? ''
+    : '';
   const isUnknownInstalled =
     !installedVer.trim() || /^(desconhecida|unknown|—|-)$/i.test(installedVer.trim());
   const { releases, latestStable, checking } = updateState;
@@ -108,7 +112,7 @@ export function UpdatesPage({
     const hostVendor = snapshot.hardware.gpu.vendor;
     return releases
       .filter((r) => {
-        if (!r.prerelease) return true;
+        if (!r.prerelease || r.tag_name === installedVer) return true;
         if (showPrereleases || isAnyAmdChannel) return true;
         // Pacotes AMD e Linux oficiais são publicados como pre-release no GitHub:
         // exibimos automaticamente quando o filtro "Mostrar AMD/Linux" está ativo ou na GPU AMD do usuário.
@@ -124,7 +128,7 @@ export function UpdatesPage({
         return false;
       })
       .sort((a, b) => compareSemver(b.tag_name, a.tag_name));
-  }, [releases, showPrereleases, showIncompatible, snapshot.hardware.gpu.vendor, isAnyAmdChannel]);
+  }, [releases, installedVer, showPrereleases, showIncompatible, snapshot.hardware.gpu.vendor, isAnyAmdChannel]);
 
   const newerOrInstalledReleases = useMemo(() => {
     if (isUnknownInstalled) return visibleReleases;
@@ -374,15 +378,19 @@ export function UpdatesPage({
             <h2 className="text-xl font-bold text-[#F4F4F5]">
               {tr('Central de Atualizações do LARP', 'LARP Updates Center')}
             </h2>
-            <StatusBadge tone="purple">
+            <StatusBadge tone={binaryMismatch ? 'warning' : 'purple'}>
               {tr('Instalado', 'Installed')}:{' '}
-              {isUnknownInstalled ? tr('Não identificado', 'Not detected') : installedVer}
+              {binaryMismatch
+                ? tr('Executável difere do manifesto', 'Executable differs from manifest')
+                : isUnknownInstalled ? tr('Não identificado', 'Not detected') : installedVer}
             </StatusBadge>
             {latestStable && !isUnknownInstalled && (
               <StatusBadge tone={hasNewerStable ? 'warning' : 'success'}>
                 {hasNewerStable
                   ? `${tr('Nova versão disponível', 'New version available')}: ${latestStable.tag_name}`
-                  : tr('Atualizado com a última estável', 'Up to date with latest stable')}
+                  : parseSemver(installedVer)?.pre
+                    ? tr('Pré-lançamento instalado', 'Pre-release installed')
+                    : tr('Atualizado com a última estável', 'Up to date with latest stable')}
               </StatusBadge>
             )}
           </div>
@@ -535,6 +543,11 @@ export function UpdatesPage({
       )}
 
       {/* Novas versões e versão atual */}
+      {!checking && updateState.lastCheckedAt !== null && !updateState.error && releases.length === 0 && (
+        <div className="nexus-panel rounded-2xl p-5 text-sm text-[#D4D4D8]" role="status">
+          {tr('O repositório não retornou releases. A instalação local e os snapshots abaixo continuam disponíveis. Tente Verificar GitHub novamente mais tarde.', 'The repository returned no releases. Your local installation and snapshots below remain available. Try Check GitHub again later.')}
+        </div>
+      )}
       <div className="space-y-4">
         {newerOrInstalledReleases.map(renderReleaseCard)}
       </div>

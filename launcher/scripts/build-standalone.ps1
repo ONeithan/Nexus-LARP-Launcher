@@ -1,5 +1,6 @@
 param(
-  [string]$OutDir = ""
+  [string]$OutDir = "",
+  [string]$HydraPackage = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -8,6 +9,14 @@ $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $launcherDir = Split-Path -Parent $scriptDir
 $repoRoot = Split-Path -Parent $launcherDir
 $standaloneDir = Join-Path $launcherDir "standalone-exe"
+$hydraZip = Join-Path $standaloneDir "hydra.zip"
+if ($HydraPackage) {
+  if ((Get-FileHash -LiteralPath $HydraPackage).Hash -ne "00B91D798E450872187624C591AC8B72AA98DBC31C4EBE8D9D524EA39DA9D7FB") { throw "Pacote Hydra v12 divergente." }
+  if ((Resolve-Path $HydraPackage).Path -ne $hydraZip) { Copy-Item -LiteralPath $HydraPackage -Destination $hydraZip -Force }
+}
+if (!(Test-Path -LiteralPath $hydraZip) -or (Get-FileHash -LiteralPath $hydraZip).Hash -ne "00B91D798E450872187624C591AC8B72AA98DBC31C4EBE8D9D524EA39DA9D7FB") {
+  throw "Para recompilar a v12, use -HydraPackage com o Nexus-Hydra-runtime.zip dos assets da release."
+}
 $payloadZip = Join-Path $standaloneDir "payload.zip"
 
 $tauriTargetDir = if ($env:CARGO_TARGET_DIR) {
@@ -47,17 +56,14 @@ Compress-Archive -Path $coreExe, $wv2Dll -DestinationPath $payloadZip -Compressi
 Write-Host "[3/3] Compiling standalone Nexus-LARP-Launcher.exe..."
 Push-Location $standaloneDir
 try {
-  cargo build --release
+  # Windows treats both executable names as the same file; isolate wrapper and Tauri targets.
+  $standaloneTargetDir = Join-Path (Split-Path -Parent $tauriTargetDir) "nexus-larp-standalone-target"
+  cargo build --release --target-dir $standaloneTargetDir
   if ($LASTEXITCODE -ne 0) { throw "standalone cargo build failed with exit code $LASTEXITCODE" }
 } finally {
   Pop-Location
 }
 
-$standaloneTargetDir = if ($env:CARGO_TARGET_DIR) {
-  $env:CARGO_TARGET_DIR
-} else {
-  Join-Path $standaloneDir "target"
-}
 $builtExe = Join-Path $standaloneTargetDir "release\Nexus-LARP-Launcher.exe"
 
 if (-not (Test-Path -LiteralPath $builtExe)) { throw "Missing $builtExe" }

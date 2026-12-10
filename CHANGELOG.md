@@ -1,5 +1,13 @@
 # Changelog — Nexus LARP Launcher
 
+## [1.0.12] — 2026-12-09
+
+- **Gráficos → Geração de quadros** permite instalar OptiScaler e Streamline dos projetos oficiais ou editar o perfil já existente. A instalação verifica SHA-256. O painel controla upscaler DX12, entrada, saída, HUD Fix, ativação e menu Insert.
+- **Atualizações** identifica a tag instalada após pacotes incrementais, inclusive quando o manifesto da base tem outra versão. O instalador verifica a base exigida pelo teste NVIDIA rc.3-test1.
+- **Diagnóstico** arquiva logs de sessões, oferece comparação lado a lado e exporta o ZIP selecionado. O inventário local lê cabeçalhos DDS e assinaturas RPF e procura referências aos arquivos no log.
+- O launcher inicia o processo do jogo com o feedback de espera do Windows desativado. A análise de streaming reutiliza resultados enquanto os logs continuam idênticos.
+- O relatório de benchmark distingue intervalos do motor de capturas por quadro. As validações de fluidez e integridade visual exigem sessões comparáveis em gameplay.
+
 Consulte o histórico técnico detalhado e as seções separadas por motor, launcher e limitações em [`docs/CHANGELOG.md`](docs/CHANGELOG.md).
 
 ## [1.0.11] (Canal Experimental `v1.3.0-exp.1` PR `#2811`, Auditoria Técnica `v1.0.10`, Modo Game Picture, Multi-Monitor, Cursor/Foco & 100% `en-US`) - 2026-12-09
@@ -12,7 +20,7 @@ Consulte o histórico técnico detalhado e as seções separadas por motor, laun
 - **UX, Modo Game Picture, Seletor de Monitor & `en-US` 100% (`GamePictureMode.tsx`, `SettingsPage.tsx`, `HomePage.tsx`, `ModsPage.tsx`, `check-i18n.mjs`):**
   - Novo **Modo Game Picture** fullscreen 100% navegável via controle (D-Pad/LB/RB/A/B), seletores independentes de monitor para **Launcher**, **Jogo** e **Game Picture** com fallback para monitor primário, abertura sempre maximizada (`always_start_maximized`), escopo visual limpo AMD vs NVIDIA em **Mods**, cards de atualização LARP + Launcher na Home e **100% `en-US`** validado (`MISSING_IN_EN=0`, `UNTRANSLATED_TSX_HITS=0`).
 - **Status In-Game & Próximo Passo:** Build entregue como **`v1.0.11`** mantendo transparência técnica: a meta de **30 FPS base reais** continua pendente de validação A/B dentro do jogo comparando `v1.3.0` vs `v1.3.0-exp.1` (matriz `2376/2700/3000/3200 MB` em [`docs/BENCHMARK_PROTOCOL_V11.md`](docs/BENCHMARK_PROTOCOL_V11.md)).
-- **Entrega final em `dist's/v1.0.11/`**: **`Nexus-LARP-Launcher.exe`** (`9.017.344` bytes · SHA-256 `f5ac69404b04b3baa8995121d2380d9868d0131db39640c3bfdf5475b01daff3`) + **`SHA256SUMS.txt`**.
+- **Entrega final em `dist's/v1.0.11/`**: **`Nexus-LARP-Launcher.exe`** (`9.017.856` bytes · SHA-256 `9705255975f5a97f05e869f48690440e9670863c717f06bb52ff85918e01fa23`) + **`SHA256SUMS.txt`**.
 
 ## [1.0.10] (Nexus Adaptive Streaming, Nexus Project Manager, Hardware Intelligence & Failure Forensics) - 2026-12-09
 - **Correção de Texturas Ausentes Pós-Prólogo & Super-Sampling (`adaptive_streaming.rs`, `effective_settings.rs`, `config.rs`, `mods.rs`, `HomePage.tsx`, `ModsPage.tsx`):**

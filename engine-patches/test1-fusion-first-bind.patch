@@ -1,0 +1,67 @@
+--- a/crates/larp-gpu/src/pipeline/make.rs
++++ b/crates/larp-gpu/src/pipeline/make.rs
+@@ -620,6 +620,31 @@
+ /// Pipelines queued and not made yet (for the frame line).
+ pub(crate) fn waiting() -> u64 {
+     WAITING.load(Ordering::Relaxed)
++}
++
++/// Recording can precede replay. Give a bounded number of newly bound
++/// graphics pipelines a worker head start without changing draw semantics.
++const FIRST_BIND_LIMIT: u32 = 128;
++static FIRST_BIND_COUNT: AtomicU32 = AtomicU32::new(0);
++
++fn reserve_first_bind(count: &AtomicU32) -> bool {
++    count.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
++        (n < FIRST_BIND_LIMIT).then(|| n + 1)
++    }).is_ok()
++}
++
++pub(super) fn first_bind(p: &Arc<Pending>) {
++    if p.made.get().is_some() || p.computes() || !PHASES_DONE.load(Ordering::Relaxed)
++        || !keep_drawn_pipelines_enabled() || !workers()
++        || FIRST_BIND_COUNT.load(Ordering::Relaxed) >= FIRST_BIND_LIMIT {
++        return;
++    }
++    refresh_drawn_commit_guard();
++    if DRAWN_COMMIT_LOW.load(Ordering::Relaxed) || !reserve_first_bind(&FIRST_BIND_COUNT) {
++        return;
++    }
++    p.world.store(true, Ordering::Relaxed);
++    start(p, REQUESTED);
+ }
+ 
+ /// The host pipeline if it is made (or is made within the frame's budget);
+@@ -2583,6 +2608,18 @@
+     use super::*;
+ 
+     #[test]
++    fn first_bind_reservations_stay_bounded_across_threads() {
++        let count = AtomicU32::new(0);
++        std::thread::scope(|scope| {
++            let threads: Vec<_> = (0..8).map(|_| scope.spawn(|| {
++                (0..256).filter(|_| reserve_first_bind(&count)).count()
++            })).collect();
++            assert_eq!(threads.into_iter().map(|t| t.join().unwrap()).sum::<usize>(), FIRST_BIND_LIMIT as usize);
++        });
++        assert!(!reserve_first_bind(&count));
++    }
++
++    #[test]
+     fn the_world_load_marks_at_most_its_cap_and_none_when_commit_is_low() {
+         assert!(world_load_may_mark(0, false));
+         assert!(world_load_may_mark(WORLD_LOAD_MAX - 1, false));
+--- a/crates/larp-gpu/src/pipeline.rs
++++ b/crates/larp-gpu/src/pipeline.rs
+@@ -571,9 +571,10 @@
+         return;
+     }
+     let p = pipeline(this);
+-    if p.bound.swap(true, std::sync::atomic::Ordering::Relaxed) {
++    if p.bound.load(std::sync::atomic::Ordering::Relaxed) || p.bound.swap(true, std::sync::atomic::Ordering::Relaxed) {
+         return;
+     }
++    make::first_bind(&p.host);
+     let frame = crate::frame::current();
+     for shader in &p.shaders {
+         tracing::trace!(pipeline = ?this, frame, stage = shader.stage, size = shader.container.len(), hash = %shader.hash, "pipeline: first bind");

@@ -110,6 +110,12 @@ struct GhRelease {
 
 pub fn parse_sha256_table(body: &str) -> std::collections::HashMap<String, String> {
     let mut map = std::collections::HashMap::new();
+    // Standard sha256sum output, including fenced/inline release notes.
+    if let Ok(re_sum) = Regex::new(r"(?m)^\s*`?([0-9a-fA-F]{64})\s+\*?([^\s`]+\.zip)\s*`?\s*$") {
+        for cap in re_sum.captures_iter(body) {
+            map.insert(cap[2].to_string(), cap[1].to_lowercase());
+        }
+    }
     // 1. Formato Markdown tabela (v1.2.x): | `file.zip` | 127 MB | `HEX64` |
     if let Ok(re_md) = Regex::new(r"`([^`]+\.zip)`[^`\n]*\|[^`\n]*\|[^`\n]*`([0-9a-fA-F]{64})`") {
         for cap in re_md.captures_iter(body) {
@@ -666,6 +672,29 @@ pub fn find_larp_source_root(extracted_dir: &Path) -> Option<PathBuf> {
     None
 }
 
+// This Windows NVIDIA hotfix contains only the executable. Its base shaders,
+// scripts and bundled dependencies must come from the corresponding rc.2.
+fn validate_test1_base(source: &Path, installed: &Path) -> AppResult<()> {
+    let note = fs::read_to_string(source.join("TEST-BUILD.txt")).unwrap_or_default();
+    if !note.lines().next().unwrap_or_default().contains("v1.3.1-rc.3-test1") {
+        return Ok(());
+    }
+    let base = fs::read_to_string(installed.join("BUILD.txt")).unwrap_or_default();
+    let executable = installed.join("bin").join("larp.exe");
+    if base.lines().next().unwrap_or_default().starts_with("LarpCity v1.3.1-rc.2 - Windows NVIDIA ") && executable.is_file() {
+        let digest = crate::atomic::sha256_file(&executable)?;
+        if matches!(digest.as_str(),
+            "c91dc36a493c487f9c0f6ca17238051f5ddc4ba54823ab0f1bd200dba6668c5f" |
+            "5a7be57c84856e824aafc5548e96465d745c50f70f0a83334598e24c07f5e3d5"
+        ) {
+            return Ok(());
+        }
+    }
+    Err(AppError::Validation(
+        "Instale primeiro o pacote oficial v1.3.1-rc.2 Windows NVIDIA. A test1 depende dos shaders e scripts dessa base.".into()
+    ))
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn apply_prepared_update_with_progress(
     app: Option<&tauri::AppHandle>,
@@ -696,13 +725,13 @@ pub fn apply_prepared_update_with_progress(
         AppError::Validation("Pacote extraído não contém bin\\larp.exe válido.".into())
     })?;
 
+    validate_test1_base(&source_root, larp_dir)?;
     fs::create_dir_all(larp_dir)?;
     let dst_bin = larp_dir.join("bin");
     let src_bin = source_root.join("bin");
     let is_full_bundle = src_bin.join("dlss").is_dir()
         || src_bin.join("fsr").is_dir()
-        || src_bin.join("D3D12").is_dir()
-        || src_bin.join("shader-replace").is_dir();
+        || src_bin.join("D3D12").is_dir();
     let is_fresh_install = !dst_bin.join("larp.exe").is_file();
 
     if is_fresh_install && !is_full_bundle {
@@ -755,6 +784,7 @@ pub fn apply_prepared_update_with_progress(
             copy_dir_recursive(&larp_dir.join("bin"), &snap_dir.join("bin"))?;
         }
         for f in [
+            ".nexus-larp-release.json",
             "BUILD.txt",
             "README.txt",
             "configure.cmd",
@@ -872,6 +902,12 @@ pub fn restore_rollback(larp_dir: &Path, snapshot_id: &str) -> AppResult<()> {
         fs::remove_dir_all(&dst_bin)?;
     }
     copy_dir_recursive(&snap_dir.join("bin"), &dst_bin)?;
+    let marker = ".nexus-larp-release.json";
+    if snap_dir.join(marker).is_file() {
+        fs::copy(snap_dir.join(marker), larp_dir.join(marker))?;
+    } else if larp_dir.join(marker).exists() {
+        fs::remove_file(larp_dir.join(marker))?;
+    }
 
     for f in [
         "BUILD.txt",
@@ -1239,7 +1275,7 @@ mod tests {
         fs::create_dir_all(data.join("7952987A").join("saves")).unwrap();
         fs::write(data.join("7952987A").join("saves").join("slot.bin"), b"SAVE_OK").unwrap();
 
-        fs::create_dir_all(extracted.join("Larp").join("bin")).unwrap();
+        fs::create_dir_all(extracted.join("Larp/bin/shader-replace")).unwrap();
         fs::write(extracted.join("Larp").join("bin").join("larp.exe"), b"NEW_EXE").unwrap();
         fs::write(extracted.join("Larp").join("BUILD.txt"), "larp v1.2.4 (Windows NVIDIA UPDATE)\n").unwrap();
 
@@ -1260,6 +1296,18 @@ mod tests {
         assert!(Path::new(&snap.path).join("bin").join("larp.exe").is_file());
 
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn test1_rejects_the_old_base_even_when_its_marker_claims_test1() {
+        let temp = std::env::temp_dir().join(format!("nexus-test1-base-{}", std::process::id()));
+        let source = temp.join("source");
+        fs::create_dir_all(&source).unwrap();
+        fs::write(source.join("TEST-BUILD.txt"), "LarpCity v1.3.1-rc.3-test1 (Windows NVIDIA)").unwrap();
+        fs::write(temp.join("BUILD.txt"), "LarpCity v1.3.0 - Windows NVIDIA (FULL)").unwrap();
+        fs::write(temp.join(".nexus-larp-release.json"), r#"{"version":"v1.3.1-rc.3-test1"}"#).unwrap();
+        assert!(validate_test1_base(&source, &temp).is_err());
+        fs::remove_dir_all(temp).unwrap();
     }
 
     #[test]

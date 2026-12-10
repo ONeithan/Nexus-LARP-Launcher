@@ -9,12 +9,29 @@ interface WhatsNewModalProps {
   onClose: () => void;
 }
 
-export const CURRENT_LAUNCHER_VERSION = '1.0.11';
+export const CURRENT_LAUNCHER_VERSION = '1.0.12';
 
 export function WhatsNewModal({ open, onClose }: WhatsNewModalProps) {
   const { tr } = useI18n();
   const [showPrevious, setShowPrevious] = useState(false);
 
+  const itemsV1012 = [
+    {
+      badge: tr('Diagnóstico', 'Diagnostics'),
+      title: tr('Histórico e pressão de memória de vídeo', 'Session history and video memory pressure'),
+      desc: tr('Compare sessões e exporte os logs. Em placas de até 8 GB, o modo adaptativo considera quedas persistentes junto ao limite de VRAM ao preparar a próxima sessão.', 'Compare sessions and export logs. On cards up to 8 GB, adaptive mode considers sustained drops near the VRAM budget when preparing the next session.'),
+    },
+    {
+      badge: 'OptiScaler',
+      title: tr('Geração de quadros no launcher', 'Frame generation in the launcher'),
+      desc: tr('Em Gráficos, instale o OptiScaler ou ajuste a instalação existente. Escolha upscaler, entrada, saída e HUD Fix antes de jogar.', 'Under Graphics, install OptiScaler or configure your existing setup. Select the upscaler, input, output and HUD Fix before starting the game.'),
+    },
+    {
+      badge: tr('Atualizações', 'Updates'),
+      title: tr('Versão instalada após atualização incremental', 'Installed version after an incremental update'),
+      desc: tr('A Central identifica pacotes de teste mesmo quando o BUILD.txt pertence à versão de base.', 'Updates identifies test packages even when BUILD.txt belongs to the base release.'),
+    },
+  ];
   const itemsV1011 = [
     {
       badge: 'v1.0.11 · Canal Experimental + Auditoria Técnica',
@@ -70,7 +87,7 @@ export function WhatsNewModal({ open, onClose }: WhatsNewModalProps) {
         </div>
 
         <div className="space-y-2.5 max-h-[340px] overflow-y-auto pr-1">
-          {itemsV1011.map((item) => (
+          {itemsV1012.map((item) => (
             <div
               key={item.title}
               className="rounded-xl bg-[#09090F] border border-white/10 p-3.5 space-y-1 text-xs"
@@ -94,11 +111,12 @@ export function WhatsNewModal({ open, onClose }: WhatsNewModalProps) {
             className="text-xs text-[#A78BFA] hover:underline flex items-center gap-1"
           >
             {showPrevious ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-            {tr('Ver novidades anteriores (v1.0.10 a v1.0.1)', 'View earlier highlights (v1.0.10 through v1.0.1)')}
+            {tr('Ver novidades anteriores (v1.0.11 a v1.0.1)', 'View earlier highlights (v1.0.11 through v1.0.1)')}
           </button>
           {showPrevious && (
             <div className="mt-2 space-y-1.5 text-[11px] text-[#A1A1AA] bg-[#09090F] rounded-xl p-3 border border-white/10">
               <div>
+                {itemsV1011.map(item => <p key={item.title}>{item.title}</p>)}
                 <strong className="text-white">v1.0.10:</strong>{' '}
                 {tr(
                   'Nexus Adaptive Streaming (--stream-budget), Nexus Project Manager & Adaptadores JSON, Failure Intelligence, separação FPS Base vs FG, DXGI WDDM/Flex Mode/PCIe e Modos Original / Optimized / Research.',

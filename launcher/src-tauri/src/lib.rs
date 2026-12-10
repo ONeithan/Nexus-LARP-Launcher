@@ -1,5 +1,10 @@
+#[cfg(windows)]
+mod game_spawn;
+mod sessions;
+pub use sessions::archive_saved_logs;
 pub mod adaptive_streaming;
 pub mod atomic;
+pub mod asset_diagnostics;
 pub mod cache;
 pub mod commands;
 pub mod config;
@@ -15,11 +20,13 @@ pub mod larp_install;
 pub mod launcher_updater;
 pub mod mods;
 pub mod process;
+mod preview_telemetry;
 pub mod profiles;
 pub mod project_manager;
 pub mod saves;
 pub mod storage_migration;
 pub mod updater;
+pub mod vodka;
 
 use tauri::Manager;
 
@@ -131,7 +138,7 @@ pub fn run() {
         std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", wv_dir);
     }
 
-    config::append_launcher_log("INFO", "Nexus LARP Launcher v1.0.11 iniciado.");
+    config::append_launcher_log("INFO", "Nexus LARP Launcher v1.0.12 iniciado.");
     let app_state = commands::init_app_state();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -184,11 +191,16 @@ pub fn run() {
             commands::inspect_storage_migration_cmd,
             commands::execute_storage_migration_cmd,
             commands::rollback_storage_migration_cmd,
+            sessions::list_game_sessions,
+            sessions::export_game_session,
             commands::get_controllers_status_cmd,
             commands::poll_controller_live_cmd,
             commands::test_controller_vibration_cmd,
             commands::get_graphics_schema_cmd,
             commands::read_all_ini_settings,
+            asset_diagnostics::inspect_game_assets,
+            commands::optiscaler_settings,
+            commands::install_optiscaler,
             commands::save_graphics_settings,
             commands::reset_all_graphics_defaults,
             commands::save_controls_settings,
@@ -257,7 +269,9 @@ pub fn run() {
             commands::remove_managed_project_cmd,
             commands::fetch_project_releases_cmd,
             commands::install_project_release_cmd,
+            commands::repair_vodka_dependencies_cmd,
             commands::activate_project_version_cmd,
+            commands::launch_independent_project_cmd,
             commands::uninstall_project_version_cmd,
             commands::export_adapter_manifest_cmd,
             commands::import_adapter_manifest_cmd,

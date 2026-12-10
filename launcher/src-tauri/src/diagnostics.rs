@@ -58,7 +58,7 @@ pub struct TelemetryAggregates {
     #[serde(default)]
     pub p99_frametime_ms: Option<f64>,
     #[serde(default)]
-    pub fps_1pct_low: Option<f64>,
+    pub fps_p1_samples: Option<f64>,
     #[serde(default)]
     pub estimated_presented_fps: Option<f64>,
     pub peak_vram_mb: Option<u64>,
@@ -620,18 +620,18 @@ pub fn analyze_logs(
             ));
         }
         if let Some(rpm) = telemetry.streamed_metrics.refusals_per_minute {
-            facts.push(format!("Taxa observada na sessão: ~{rpm:.0} eventos/min."));
+            facts.push(format!("Taxa no último intervalo registrado: ~{rpm:.0} eventos/min."));
         }
         findings.push(DiagnosticFinding {
             id: "streamed-memory-refusals".into(),
             severity: "info".into(),
             status: "info".into(),
-            status_label: "Comportamento normal em 8 GB VRAM".into(),
+            status_label: "Orçamento de streaming observado".into(),
             category: "vram".into(),
             title: format!("Controle de orçamento de streaming ({refusals} recusas)"),
             observed_facts: facts.clone(),
             hypotheses: vec![
-                "Não é um erro fatal nem indica travamento: é o mecanismo proposital do `larp_gpu::pager` evitando estourar os 8 GB de VRAM para a RAM do sistema (spill via PCIe) e prevenindo DXGI_ERROR_DEVICE_REMOVED.".into(),
+                "O contador inclui tentativas repetidas. Compare a margem de VRAM e as esperas da GPU no mesmo intervalo para investigar travamentos.".into(),
             ],
             recommendations: vec![
                 "Comportamento esperado em GPUs de 8 GB de VRAM. Enquanto recusado, o jogo reduz temporariamente nível de LOD/mip. Trade-off: aumentar `--stream-budget` reduz pop-in mas aumenta risco de TDR/spill; diminuir evita pressão de VRAM com possível pop-in adicional.".into(),
@@ -1135,7 +1135,7 @@ pub fn extract_telemetry(text: &str, on_disk_blob_files: Option<u64>) -> LogTele
     let sample_count = samples.len();
     let session_duration_sec = samples.last().map(|s| s.elapsed_sec);
 
-    let (avg_fps, min_fps, max_fps, p95_frametime_ms, p50_frametime_ms, p99_frametime_ms, fps_1pct_low) = if samples.is_empty() {
+    let (avg_fps, min_fps, max_fps, p95_frametime_ms, p50_frametime_ms, p99_frametime_ms, fps_p1_samples) = if samples.is_empty() {
         (None, None, None, None, None, None, None)
     } else {
         let sum_fps: f64 = samples.iter().map(|s| s.fps).sum();
@@ -1220,7 +1220,11 @@ pub fn extract_telemetry(text: &str, on_disk_blob_files: Option<u64>) -> LogTele
     } else {
         (None, 1)
     };
-    let estimated_presented_fps = avg_fps.map(|f| ((f * fg_multiplier_effective as f64) * 10.0).round() / 10.0);
+    let external_fg = text.lines().any(|line| line.contains("XeFG_Dx12::Activate SetEnabled: true")
+        && line.contains("RESULT_SUCCESS"));
+    let estimated_presented_fps = if external_fg { None } else {
+        avg_fps.map(|f| ((f * fg_multiplier_effective as f64) * 10.0).round() / 10.0)
+    };
 
     // LARP_CARD_TIMES parsing (se ativo)
     let mut between_lists_ms = None;
@@ -1344,9 +1348,11 @@ pub fn extract_telemetry(text: &str, on_disk_blob_files: Option<u64>) -> LogTele
             streamed_metrics.refusals_count = cap[1].parse().ok();
         }
     }
-    if let (Some(cnt), Some(dur)) = (streamed_metrics.refusals_count, session_duration_sec) {
-        if dur >= 10 {
-            streamed_metrics.refusals_per_minute = Some((cnt as f64) / ((dur as f64) / 60.0));
+    if let Some(last_interval) = text.lines().rev().find(|line| line.contains("streamed memory:") && line.contains(" refusals of ")) {
+        if let Some((_, window)) = last_interval.split_once("in the last ") {
+            if let (Some(count), Some(seconds)) = (streamed_metrics.refusals_count, window.split_whitespace().next().and_then(|v| v.parse::<u64>().ok()).filter(|s| *s > 0)) {
+                streamed_metrics.refusals_per_minute = Some(count as f64 * 60.0 / seconds as f64);
+            }
         }
     }
 
@@ -1403,7 +1409,7 @@ pub fn extract_telemetry(text: &str, on_disk_blob_files: Option<u64>) -> LogTele
             p95_frametime_ms: final_p95,
             p50_frametime_ms: final_p50,
             p99_frametime_ms: final_p99,
-            fps_1pct_low,
+            fps_p1_samples,
             estimated_presented_fps,
             peak_vram_mb,
             peak_shared_ram_mb,
@@ -1467,14 +1473,14 @@ pub fn export_technical_report(
                 .map_or("Desconhecido".into(), |m| format!("{m} MiB"))
         ));
         md.push_str(&format!(
-            "- **FPS Base Médio (Título):** {:?} fps | **1% low:** {:?} fps | **Apresentado c/ FG ({}×):** {:?} fps\n",
+            "- **FPS Base Médio (Título):** {:?} fps | **FPS P1 das amostras:** {:?} fps | **Estimativa c/ FG ({}×):** {:?} fps\n",
             report.telemetry.aggregates.avg_fps,
-            report.telemetry.aggregates.fps_1pct_low,
+            report.telemetry.aggregates.fps_p1_samples,
             report.telemetry.fg_multiplier_effective,
             report.telemetry.aggregates.estimated_presented_fps
         ));
         md.push_str(&format!(
-            "- **Frametime P50 / P95 / P99:** {:?} / {:?} / {:?} ms\n",
+            "- **Frametime P50 / P95 / P99 por intervalo (estimativa):** {:?} / {:?} / {:?} ms\n",
             report.telemetry.aggregates.p50_frametime_ms,
             report.telemetry.aggregates.p95_frametime_ms,
             report.telemetry.aggregates.p99_frametime_ms

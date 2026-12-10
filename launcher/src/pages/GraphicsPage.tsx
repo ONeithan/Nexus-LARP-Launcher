@@ -10,6 +10,7 @@ import {
   Search,
   Sparkles,
 } from 'lucide-react';
+import { OptiScalerPanel } from '../components/OptiScalerPanel';
 import { ChoiceButtons } from '../components/ui/ChoiceButtons';
 import { RangeSlider } from '../components/ui/RangeSlider';
 import { SegmentedControl } from '../components/ui/SegmentedControl';
@@ -446,6 +447,7 @@ export function GraphicsPage({
 
   return (
     <div className="space-y-5 w-full">
+      {activeCategory === 'geracao_quadros' && <OptiScalerPanel key={config.larp_dir} running={running} />}
       {/* Barra superior AAA com Perfil Efetivo, Busca e Ações */}
       <div className="nexus-panel rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-1">

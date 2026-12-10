@@ -357,6 +357,18 @@ pub fn resolve_versioned_cache_dir(
     base_trimmed.to_string()
 }
 
+fn sustained_vram_pressure(samples: &[crate::diagnostics::TelemetrySample]) -> bool {
+    samples.windows(3).any(|window| window.iter().all(|sample| {
+        let pressured = sample.vram_budget_mb.zip(sample.vram_used_mb)
+            .is_some_and(|(budget, used)| budget > 0 && (used > budget ||
+                (budget.saturating_sub(used) < 256 && sample.gpu_busy_pct.unwrap_or(0) >= 95)));
+        pressured && sample.fps > 0.0 && sample.fps < 20.0
+    }) && window.windows(2).all(|pair| {
+        let gap = pair[1].elapsed_sec.saturating_sub(pair[0].elapsed_sec);
+        (1..=15).contains(&gap)
+    }))
+}
+
 pub fn build_adaptive_streaming_plan_for_config(cfg: &LauncherConfig) -> AdaptiveStreamingPlan {
     let host_vendor = crate::hardware::detect_gpu_vendor_fast();
     let runtime_dir_str = crate::config::active_runtime_dir(cfg, &host_vendor);
@@ -384,9 +396,7 @@ pub fn build_adaptive_streaming_plan_for_config(cfg: &LauncherConfig) -> Adaptiv
         .map(|d| (d.local_budget_mb, d.local_usage_mb))
         .unwrap_or((0, 0));
 
-    let nvme_free_gb = crate::hardware::detect_storage_free_gb_fast(&runtime_dir_str)
-        .or_else(|| crate::hardware::detect_storage_free_gb_fast(&cfg.game_dir))
-        .unwrap_or(187.0);
+    let nvme_free_gb = crate::hardware::detect_storage_free_gb_fast(&val.effective_cache_dir).unwrap_or(0.0);
 
     let monitors = crate::hardware::list_monitors();
     let (resolved_monitor, _) =
@@ -396,10 +406,7 @@ pub fn build_adaptive_streaming_plan_for_config(cfg: &LauncherConfig) -> Adaptiv
         .unwrap_or((1920, 1080, None));
 
     // Leitura leve direta do play.log sem disparar PowerShell/nv-profile durante previews
-    let play_log_text = std::fs::read_to_string(larp_dir.join("logs").join("play.log"))
-        .map(|s| crate::diagnostics::strip_ansi(&s))
-        .unwrap_or_default();
-    let log_summary = crate::diagnostics::extract_telemetry(&play_log_text, None);
+    let log_summary = crate::preview_telemetry::preview_telemetry(&larp_dir.join("logs"));
     let pager_refusals_last_run = log_summary.streamed_refusals_count.unwrap_or(0);
     let last_stream_budget_mb = log_summary
         .streamed_metrics
@@ -426,6 +433,7 @@ pub fn build_adaptive_streaming_plan_for_config(cfg: &LauncherConfig) -> Adaptiv
         pager_refusals_last_run,
         last_stream_budget_mb,
         experimental_wait_spin_us: cfg.experimental_wait_spin_us,
+        sustained_vram_pressure: sustained_vram_pressure(&log_summary.samples),
     })
 }
 
@@ -662,7 +670,9 @@ pub fn build_launch_preview(cfg: &LauncherConfig, execute: bool) -> LaunchPrevie
                 env_vars.push((k.to_string(), v.to_string()));
             }
         }
-        let mips_mb = if cfg.memory_profile.eq_ignore_ascii_case("texture_integrity")
+        let mips_mb = if cfg.adaptive_streaming_enabled && adaptive_plan.as_ref().is_some_and(|plan| plan.constrained_by_last_session) {
+            Some(128)
+        } else if cfg.memory_profile.eq_ignore_ascii_case("texture_integrity")
             && gpu_vram_mb > 0
             && gpu_vram_mb <= 8_500
         {
@@ -696,15 +706,13 @@ pub fn build_launch_preview(cfg: &LauncherConfig, execute: bool) -> LaunchPrevie
                 }
             }
             if let Some(ref plan) = adaptive_plan {
-                if plan.recommended_dstorage_cache_gb >= 4 {
-                    let ds_gb = plan.recommended_dstorage_cache_gb.to_string();
-                    if let Some(existing) =
-                        env_vars.iter_mut().find(|(ek, _)| ek == "LARP_DSTORAGE_CACHE_GB")
-                    {
-                        existing.1 = ds_gb;
-                    } else {
-                        env_vars.push(("LARP_DSTORAGE_CACHE_GB".to_string(), ds_gb));
-                    }
+                let ds_gb = plan.recommended_dstorage_cache_gb.to_string();
+                if let Some(existing) =
+                    env_vars.iter_mut().find(|(ek, _)| ek == "LARP_DSTORAGE_CACHE_GB")
+                {
+                    existing.1 = ds_gb;
+                } else {
+                    env_vars.push(("LARP_DSTORAGE_CACHE_GB".to_string(), ds_gb));
                 }
                 if let Some(spin_us) = plan.recommended_wait_spin_us {
                     let spin_s = spin_us.to_string();
@@ -960,7 +968,7 @@ pub fn build_launch_preview(cfg: &LauncherConfig, execute: bool) -> LaunchPrevie
                 args.push("--stream-budget".to_string());
                 args.push(plan.recommended_stream_budget_mb.to_string());
                 adaptive_stream_msg = Some(format!(
-                    "Nexus Adaptive Streaming: aplicando --stream-budget {} MB (evita as recusas do pager em ~2376 MB sem comprometer a folga do WDDM).",
+                    "Nexus Adaptive Streaming: aplicando --stream-budget {} MB (perfil adaptativo).",
                     plan.recommended_stream_budget_mb
                 ));
             }
@@ -1032,6 +1040,23 @@ pub fn build_launch_preview(cfg: &LauncherConfig, execute: bool) -> LaunchPrevie
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn detects_sustained_sub_twenty_fps_over_budget_without_requiring_full_gpu_load() {
+        let mut samples: Vec<_> = (0..3).map(|index| crate::diagnostics::TelemetrySample {
+            index, timestamp: None, elapsed_sec: index as u64 * 5, fps: 14.0,
+            frametime_ms: 71.4, gpu_busy_pct: Some(74), pipelines_being_made: None,
+            vram_used_mb: Some(7511), vram_budget_mb: Some(6910), shared_ram_mb: Some(1287),
+        }).collect();
+        assert!(sustained_vram_pressure(&samples));
+        samples[1].fps = 20.0;
+        assert!(!sustained_vram_pressure(&samples));
+        samples[1].fps = 14.0;
+        samples[2].elapsed_sec = 100;
+        assert!(!sustained_vram_pressure(&samples));
+        samples[2].elapsed_sec = 10;
+        samples[0].vram_used_mb = Some(6000);
+        assert!(!sustained_vram_pressure(&samples));
+    }
     use crate::profiles::builtin_profiles;
     use std::fs;
 

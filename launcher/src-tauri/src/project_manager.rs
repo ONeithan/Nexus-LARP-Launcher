@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::SystemTime;
 
 use chrono::Local;
 use futures_util::StreamExt;
@@ -287,18 +287,30 @@ pub struct LocalStructureInspection {
 
 pub fn inspect_local_runtime_structure(dir: &Path) -> LocalStructureInspection {
     let mut reasons = Vec::new();
+    let vodka = dir.join("vodka.exe");
     let bin_larp = dir.join("bin").join("larp.exe");
-    let root_larp = dir.join("larp.exe");
+    let bin_amd = dir.join("bin/larp-amd.exe");
     let bin_doomsday = dir.join("bin").join("doomsday.exe");
-    let root_dd_launcher = dir.join("doomsday-launcher.exe");
+
     let has_launch_ps1 = dir.join("scripts").join("launch.ps1").is_file()
         || dir.join("bin").join("launch.ps1").is_file();
 
-    if bin_larp.is_file() || root_larp.is_file() {
+    if vodka.is_file() {
+        reasons.push("Runtime independente VODKA validado em `vodka.exe`; mantenha configuração e cache próprios.".to_string());
+        return LocalStructureInspection {
+            compatibility: "independent".to_string(),
+            reasons,
+            executable_rel_path: "vodka.exe".to_string(),
+            env_prefix: "LARP_".to_string(),
+            shares_larp_game_dir: false,
+            capabilities: EngineCapabilities::default(),
+            pipeline_contract: Some("vodka-cli".to_string()),
+        };
+    } else if bin_larp.is_file() || bin_amd.is_file() {
         let rel = if bin_larp.is_file() {
             "bin\\larp.exe".to_string()
         } else {
-            "larp.exe".to_string()
+            "bin\\larp-amd.exe".to_string()
         };
         reasons.push(format!("Executável compatível LARP validado em disco: `{rel}`."));
         if dir.join("bin").join("dlss").is_dir() {
@@ -331,12 +343,8 @@ pub fn inspect_local_runtime_structure(dir: &Path) -> LocalStructureInspection {
         };
     }
 
-    if bin_doomsday.is_file() || root_dd_launcher.is_file() {
-        let rel = if bin_doomsday.is_file() {
-            "bin\\doomsday.exe".to_string()
-        } else {
-            "doomsday-launcher.exe".to_string()
-        };
+    if bin_doomsday.is_file()  {
+        let rel = "bin\\doomsday.exe".to_string();
         reasons.push(format!(
             "Binário Doomsday validado (`{rel}`): requer adaptador específico (`DOOMSDAY_*`)."
         ));
@@ -555,6 +563,39 @@ pub fn builtin_managed_projects() -> Vec<ManagedProject> {
             last_checked_at: None,
             is_builtin: true,
         },
+        ManagedProject {
+            manifest: UniversalAdapterManifest {
+                id: "nexus-vodka".to_string(),
+                name: "VODKA".to_string(),
+                description: "Distribuição independente do projeto VODKA para Windows.".to_string(),
+                author: "skuza-oss".to_string(),
+                icon_url: None,
+                source_kind: "github".to_string(),
+                source_url: "https://github.com/skuza-oss/vodka".to_string(),
+                compatibility: "independent".to_string(),
+                compatibility_reasons: vec![
+                    "Um único processo híbrido: não inicia dois executáveis simultaneamente.".to_string(),
+                    "Base LARP incorporada no fork VODKA, com melhorias de heap, streaming, decompression e shaders.".to_string(),
+                    "Requer NVIDIA RTX, Windows x64, AVX2/x86-64-v3 e recursos D3D12 listados pelo projeto.".to_string(),
+                ],
+                executable_rel_path: "vodka.exe".to_string(),
+                launch_args_template: Vec::new(),
+                env_prefix: "LARP_".to_string(),
+                extra_env: BTreeMap::new(),
+                working_dir_mode: "exe_dir".to_string(),
+                shares_larp_game_dir: false,
+                isolated_cache_subdir: "nexus-vodka".to_string(),
+                capabilities: EngineCapabilities::default(),
+                pipeline_contract: Some("none".to_string()),
+            },
+            installed_versions: Vec::new(),
+            active_version: None,
+            latest_remote_tag: None,
+            latest_remote_published_at: None,
+            readme_excerpt: Some("Projeto independente GPL-3.0-or-later. O repositório e os pacotes não incluem arquivos do jogo. Requisito oficial informado: NVIDIA RTX.".to_string()),
+            last_checked_at: None,
+            is_builtin: true,
+        },
     ]
 }
 
@@ -566,14 +607,10 @@ fn adapters_dir_path() -> PathBuf {
     app_data_dir().join("adapters")
 }
 
-fn engines_install_root(cfg_larp_dir: &str) -> PathBuf {
-    let trimmed = cfg_larp_dir.trim();
-    if !trimmed.is_empty() {
-        if let Some(parent) = Path::new(trimmed).parent() {
-            return parent.join("engines");
-        }
-    }
-    app_data_dir().join("engines")
+pub fn engines_install_root() -> PathBuf {
+    crate::config::nexus_workspace_root_from_env()
+        .unwrap_or_else(|| app_data_dir().parent().unwrap_or(&app_data_dir()).to_path_buf())
+        .join("engines")
 }
 
 pub fn load_projects_at(registry_path: &Path) -> Vec<ManagedProject> {
@@ -583,6 +620,20 @@ pub fn load_projects_at(registry_path: &Path) -> Vec<ManagedProject> {
         Vec::new()
     };
 
+    for project in &mut projects {
+        match project.manifest.id.as_str() {
+            "nexus-hybrid-test1-vodka" if matches!(project.manifest.name.as_str(), "Nexus Hybrid — test1 + VODKA" | "Nexus Fusão — Motor Híbrido" | "LARP × VODKA") => {
+                project.manifest.name = "Nexus Hydra".into();
+                project.manifest.description = "Motor híbrido do Nexus LARP Launcher v1.0.12. Esta fusão combina o LARP test1 da LarpCity com a conversão paralela de texturas e três shaders do VODKA v0.4.14 em um só motor.".into();
+                project.readme_excerpt = Some(project.manifest.description.clone());
+            }
+            "nexus-vodka" if project.manifest.name == "Nexus Hybrid (LARP + VODKA)" => {
+                project.manifest.name = "VODKA".into();
+                project.manifest.description = "Distribuição independente do projeto VODKA para Windows.".into();
+            }
+            _ => {}
+        }
+    }
     for builtin in builtin_managed_projects() {
         if !projects
             .iter()
@@ -594,37 +645,65 @@ pub fn load_projects_at(registry_path: &Path) -> Vec<ManagedProject> {
 
     // Descobre automaticamente builds locais em engines\nexus-larp-exp\<tag>\ e a instalação padrão do LARP
     let mut candidate_roots: Vec<PathBuf> = vec![app_data_dir().join("engines")];
-    if let Some(ws_parent) = app_data_dir().parent() {
+    if let Some(ws_parent) = registry_path.parent().and_then(Path::parent) {
         candidate_roots.push(ws_parent.join("engines"));
         let orig_larp = ws_parent.join("larp");
         let orig_exe = orig_larp.join("bin").join("larp.exe");
         if orig_exe.is_file() {
-            if let Some(official) = projects.iter_mut().find(|p| p.manifest.id == "larpcity-larp")
-            {
-                let orig_dir_s = orig_larp.to_string_lossy().to_string();
-                if !official
-                    .installed_versions
-                    .iter()
-                    .any(|v| v.install_dir.eq_ignore_ascii_case(&orig_dir_s))
-                {
-                    let size_bytes = fs::metadata(&orig_exe).map(|m| m.len()).unwrap_or(0);
-                    let ver_tag = fs::read_to_string(orig_larp.join("build_version.txt"))
-                        .ok()
-                        .and_then(|s| s.lines().next().map(|l| l.trim().to_string()))
-                        .filter(|s| !s.is_empty())
-                        .unwrap_or_else(|| "v1.3.0-original".to_string());
-                    official.installed_versions.push(InstalledProjectVersion {
-                        tag: ver_tag.clone(),
-                        install_dir: orig_dir_s,
-                        installed_at: Local::now().to_rfc3339(),
-                        executable_path: orig_exe.to_string_lossy().to_string(),
-                        sha256: None,
-                        size_bytes,
-                    });
-                    if official.active_version.is_none() {
-                        official.active_version = Some(ver_tag);
+            let marker = fs::read_to_string(orig_larp.join(".nexus-larp-release.json"))
+                .ok().and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok());
+            let build = crate::larp_install::parse_build_txt(&orig_larp.join("BUILD.txt"), &orig_exe);
+            let marker_valid = build.as_ref().and_then(|b| b.sha256_matches) != Some(true);
+            let tag = marker.as_ref().filter(|_| marker_valid).and_then(|m| m["version"].as_str())
+                .filter(|v| !v.trim().is_empty()).map(str::to_owned)
+                .or_else(|| build.as_ref().map(|b| b.version.clone())).unwrap_or_else(|| "local".into());
+            let channel = marker.as_ref().and_then(|m| m["channel"].as_str()).unwrap_or("");
+            let id = if channel.contains("larp-amd") { "iceboerg-larp-amd" } else { "larpcity-larp" };
+            let dir = orig_larp.to_string_lossy().to_string();
+            for proj in &mut projects {
+                if !proj.is_builtin { continue; }
+                let old = proj.installed_versions.iter().position(|v| v.install_dir.eq_ignore_ascii_case(&dir));
+                if let Some(index) = old {
+                    let old_tag = proj.installed_versions[index].tag.clone();
+                    if proj.manifest.id != id {
+                        proj.installed_versions.remove(index);
+                        if proj.active_version.as_ref() == Some(&old_tag) { proj.active_version = None; }
+                        continue;
                     }
+                    proj.installed_versions[index].tag = tag.clone();
+                    if proj.active_version.as_ref() == Some(&old_tag) { proj.active_version = Some(tag.clone()); }
+                } else if proj.manifest.id == id {
+                    proj.installed_versions.push(InstalledProjectVersion {
+                        tag: tag.clone(), install_dir: dir.clone(), installed_at: Local::now().to_rfc3339(),
+                        executable_path: orig_exe.to_string_lossy().to_string(),
+                        sha256: None, size_bytes: fs::metadata(&orig_exe).map(|m| m.len()).unwrap_or(0),
+                    });
+                    if proj.active_version.is_none() { proj.active_version = Some(tag.clone()); }
                 }
+            }
+        }
+    }
+    if let Some(root) = registry_path.parent().and_then(Path::parent) {
+        let id = "nexus-hybrid-test1-vodka";
+        let tag = "v1.3.1-hydra.2";
+        let dir = root.join("engines").join(id).join(tag);
+        let exe = dir.join("bin/larp.exe");
+        if let Some(meta) = fs::metadata(&exe).ok().filter(|m| m.is_file()) {
+            let index = projects.iter().position(|p| p.manifest.id == id);
+            let project = if let Some(i) = index { &mut projects[i] } else {
+                let manifest = serde_json::from_str(include_str!("hydra-manifest.json"))
+                    .expect("built-in Hydra manifest");
+                projects.push(ManagedProject { manifest, is_builtin: true, ..Default::default() });
+                projects.last_mut().unwrap()
+            };
+            if !project.installed_versions.iter().any(|v| v.tag == tag) {
+                project.installed_versions.insert(0, InstalledProjectVersion {
+                    tag: tag.into(), install_dir: dir.to_string_lossy().into_owned(),
+                    installed_at: meta.modified().map(chrono::DateTime::<Local>::from)
+                        .map(|t| t.to_rfc3339()).unwrap_or_default(),
+                    executable_path: exe.to_string_lossy().into_owned(), sha256: None,
+                    size_bytes: meta.len(),
+                });
             }
         }
     }
@@ -757,6 +836,11 @@ pub async fn discover_project_from_source(
             Vec::new()
         };
 
+        let args = if insp.compatibility == "independent" {
+            Vec::new()
+        } else {
+            vec!["run".into(), "{game_exe}".into(), "--execute".into()]
+        };
         return Ok(ManagedProject {
             manifest: UniversalAdapterManifest {
                 id: parsed.suggested_id,
@@ -769,7 +853,7 @@ pub async fn discover_project_from_source(
                 compatibility: insp.compatibility,
                 compatibility_reasons: insp.reasons,
                 executable_rel_path: insp.executable_rel_path,
-                launch_args_template: vec!["run".into(), "{game_exe}".into(), "--execute".into()],
+                launch_args_template: args,
                 env_prefix: insp.env_prefix,
                 extra_env: BTreeMap::new(),
                 working_dir_mode: "runtime_root".to_string(),
@@ -1240,7 +1324,6 @@ pub async fn fetch_project_releases(
 
 pub async fn install_project_release(
     app: Option<&tauri::AppHandle>,
-    cfg_larp_dir: &str,
     project_id: &str,
     tag: &str,
     asset_url: &str,
@@ -1260,9 +1343,15 @@ pub async fn install_project_release(
         return Err(AppError::Validation("ID ou tag inválidos para instalação.".into()));
     }
 
-    let engines_root = engines_install_root(cfg_larp_dir);
+    let engines_root = engines_install_root();
     let dest_dir = engines_root.join(&safe_id).join(&safe_tag);
-    fs::create_dir_all(&dest_dir)?;
+    if dest_dir.exists() {
+        return Err(AppError::Validation("Uma instalação já ocupa esta pasta. Selecione a versão existente.".into()));
+    }
+    if projects[idx].is_builtin && asset_name.to_ascii_lowercase().contains("update") {
+        return Err(AppError::Validation("Para uma versão isolada, selecione o pacote FULL. A Central de Atualizações aplica pacotes UPDATE sobre a base instalada.".into()));
+    }
+    fs::create_dir_all(dest_dir.parent().unwrap())?;
 
     let downloads_dir = app_data_dir().join("downloads").join(&safe_id);
     fs::create_dir_all(&downloads_dir)?;
@@ -1336,6 +1425,10 @@ pub async fn install_project_release(
     drop(file);
 
     let computed_sha = hex::encode(hasher.finalize());
+    let pinned_vodka = project_id == "nexus-vodka" && tag == crate::vodka::TAG;
+    if pinned_vodka && !computed_sha.eq_ignore_ascii_case(crate::vodka::ZIP_SHA256) {
+        return Err(AppError::Security("O pacote difere do ZIP oficial do VODKA v0.4.14.".into()));
+    }
     if let Some(exp) = expected_sha256.map(str::trim).filter(|s| !s.is_empty()) {
         if !computed_sha.eq_ignore_ascii_case(exp) {
             let _ = fs::remove_file(&dl_path);
@@ -1347,12 +1440,8 @@ pub async fn install_project_release(
 
     emit("extracting", downloaded, total_bytes, format!("Extraindo {asset_name} com segurança..."));
     if safe_file_name.to_ascii_lowercase().ends_with(".zip") {
-        let stage_tmp = engines_root
-            .join(&safe_id)
-            .join(format!(".tmp-{safe_tag}-{}", SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()));
-        if stage_tmp.exists() {
-            let _ = fs::remove_dir_all(&stage_tmp);
-        }
+        let staging = tempfile::Builder::new().prefix(".install-").tempdir_in(engines_root.join(&safe_id))?;
+        let stage_tmp = staging.path().join("package");
         safe_extract_zip(&dl_path, &stage_tmp)?;
         // Desaninha se o ZIP tiver apenas uma pasta raiz (ex.: Larp\bin\larp.exe)
         let mut src_root = stage_tmp.clone();
@@ -1368,12 +1457,15 @@ pub async fn install_project_release(
                 src_root = subdirs[0].clone();
             }
         }
-        if dest_dir.exists() {
-            let _ = fs::remove_dir_all(&dest_dir);
+        if pinned_vodka {
+            emit("runtimes", downloaded, None, "Instalando DLLs verificadas do VODKA…".into());
+            let dir = src_root.clone();
+            tokio::task::spawn_blocking(move || crate::vodka::install_dependencies(&dir))
+                .await.map_err(|e| AppError::Process(e.to_string()))??;
         }
-        crate::atomic::copy_dir_recursive(&src_root, &dest_dir)?;
-        let _ = fs::remove_dir_all(&stage_tmp);
+        fs::rename(&src_root, &dest_dir)?;
     } else if safe_file_name.to_ascii_lowercase().ends_with(".exe") {
+        fs::create_dir(&dest_dir)?;
         fs::copy(&dl_path, dest_dir.join(&safe_file_name))?;
     } else {
         return Err(AppError::Validation(
@@ -1392,6 +1484,9 @@ pub async fn install_project_release(
 
     let proj = &mut projects[idx];
     if !proj.is_builtin {
+        if insp.compatibility == "independent" && proj.manifest.launch_args_template == ["run", "{game_exe}", "--execute"] {
+            proj.manifest.launch_args_template.clear();
+        }
         proj.manifest.compatibility = insp.compatibility;
         proj.manifest.compatibility_reasons = insp.reasons;
         proj.manifest.executable_rel_path = insp.executable_rel_path;
@@ -1451,6 +1546,10 @@ pub fn uninstall_project_version_at(
         let ver = proj.installed_versions[pos].clone();
         let target_dir = PathBuf::from(&ver.install_dir);
         // Guarda de segurança: nunca apagar pastas fora do diretório `engines` gerenciado (preserva saves/jogo)
+        let expected = engines_root.join(sanitize_slug(project_id)).join(sanitize_slug(tag));
+        if expected.canonicalize().ok() != target_dir.canonicalize().ok() {
+            return Err(AppError::Validation("Somente pastas de versões gerenciadas podem ser removidas.".into()));
+        }
         if let (Ok(canon_root), Ok(canon_target)) =
             (engines_root.canonicalize(), target_dir.canonicalize())
         {
@@ -1472,6 +1571,51 @@ pub fn uninstall_project_version_at(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bundled_hydra_keeps_prior_selection_and_registry() {
+        let root = std::env::temp_dir().join(format!("hydra-opt-in-{}", std::process::id()));
+        let registry = root.join("launcher/projects.json");
+        let id = "nexus-hybrid-test1-vodka";
+        let bin = root.join("engines").join(id).join("v1.3.1-hydra.2/bin");
+        fs::create_dir_all(&bin).unwrap();
+        fs::write(bin.join("larp.exe"), b"fixture").unwrap();
+        let mut hydra = load_projects_at(&registry).into_iter().find(|p| p.manifest.id == id).unwrap();
+        assert!(hydra.active_version.is_none());
+        assert!(!registry.exists());
+        hydra.installed_versions[0].tag = "older".into();
+        hydra.active_version = Some("older".into());
+        let prior = serde_json::to_vec(&vec![hydra]).unwrap();
+        fs::create_dir_all(registry.parent().unwrap()).unwrap();
+        fs::write(&registry, &prior).unwrap();
+        let list = load_projects_at(&registry);
+        let hydra = list.iter().find(|p| p.manifest.id == id).unwrap();
+        assert_eq!(hydra.active_version.as_deref(), Some("older"));
+        assert_eq!(hydra.installed_versions.len(), 2);
+        assert_eq!(fs::read(&registry).unwrap(), prior);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn discovers_the_separate_ram_engine_without_activating_it() {
+        let base = std::env::temp_dir().join(format!("nexus-pm-engine-discovery-{}", std::process::id()));
+        let registry = base.join("launcher").join("projects.json");
+        let tag = "v1.3.1-test1-nexus-ram.1";
+        let install = base.join("engines").join("nexus-larp-exp").join(tag);
+        let exe = install.join("bin").join("larp.exe");
+        fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        fs::write(&exe, b"test-only executable marker").unwrap();
+
+        let projects = load_projects_at(&registry);
+        let experimental = projects.iter().find(|p| p.manifest.id == "nexus-larp-exp").unwrap();
+        let version = experimental.installed_versions.iter().find(|v| v.tag == tag).unwrap();
+        assert_eq!(version.install_dir, install.to_string_lossy());
+        assert_eq!(version.executable_path, exe.to_string_lossy());
+        assert_eq!(version.size_bytes, b"test-only executable marker".len() as u64);
+        assert!(experimental.active_version.is_none());
+
+        let _ = fs::remove_dir_all(base);
+    }
 
     #[test]
     fn parses_github_gitlab_codeberg_and_local_sources() {
@@ -1500,6 +1644,7 @@ mod tests {
         let dd_dir = base.join("dd-copy");
         let ind_dir = base.join("custom-emu");
         let empty_dir = base.join("empty");
+        let vodka_dir = base.join("vodka-copy");
 
         fs::create_dir_all(larp_dir.join("bin")).unwrap();
         fs::write(larp_dir.join("bin").join("larp.exe"), b"MZ").unwrap();
@@ -1521,6 +1666,20 @@ mod tests {
         let i_ind = inspect_local_runtime_structure(&ind_dir);
         assert_eq!(i_ind.compatibility, "independent");
         assert!(!i_ind.shares_larp_game_dir);
+
+        fs::create_dir_all(&vodka_dir).unwrap();
+        fs::write(vodka_dir.join("vodka-launcher.exe"), b"GUI marker").unwrap();
+        fs::write(vodka_dir.join("vodka.exe"), b"CLI marker").unwrap();
+        let i_vodka = inspect_local_runtime_structure(&vodka_dir);
+        assert_eq!(i_vodka.compatibility, "independent");
+        assert_eq!(i_vodka.executable_rel_path, "vodka.exe");
+        assert_eq!(i_vodka.pipeline_contract.as_deref(), Some("vodka-cli"));
+        assert!(!i_vodka.shares_larp_game_dir);
+
+        let builtins = builtin_managed_projects();
+        let hybrid = builtins.iter().find(|p| p.manifest.id == "nexus-vodka").unwrap();
+        assert_eq!(hybrid.manifest.compatibility, "independent");
+        assert_eq!(hybrid.manifest.source_url, "https://github.com/skuza-oss/vodka");
 
         fs::create_dir_all(&empty_dir).unwrap();
         let i_emp = inspect_local_runtime_structure(&empty_dir);

@@ -1,0 +1,102 @@
+--- a/crates/larp-gpu/src/pager.rs
++++ b/crates/larp-gpu/src/pager.rs
+@@ -390,24 +390,22 @@
+     used: u16,
+ }
+ 
+-/// The longest run of free slots in a small page's bitmap: its start and
+-/// length.
+-fn longest_free(used: u16) -> (u32, u32) {
+-    let (mut best, mut at, mut run) = ((0, 0), 0, 0);
+-    for slot in 0..16 {
+-        if used >> slot & 1 == 0 {
+-            if run == 0 {
+-                at = slot;
+-            }
+-            run += 1;
+-            if run > best.1 {
+-                best = (at, run);
+-            }
+-        } else {
+-            run = 0;
+-        }
+-    }
+-    best
++/// Maximum adjacent free slots for every possible 16-slot occupancy mask.
++/// Removing the lowest bit leaves a smaller mask (the high slot is occupied).
++static LONGEST_RUN: [u8; 65536] = {
++    let mut runs = [0u8; 65536];
++    let mut free = 1usize;
++    while free < runs.len() {
++        let suffix = runs[free >> 1];
++        let prefix = free.trailing_ones() as u8;
++        runs[free] = if prefix > suffix { prefix } else { suffix };
++        free += 1;
++    }
++    runs
++};
++
++fn free_run(used: u16) -> usize {
++    usize::from(LONGEST_RUN[usize::from(!used)])
+ }
+ 
+ /// The first run of `n` free slots in a small page's bitmap.
+@@ -687,7 +685,7 @@
+     }
+ 
+     fn index(&mut self, page: u32, s: Small, on: bool) {
+-        let run = if s.used == u16::MAX { 0 } else { longest_free(s.used).1 } as usize;
++        let run = free_run(s.used);
+         if run == 0 {
+             return;
+         }
+@@ -701,6 +699,7 @@
+ 
+     fn set_small(&mut self, page: u32, s: Small) {
+         if let Some(old) = self.small.insert(page, s) {
++            if old.gpu == s.gpu && free_run(old.used) == free_run(s.used) { return; }
+             self.index(page, old, false);
+         }
+         self.index(page, s, true);
+@@ -793,7 +792,7 @@
+         crate::rt::released(address, (n as usize) << 12);
+         if s.used != 0 {
+             self.set_small(page, s);
+-            return FreedSlots::single(s.gpu, longest_free(s.used).1);
++            return FreedSlots::single(s.gpu, free_run(s.used) as u32);
+         }
+         self.index(page, self.small[&page], false);
+         self.small.remove(&page);
+@@ -1582,6 +1581,32 @@
+ mod tests {
+     use super::*;
+     use std::time::{Duration, Instant};
++    #[test]
++    fn free_run_matches_first_fit_for_every_mask() {
++        for used in 0..=u16::MAX {
++            let expected = (1..=16).rev().find(|&n| first_fit(used, n).is_some()).unwrap_or(0);
++            assert_eq!(free_run(used), expected as usize);
++        }
++    }
++
++    #[test]
++    fn repeated_small_updates_keep_exact_index_membership() {
++        let mut st = State::new(0, 64);
++        let mut seed = 1u32;
++        for _ in 0..100_000 {
++            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
++            let page = seed % 64;
++            let small = Small { gpu: seed & 256 != 0, used: (seed >> 16) as u16 };
++            st.set_small(page, small);
++            for class in 0..2 {
++                for run in 1..=16 {
++                    assert_eq!(st.runs[class][run].contains(&page),
++                        class == usize::from(small.gpu) && run == free_run(small.used));
++                }
++            }
++        }
++    }
++
+     fn with_map_pool(budget: u64, pages: u32, test: impl FnOnce(&Locked, &mut State)) {
+         use windows_sys::Win32::System::Memory::{
+             MEM_RELEASE, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc, VirtualFree,

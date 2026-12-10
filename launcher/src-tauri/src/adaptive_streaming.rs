@@ -17,6 +17,7 @@ pub struct AdaptiveStreamingInput {
     pub pager_refusals_last_run: u64,
     pub last_stream_budget_mb: Option<u64>,
     pub experimental_wait_spin_us: u32,
+    pub sustained_vram_pressure: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -41,6 +42,7 @@ pub struct AdaptiveStreamingPlan {
     #[serde(default)]
     pub target_monitor_label: Option<String>,
     pub pager_saturated_last_run: bool,
+    pub constrained_by_last_session: bool,
     pub reasons: Vec<String>,
     pub warnings: Vec<String>,
 }
@@ -122,6 +124,7 @@ pub fn compute_adaptive_streaming_plan(input: &AdaptiveStreamingInput) -> Adapti
     let pager_saturated_last_run = input.pager_refusals_last_run >= 50_000
         || (input.pager_refusals_last_run >= 5_000 && last_budget < 2800);
 
+    let constrained_by_last_session = is_8gb_or_less && profile != "original" && input.sustained_vram_pressure;
     let (recommended_stream_budget_mb, recommended_kept_mips_mb) = if !is_8gb_or_less
         || profile == "original"
     {
@@ -133,6 +136,9 @@ pub fn compute_adaptive_streaming_plan(input: &AdaptiveStreamingInput) -> Adapti
             );
             (0, 512)
         }
+    } else if constrained_by_last_session {
+        warnings.push("A última sessão registrou amostras consecutivas abaixo de 20 FPS sob pressão de memória de vídeo. Com orçamento automático, o modo adaptativo usa o limite nativo do motor e restringe o cache de mips inativos a 128 MiB.".into());
+        (0, 128)
     } else if profile == "texture_integrity" {
         reasons.push(
             "Perfil Integridade de Texturas em 8 GB: stream_budget=3200 MB + LARP_KEPT_MIPS_MB=256 evita as ~2376 MB automáticas que causam recusas de textura pós-prólogo.".to_string(),
@@ -148,14 +154,14 @@ pub fn compute_adaptive_streaming_plan(input: &AdaptiveStreamingInput) -> Adapti
         (2700, 128)
     } else {
         reasons.push(
-            "Perfil adaptativo em GPU 8 GB com WDDM saudável (>= 6400 MB): stream_budget=3000 MB (faixa oficial v1.3.0: 2500–3500 MB) elimina recusas massivas do pager.".to_string(),
+            "Perfil adaptativo em GPU 8 GB com WDDM saudável (>= 6400 MB): stream_budget=3000 MB (faixa oficial v1.3.0: 2500–3500 MB) requer verificação de recusas do pager e VRAM durante a sessão.".to_string(),
         );
         (3000, 128)
     };
 
     if pager_saturated_last_run {
         warnings.push(format!(
-            "Última sessão registrou {} recusa(s) no streaming pager: o teto automático (~2376 MB) estava causando texturas/geometria ausentes.",
+            "Última sessão registrou {} recusa(s) no streaming pager: verifique o orçamento efetivo e a margem de VRAM antes de elevá-lo.",
             input.pager_refusals_last_run
         ));
     }
@@ -165,29 +171,21 @@ pub fn compute_adaptive_streaming_plan(input: &AdaptiveStreamingInput) -> Adapti
     let requested_cap = input.nvme_cache_limit_gb.clamp(10, 100);
     let nvme_safe_cap_gb = (requested_cap as f64).min(safe_nvme_headroom).floor() as u32;
 
-    let recommended_dstorage_cache_gb = if input.nvme_free_gb > 0.0 && input.nvme_free_gb < 105.0 {
-        warnings.push(format!(
-            "Espaço livre no volume ({:.1} GB) abaixo da margem de segurança de 105 GB: cache DirectStorage em RAM limitado a 4 GB.",
-            input.nvme_free_gb
-        ));
-        4
-    } else if profile == "original" {
+    let requested_store_gb = if profile == "original" {
         4
     } else if input.total_ram_mb >= 40_000
-        && matches!(
-            profile.as_str(),
-            "high_capacity" | "texture_integrity" | "adaptive_x3d"
-        )
+        && matches!(profile.as_str(), "high_capacity" | "texture_integrity" | "adaptive_x3d")
     {
-        reasons.push(
-            "RAM >= 40 GB detectada: DirectStorage Store elevado até 16 GB (dentro da trava segura do NVMe) para reduzir releituras do disco.".to_string(),
-        );
-        nvme_safe_cap_gb.min(16).max(8)
+        16
     } else if input.total_ram_mb >= 24_000 {
-        nvme_safe_cap_gb.min(8).max(4)
+        8
     } else {
         4
     };
+    let recommended_dstorage_cache_gb = nvme_safe_cap_gb.min(requested_store_gb);
+    if recommended_dstorage_cache_gb < requested_store_gb {
+        warnings.push(format!("Cache persistente do DirectStorage limitado a {recommended_dstorage_cache_gb} GiB pela margem disponível no volume de cache."));
+    }
 
     let recommended_wait_spin_us = if input.experimental_wait_spin_us > 0 && profile != "original" {
         let clamped_spin = input.experimental_wait_spin_us.min(200);
@@ -221,6 +219,7 @@ pub fn compute_adaptive_streaming_plan(input: &AdaptiveStreamingInput) -> Adapti
         pixel_reduction_pct,
         target_monitor_label: input.target_monitor_name.clone(),
         pager_saturated_last_run,
+        constrained_by_last_session,
         reasons,
         warnings,
     }
@@ -247,6 +246,7 @@ mod tests {
             pager_refusals_last_run: 21_871_167,
             last_stream_budget_mb: Some(2376),
             experimental_wait_spin_us: 0,
+            sustained_vram_pressure: false,
         }
     }
 
@@ -265,6 +265,18 @@ mod tests {
         mild.last_stream_budget_mb = Some(3200);
         let mild_plan = compute_adaptive_streaming_plan(&mild);
         assert!(!mild_plan.pager_saturated_last_run);
+    }
+
+    #[test]
+    fn pressure_overrides_texture_profile_without_changing_resolution() {
+        let mut input = base_8gb_input();
+        input.memory_profile = "texture_integrity".into();
+        input.sustained_vram_pressure = true;
+        let plan = compute_adaptive_streaming_plan(&input);
+        assert!(plan.constrained_by_last_session);
+        assert_eq!(plan.recommended_stream_budget_mb, 0);
+        assert_eq!(plan.recommended_kept_mips_mb, 128);
+        assert!(plan.suggested_clamp_resolution.is_none());
     }
 
     #[test]
@@ -291,7 +303,7 @@ mod tests {
         inp.nvme_free_gb = 99.0;
         let tight = compute_adaptive_streaming_plan(&inp);
         assert_eq!(tight.nvme_safe_cap_gb, 0);
-        assert_eq!(tight.recommended_dstorage_cache_gb, 4);
+        assert_eq!(tight.recommended_dstorage_cache_gb, 0);
         assert!(!tight.warnings.is_empty());
     }
 

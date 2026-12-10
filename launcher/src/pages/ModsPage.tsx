@@ -258,7 +258,7 @@ export function ModsPage({ snapshot, diagnostics, onRefresh, onToast }: ModsPage
                   'Nexus Execution Mode & Adaptive Streaming (RAM + VRAM + NVMe)',
                 )}
               </h3>
-              <StatusBadge tone="info">v1.0.11</StatusBadge>
+              <StatusBadge tone="info">v1.0.12</StatusBadge>
             </div>
             <p className="text-xs text-[#D4D4D8]">
               {tr(
@@ -529,8 +529,8 @@ export function ModsPage({ snapshot, diagnostics, onRefresh, onToast }: ModsPage
             </div>
             <p className="text-xs text-[#D4D4D8] leading-relaxed">
               {tr(
-                'Combina as otimizações de engenharia mais fortes disponíveis no LARP (`v1.2.4` / `v1.3.0+` NVIDIA e AMD): núcleos rápidos (`LARP_CORES=fast`), áudio travado sem reverb/cortes (`LARP_AUDIO_LOCK=1` + `LARP_DSP_REVERB=0`), salto de command-lists vazias (`LARP_OPT_SKIP_UNTOUCHED_LISTS=1`), cache DirectStorage em RAM (`LARP_DSTORAGE_CACHE_GB` em 16+ GB RAM) e liberação assíncrona (`LARP_OPT_RELEASE_HELD=1`).',
-                'Combines verified high-throughput LARP flags (`v1.2.4` / `v1.3.0+` NVIDIA & AMD): fast core affinity (`LARP_CORES=fast`), stutter-free audio (`LARP_AUDIO_LOCK=1` + `LARP_DSP_REVERB=0`), untouched list skipping (`LARP_OPT_SKIP_UNTOUCHED_LISTS=1`), DirectStorage RAM store (`LARP_DSTORAGE_CACHE_GB` on 16+ GB RAM), and background release (`LARP_OPT_RELEASE_HELD=1`).',
+                'Combina as otimizações de engenharia mais fortes disponíveis no LARP (`v1.2.4` / `v1.3.0+` NVIDIA e AMD): núcleos rápidos (`LARP_CORES=fast`), áudio travado sem reverb/cortes (`LARP_AUDIO_LOCK=1` + `LARP_DSP_REVERB=0`), salto de command-lists vazias (`LARP_OPT_SKIP_UNTOUCHED_LISTS=1`), cache persistente do DirectStorage em disco (`LARP_DSTORAGE_CACHE_GB` em 16+ GB RAM) e liberação assíncrona (`LARP_OPT_RELEASE_HELD=1`).',
+                'Combines verified high-throughput LARP flags (`v1.2.4` / `v1.3.0+` NVIDIA & AMD): fast core affinity (`LARP_CORES=fast`), stutter-free audio (`LARP_AUDIO_LOCK=1` + `LARP_DSP_REVERB=0`), untouched list skipping (`LARP_OPT_SKIP_UNTOUCHED_LISTS=1`), persistent on-disk DirectStorage cache (`LARP_DSTORAGE_CACHE_GB` on 16+ GB RAM), and background release (`LARP_OPT_RELEASE_HELD=1`).',
               )}
             </p>
           </div>

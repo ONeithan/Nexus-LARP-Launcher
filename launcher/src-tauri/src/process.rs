@@ -1,7 +1,11 @@
 use std::collections::HashSet;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::Command;
+#[cfg(not(windows))]
+use std::process::{Child as GameChild, Stdio};
+#[cfg(windows)]
+use crate::game_spawn::GameChild;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -459,7 +463,7 @@ pub struct DryRunResult {
 }
 
 pub struct ProcessManager {
-    pub child: Option<Child>,
+    pub child: Option<GameChild>,
     pub started_at: Option<Instant>,
 }
 
@@ -477,7 +481,7 @@ pub fn is_larp_game_process(proc_name: &str, cmd_args: &[String]) -> bool {
     if lower == "game_scarlett_master.exe" {
         return true;
     }
-    if lower != "larp.exe" && lower != "larp-amd.exe" && lower != "doomsday.exe" {
+    if lower != "larp.exe" && lower != "larp-amd.exe" && lower != "doomsday.exe" && lower != "vodka.exe" {
         return false;
     }
 
@@ -496,6 +500,7 @@ pub fn is_larp_game_process(proc_name: &str, cmd_args: &[String]) -> bool {
         "inspect",
         "census",
         "pipelines",
+        "prepare-shaders",
         "version",
         "--version",
         "-v",
@@ -529,22 +534,13 @@ pub fn is_external_larp_running() -> Option<u32> {
 }
 
 pub fn get_running_status(mgr: &Arc<Mutex<ProcessManager>>) -> RunningGameStatus {
-    let mut guard = mgr.lock().unwrap();
-    if let Some(ref mut child) = guard.child {
-        match child.try_wait() {
-            Ok(None) => {
-                return RunningGameStatus {
-                    running: true,
-                    pid: Some(child.id()),
-                    elapsed_seconds: guard.started_at.map(|t| t.elapsed().as_secs()),
-                    launched_by_nexus: true,
-                };
-            }
-            _ => {
-                guard.child = None;
-                guard.started_at = None;
-            }
-        }
+    let guard = mgr.lock().unwrap();
+    // Only the exit watcher reaps our child. Polling previously erased its exit code and duration.
+    if let Some(child) = guard.child.as_ref() {
+        return RunningGameStatus {
+            running: true, pid: Some(child.id()),
+            elapsed_seconds: guard.started_at.map(|t| t.elapsed().as_secs()), launched_by_nexus: true,
+        };
     }
     drop(guard);
 
@@ -695,11 +691,14 @@ pub fn dry_run_larp(cfg: &LauncherConfig) -> AppResult<DryRunResult> {
     })
 }
 
+pub(crate) static LAUNCH_GATE: Mutex<()> = Mutex::new(());
+
 pub fn launch_game(
     app: &tauri::AppHandle,
     mgr: &Arc<Mutex<ProcessManager>>,
     cfg: &LauncherConfig,
 ) -> AppResult<RunningGameStatus> {
+    let _launch_guard = LAUNCH_GATE.lock().unwrap();
     ensure_not_running(mgr)?;
 
     let host_vendor = crate::hardware::detect_gpu_vendor_fast();
@@ -740,47 +739,36 @@ pub fn launch_game(
         cfg.mod_shader_isolate_cache_by_version,
     );
     let resolved_cache_path = Path::new(&resolved_cache_str);
-    if !cfg.mod_shader_isolate_cache_by_version {
-        if base_cache_path.join("versions").is_dir() {
-            if let Ok(rep) = crate::cache::sync_shader_cache_duality(base_cache_path, &[]) {
-                let total_new = rep.linked_files + rep.copied_files;
-                if total_new > 0 {
-                    append_launcher_log(
-                        "INFO",
-                        &format!(
-                            "Dualidade de Shaders: {total_new} arquivos reaproveitados no pool comum."
-                        ),
-                    );
-                }
-            }
-        }
-    } else if resolved_cache_path != base_cache_path {
-        if let Ok(rep) =
-            crate::cache::seed_versioned_cache_from_pool(base_cache_path, resolved_cache_path)
-        {
-            let total_new = rep.linked_files + rep.copied_files;
-            if total_new > 0 {
-                append_launcher_log(
-                    "INFO",
-                    &format!(
-                        "Cache isolado pré-semeado por Dualidade: {total_new} shaders/blobs vinculados."
-                    ),
-                );
-            }
+    let report = |stage: &str, current: usize, total: usize| {
+        let _ = app.emit("launch-preparation", (stage, current, total));
+    };
+    if cfg.mod_shader_isolate_cache_by_version || base_cache_path.join("versions").is_dir() {
+        if let Err(error) = crate::cache::prepare_launch_cache(
+            base_cache_path, resolved_cache_path, cfg.active_project_id == "nexus-hybrid-test1-vodka", report,
+        ) {
+            append_launcher_log("WARN", &format!("Preparação opcional do cache incompleta: {error}"));
         }
     }
+    report("starting", 0, 0);
+    let (cmd, preview) = prepare_larp_command(cfg, true)?;
+    launch_prepared(app, mgr, cfg, larp_dir.join("logs"), val.effective_data_dir,
+        larp_ver, title_id, cmd, preview)
+}
 
-    let logs_dir = larp_dir.join("logs");
+// Caller holds LAUNCH_GATE and completes pre-launch validation and backups.
+pub(crate) fn launch_prepared(
+    app: &tauri::AppHandle, mgr: &Arc<Mutex<ProcessManager>>, cfg: &LauncherConfig,
+    logs_dir: std::path::PathBuf, effective_data_dir: String, larp_ver: String,
+    title_id: String, cmd: Command, preview: LaunchPreview,
+) -> AppResult<RunningGameStatus> {
     fs::create_dir_all(&logs_dir)?;
     let play_log = logs_dir.join("play.log");
     let play_err = logs_dir.join("play.log.err");
 
+    crate::sessions::archive(&logs_dir, None, None)?;
     let stdout_file = File::create(&play_log)?;
     let stderr_file = File::create(&play_err)?;
-
-    let (mut cmd, preview) = prepare_larp_command(cfg, true)?;
-    cmd.stdout(Stdio::from(stdout_file))
-        .stderr(Stdio::from(stderr_file));
+    crate::sessions::begin(&logs_dir, cfg, &preview, &larp_ver)?;
 
     append_launcher_log("INFO", &format!("Iniciando LARP: {}", preview.full_command_line));
     append_operation_history(
@@ -790,9 +778,13 @@ pub fn launch_game(
         true,
     );
 
-    let child = std::thread::spawn(move || cmd.spawn())
-        .join()
-        .map_err(|_| AppError::Process("Falha na thread de inicialização do jogo.".into()))??;
+    #[cfg(windows)]
+    let child = crate::game_spawn::spawn(cmd, stdout_file, stderr_file)?;
+    #[cfg(not(windows))]
+    let child = {
+        let mut cmd = cmd;
+        cmd.stdout(Stdio::from(stdout_file)).stderr(Stdio::from(stderr_file)).spawn()?
+    };
     let pid = child.id();
     let started_at = Instant::now();
 
@@ -828,9 +820,7 @@ pub fn launch_game(
     let mgr_clone = Arc::clone(mgr);
     let app_clone = app.clone();
     let log_path_str = play_log.to_string_lossy().to_string();
-    let err_path_buf = play_err.clone();
-    let log_path_buf = play_log.clone();
-    let eff_data_clone = val.effective_data_dir.clone();
+    let eff_data_clone = effective_data_dir;
     let backups_dir_clone = cfg.backups_dir.clone();
     let backup_after_exit = cfg.backup_after_exit;
     let retention_count = cfg.backup_retention_count;
@@ -848,6 +838,9 @@ pub fn launch_game(
                     exit_code = status.code();
                     finished = true;
                     elapsed = guard.started_at.map_or(0, |t| t.elapsed().as_secs());
+                    if let Err(e) = crate::sessions::archive(&logs_dir, Some(elapsed), exit_code) {
+                        append_launcher_log("ERROR", &format!("Session archive: {e}"));
+                    }
                     guard.child = None;
                     guard.started_at = None;
                 }
@@ -856,14 +849,6 @@ pub fn launch_game(
             }
         }
         if finished {
-            if let Ok(err_bytes) = fs::read(&err_path_buf) {
-                if let Ok(mut out) = OpenOptions::new().create(true).append(true).open(&log_path_buf)
-                {
-                    let _ = std::io::Write::write_all(&mut out, &err_bytes);
-                }
-                let _ = fs::remove_file(&err_path_buf);
-            }
-
             let mut post_exit_backup_id = None;
             if backup_after_exit && Path::new(&eff_data_clone).join(&title_id_clone).is_dir() {
                 if let Ok(meta) = create_save_backup_at(
@@ -927,8 +912,6 @@ pub fn terminate_running_game(mgr: &Arc<Mutex<ProcessManager>>) -> AppResult<()>
     let mut guard = mgr.lock().unwrap();
     if let Some(ref mut child) = guard.child {
         child.kill()?;
-        guard.child = None;
-        guard.started_at = None;
         return Ok(());
     }
     Err(AppError::Process(

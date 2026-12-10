@@ -582,7 +582,7 @@ export interface TelemetryAggregates {
   p95_frametime_ms: number | null;
   p50_frametime_ms?: number | null;
   p99_frametime_ms?: number | null;
-  fps_1pct_low?: number | null;
+  fps_p1_samples?: number | null;
   estimated_presented_fps?: number | null;
   peak_vram_mb: number | null;
   peak_shared_ram_mb: number | null;

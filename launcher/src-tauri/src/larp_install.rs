@@ -204,6 +204,13 @@ fn query_exe_version_cached(exe_path: &Path) -> Option<String> {
     parsed
 }
 
+fn release_marker_hash(marker: &serde_json::Value) -> Option<&str> {
+    marker["exe_sha256"].as_str().or_else(|| {
+        (marker["version"] == "v1.3.1-rc.3-test1" && marker["channel"] == "Windows NVIDIA")
+            .then_some("5a7be57c84856e824aafc5548e96465d745c50f70f0a83334598e24c07f5e3d5")
+    })
+}
+
 pub fn detect_fallback_build_info(
     base: &Path,
     larp_exe_path: &Path,
@@ -250,7 +257,12 @@ pub fn detect_fallback_build_info(
                 .trim()
                 .to_string();
             if !ver.is_empty() {
-                return Some(make_info(format!("Nexus Release Marker ({ver})"), ver, ch));
+                let mut info = make_info(format!("Nexus Release Marker ({ver})"), ver, ch);
+                let expected = release_marker_hash(&v);
+                info.expected_sha256 = expected.map(str::to_owned);
+                info.sha256_matches = expected.zip(info.actual_sha256.as_deref())
+                    .map(|(exp, actual)| exp.eq_ignore_ascii_case(actual));
+                return Some(info);
             }
         }
     }
@@ -492,13 +504,40 @@ pub fn validate_larp_dir(
         .and_then(|s| s.lines().next().map(|l| l.trim().trim_start_matches('\u{feff}').to_string()))
         .filter(|s| !s.is_empty());
 
-    let build_info = parse_build_txt(&build_txt, &active_exe).or_else(|| {
+    let mut build_info = parse_build_txt(&build_txt, &active_exe).or_else(|| {
         if larp_exe_exists {
             detect_fallback_build_info(base, &active_exe, &runtime_kind)
         } else {
             None
         }
     });
+
+    // An UPDATE can leave BUILD.txt unchanged. Prefer an incompatible marker only
+    // as a diagnostic when the base executable itself also fails verification.
+    if let (Some(info), Ok(raw)) = (build_info.as_mut(), fs::read_to_string(base.join(".nexus-larp-release.json"))) {
+        if let Ok(marker) = serde_json::from_str::<serde_json::Value>(&raw) {
+            let tag = marker["version"].as_str().unwrap_or("").trim();
+            let expected = release_marker_hash(&marker);
+            let matches = expected.zip(info.actual_sha256.as_deref())
+                .map(|(exp, actual)| exp.eq_ignore_ascii_case(actual));
+            if larp_exe_exists && !tag.is_empty() && tag != info.version
+                && (matches == Some(true) || info.sha256_matches != Some(true))
+            {
+                info.version = tag.to_owned();
+                info.raw_header = format!("Nexus Release Marker ({tag})");
+                info.package_kind = "UPDATE".into();
+                info.branch.clear();
+                info.commit.clear();
+                info.built_utc.clear();
+                info.shader_cache_impact.clear();
+                info.expected_sha256 = expected.map(str::to_owned);
+                info.sha256_matches = matches;
+                if let Some(channel) = marker["channel"].as_str() {
+                    info.channel = channel.to_owned();
+                }
+            }
+        }
+    }
 
     let default_data = base.join("data").to_string_lossy().to_string();
     let default_cache = base.join("cache").to_string_lossy().to_string();
@@ -549,7 +588,7 @@ pub fn validate_larp_dir(
         }
         if let Some(ref bi) = build_info {
             if bi.sha256_matches == Some(false) {
-                warnings.push("O SHA-256 de bin\\larp.exe difere do registrado em BUILD.txt.".to_string());
+                warnings.push("O SHA-256 de bin\\larp.exe difere do hash registrado para a versão instalada.".to_string());
             }
         } else {
             warnings.push("BUILD.txt não encontrado; versão exata detectada como desconhecida.".to_string());
@@ -695,6 +734,17 @@ mod tests {
         assert!(v.valid, "issues: {:?}", v.issues);
         let bi = v.build_info.expect("BUILD.txt deve existir");
         assert_eq!(bi.version, "v1.2.3");
+
+        fs::write(larp.join(".nexus-larp-release.json"), r#"{"version":"v1.3.1-rc.3-test1","channel":"Windows NVIDIA"}"#).unwrap();
+        let updated = validate_larp_dir(&larp.to_string_lossy(), None, None);
+        let claimed = updated.build_info.unwrap();
+        assert_eq!(claimed.version, "v1.3.1-rc.3-test1");
+        assert_eq!(claimed.sha256_matches, Some(false));
+        let marker = serde_json::json!({"version":"v1.3.1-rc.3-test1", "channel":"Windows NVIDIA",
+            "exe_sha256": claimed.actual_sha256.unwrap()});
+        fs::write(larp.join(".nexus-larp-release.json"), marker.to_string()).unwrap();
+        assert_eq!(validate_larp_dir(&larp.to_string_lossy(), None, None)
+            .build_info.unwrap().sha256_matches, Some(true));
 
         let g = validate_game_dir(&game.to_string_lossy());
         assert_eq!(g.title_id, "7952987A");

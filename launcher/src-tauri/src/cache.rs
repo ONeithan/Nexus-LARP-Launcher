@@ -294,6 +294,8 @@ pub fn clear_cache_category(
         return Ok(0);
     }
     let (sz, _) = dir_size_and_count(&target);
+    let marker = cache_root.join(".nexus-launch-cache-v1");
+    if marker.is_file() { fs::remove_file(marker)?; }
     fs::remove_dir_all(&target)?;
     Ok(sz)
 }
@@ -492,9 +494,114 @@ pub fn seed_versioned_cache_from_pool(
     Ok(report)
 }
 
+/// Seed immutable artifacts once per destination. Manual cache sync remains available.
+pub fn prepare_launch_cache(
+    base: &Path, dest: &Path, hybrid: bool, mut update: impl FnMut(&str, usize, usize),
+) -> AppResult<()> {
+    use std::collections::HashMap;
+    use std::path::PathBuf;
+    fs::create_dir_all(dest)?;
+    let marker = dest.join(".nexus-launch-cache-v1");
+    if marker.is_file() { return Ok(()); }
+    update("scan", 0, 0);
+    let mut sources = vec![base.to_path_buf()];
+    if base.join("versions").is_dir() {
+        for entry in fs::read_dir(base.join("versions"))? {
+            let entry = entry?;
+            if entry.file_type()?.is_dir() { sources.push(entry.path()); }
+        }
+    }
+    sources.sort();
+    let mut pending = HashMap::<PathBuf, PathBuf>::new();
+    for root in sources.iter().filter(|p| p.as_path() != dest) {
+        let mut dirs = vec![root.join("shaders")];
+        if root.join("pipelines").is_dir() {
+            for item in fs::read_dir(root.join("pipelines"))? {
+                let item = item?;
+                if item.file_name().to_string_lossy().starts_with("blobs") { dirs.push(item.path()); }
+            }
+        }
+        for dir in dirs.iter().filter(|p| p.is_dir()) {
+            let blob = dir.parent() == Some(root.join("pipelines").as_path());
+            for entry in walkdir::WalkDir::new(dir) {
+                let entry = entry.map_err(std::io::Error::other)?;
+                if !entry.file_type().is_file() { continue; }
+                let src = entry.path();
+                let target = dest.join(src.strip_prefix(root).expect("walk under cache root"));
+                if !target.exists() && !pending.contains_key(&target) && is_valid_duality_entry(src, blob) {
+                    pending.insert(target, src.to_path_buf());
+                }
+            }
+        }
+    }
+    let total = pending.len();
+    update("files", 0, total);
+    let mut last = std::time::Instant::now();
+    for (i, (target, src)) in pending.into_iter().enumerate() {
+        fs::create_dir_all(target.parent().unwrap())?;
+        if let Err(e) = fs::hard_link(&src, &target) {
+            if e.kind() != std::io::ErrorKind::AlreadyExists {
+                let mut tmp = tempfile::NamedTempFile::new_in(target.parent().unwrap())?;
+                std::io::copy(&mut fs::File::open(src)?, tmp.as_file_mut())?;
+                if let Err(e) = tmp.persist_noclobber(target) {
+                    if e.error.kind() != std::io::ErrorKind::AlreadyExists { return Err(e.error.into()); }
+                }
+            }
+        }
+        if i+1 == total || last.elapsed().as_millis() >= 200 {
+            update("files", i+1, total);
+            last = std::time::Instant::now();
+        }
+    }
+    if hybrid { inherit_test1_draw_history(base, dest)?; }
+    crate::atomic::atomic_write_str(&marker, "1\n")?;
+    Ok(())
+}
+
+fn inherit_test1_draw_history(base: &Path, dest: &Path) -> AppResult<()> {
+    use std::collections::BTreeSet;
+    // The test1-derived hybrid uses the same 128-bit pipeline keys. These lists
+    // are hints only. Never import serialized pipeline descriptors or mutable stores.
+    for name in ["drawn-pipelines.txt", "quad-pipelines.txt"] {
+        let src = base.join("versions/v1.3.1-rc.3-test1/pipelines").join(name);
+        if !src.is_file() { continue; }
+        let target = dest.join("pipelines").join(name);
+        let mut content = if target.exists() { fs::read_to_string(&target)? } else { String::new() };
+        let mut keys: BTreeSet<String> = content.lines().map(str::to_owned).collect();
+        let mut changed = false;
+        for key in fs::read_to_string(src)?.lines() {
+            if key.len() == 32 && key.bytes().all(|v| v.is_ascii_hexdigit()) && keys.insert(key.to_owned()) {
+                if !content.is_empty() && !content.ends_with('\n') { content.push('\n'); }
+                content.push_str(key);
+                content.push('\n');
+                changed = true;
+            }
+        }
+        if changed { crate::atomic::atomic_write_str(&target, &content)?; }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn launch_seed_reports_remaining_and_reuses_completed_cache() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = tmp.path();
+        let dest = base.join("versions/hybrid");
+        fs::create_dir_all(base.join("shaders")).unwrap();
+        fs::write(base.join("shaders/a"), b"abc").unwrap();
+        let old = base.join("versions/v1.3.1-rc.3-test1/pipelines");
+        fs::create_dir_all(&old).unwrap();
+        fs::write(old.join("drawn-pipelines.txt"), "0123456789abcdef0123456789abcdef\nbad\n").unwrap();
+        let mut events = vec![];
+        prepare_launch_cache(base, &dest, true, |s,n,t| events.push((s.to_owned(),n,t))).unwrap();
+        assert_eq!(events.last(), Some(&("files".into(),1,1)));
+        assert_eq!(fs::read_to_string(dest.join("pipelines/drawn-pipelines.txt")).unwrap(),"0123456789abcdef0123456789abcdef\n");
+        prepare_launch_cache(base, &dest, true, |_,_,_| panic!("repeated scan")).unwrap();
+    }
 
     #[test]
     fn shader_cache_duality_hardlinks_valid_blobs_and_rejects_corrupt() {

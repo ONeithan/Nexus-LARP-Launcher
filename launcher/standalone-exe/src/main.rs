@@ -398,6 +398,32 @@ fn ensure_extracted(runtime_root: &Path, hash12: &str) -> Result<PathBuf, String
     Ok(target_dir)
 }
 
+// Version directories are immutable from the bootstrapper's point of view.
+// Install alongside older engines; selecting one belongs to the launcher UI.
+fn ensure_bundled_hydra(root: &Path) -> Result<(), String> {
+    let bytes = include_bytes!("../hydra.zip");
+    let parent = root.join("engines").join("nexus-hybrid-test1-vodka");
+    let target = parent.join("v1.3.1-hydra.2");
+    if target.join("bin/larp.exe").is_file() { return Ok(()); }
+    if target.exists() { return Err(format!("Pasta Hydra incompleta: {}", target.display())); }
+    fs::create_dir_all(&parent).map_err(|e| e.to_string())?;
+    let stage = parent.join(format!(".stage-{}-{}", std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos()));
+    fs::create_dir(&stage).map_err(|e| e.to_string())?;
+    let result = (|| -> Result<(), String> {
+        let mut zip = ZipArchive::new(Cursor::new(bytes.as_slice())).map_err(|e| e.to_string())?;
+        zip.extract(&stage).map_err(|e| e.to_string())?;
+        if !stage.join("bin/larp.exe").is_file() { return Err("Pacote Hydra incompleto".into()); }
+        match fs::rename(&stage, &target) {
+            Ok(()) => Ok(()),
+            Err(_) if target.join("bin/larp.exe").is_file() => Ok(()),
+            Err(e) => Err(e.to_string()),
+        }
+    })();
+    if stage.is_dir() { let _ = fs::remove_dir_all(stage); }
+    result
+}
+
 fn run() -> Result<(), (Option<PathBuf>, String)> {
     let parsed = parse_cli_args();
     let (nexus_root, save_registry) = match resolve_nexus_root(parsed.root_override.as_deref())
@@ -415,6 +441,10 @@ fn run() -> Result<(), (Option<PathBuf>, String)> {
     #[cfg(windows)]
     if save_registry {
         write_registry_workspace(&nexus_root);
+    }
+
+    if let Err(err) = ensure_bundled_hydra(&nexus_root) {
+        append_bootstrap_log(&launcher_dir, &format!("Hydra: {err}"));
     }
 
     let runtime_root = launcher_dir.join("runtime");

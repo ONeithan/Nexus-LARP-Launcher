@@ -74,6 +74,52 @@ export function ProjectsPage({
   // Modal Manifest
   const [manifestProject, setManifestProject] = useState<ManagedProject | null>(null);
 
+  const [selectedTags, setSelectedTags] = useState<Record<string, string>>({});
+  const [pending, setPending] = useState<{ project: ManagedProject; tag: string; benchmark: boolean } | null>(null);
+
+  const activeProjectId = snapshot.config.active_project_id ||
+    (snapshot.config.larp_edition === 'amd' ? 'iceboerg-larp-amd' : 'larpcity-larp');
+
+  function activeTag(project: ManagedProject) {
+    if (project.manifest.id !== activeProjectId) return undefined;
+    return snapshot.config.active_project_version ||
+      project.installed_versions.find(v => v.install_dir === snapshot.config.larp_dir)?.tag;
+  }
+
+  async function startSelected() {
+    if (!pending || busy) return;
+    const { project, tag, benchmark } = pending;
+    try {
+      setBusy(true);
+      if (project.manifest.compatibility === 'independent') {
+        await api.launchIndependentProject(project.manifest.id, tag);
+      } else {
+        const active = await api.activateProjectVersion(project.manifest.id, tag);
+        await onRefresh();
+        if (benchmark) {
+          const opti = await api.optiScaler();
+          const launch = await api.getLaunchPreview(true);
+          const enabledOverride = launch.env_vars.some(([k, v]) =>
+            /_(DLSS_FG|XESS_FG|FRAME_GENERATION)$/.test(k) && !['off', '0', 'false'].includes(v.toLowerCase()));
+          if (active.effective_settings.frame_generation.value.toLowerCase() !== 'off'
+              || (opti && opti.Enabled !== 'false' && opti.FGInput !== 'nofg' && opti.FGInput !== 'auto')
+              || enabledOverride) {
+            throw new Error(tr('Desative a geração de quadros no perfil e no OptiScaler antes do benchmark de FPS base.', 'Disable frame generation in the profile and OptiScaler before a base FPS benchmark.'));
+          }
+        }
+        await api.launchGame();
+        await onRefresh();
+        onNavigate(benchmark ? 'diagnostics' : 'home');
+      }
+      setPending(null);
+    } catch (e) {
+      onToast('error', formatError(e));
+      setPending(null);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const running = snapshot.running_status.running;
 
   async function loadProjects() {
@@ -186,6 +232,18 @@ export function ProjectsPage({
     }
   }
 
+  async function repairVodkaDependencies() {
+    setBusy(true);
+    try {
+      await api.repairVodkaDependencies();
+      onToast('success', tr('DLLs do VODKA verificadas.', 'VODKA runtime DLLs verified.'));
+    } catch (e) {
+      onToast('error', formatError(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleUninstallVersion(projectId: string, tag: string) {
     try {
       setBusy(true);
@@ -285,14 +343,15 @@ export function ProjectsPage({
 
       {/* Cards de Projetos */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {projects.map((p) => {
+        {[...projects].sort((a, b) => Number(b.manifest.id === 'nexus-hybrid-test1-vodka') - Number(a.manifest.id === 'nexus-hybrid-test1-vodka')).map((p) => {
           const cb = compatBadge(p.manifest.compatibility, tr);
-          const isActiveProject =
-            snapshot.config.active_project_id === p.manifest.id ||
-            (snapshot.config.active_project_id === '' &&
-              ((snapshot.config.larp_edition === 'amd' && p.manifest.id === 'iceboerg-larp-amd') ||
-                (snapshot.config.larp_edition !== 'amd' && p.manifest.id === 'larpcity-larp')));
+          const isActiveProject = p.manifest.id === activeProjectId;
+          const currentTag = activeTag(p);
 
+          const selected = p.installed_versions.find(v => v.tag === selectedTags[p.manifest.id])
+            ?? p.installed_versions.find(v => v.tag === currentTag)
+            ?? p.installed_versions.find(v => v.tag === p.active_version) ?? p.installed_versions[0];
+          const compatible = ['adapted', 'native_larp'].includes(p.manifest.compatibility);
           return (
             <div
               key={p.manifest.id}
@@ -337,11 +396,10 @@ export function ProjectsPage({
                   <div className="bg-[#09090F] border border-white/10 rounded-xl p-2.5">
                     <div className="text-[11px] text-[#A1A1AA]">{tr('Versão instalada', 'Installed')}</div>
                     <div className="font-semibold text-white truncate">
-                      {p.active_version ||
-                        (p.installed_versions[0]?.tag ??
-                          (isActiveProject
-                            ? snapshot.larp_validation.build_info?.version || tr('Pasta principal', 'Main folder')
-                            : tr('Não instalada', 'Not installed')))}
+                      {selected ? <select aria-label={tr('Versão do projeto', 'Project version')} className="bg-[#11111B] max-w-full"
+                        value={selected.tag} onChange={e => setSelectedTags({ ...selectedTags, [p.manifest.id]: e.target.value })}>
+                        {p.installed_versions.map(v => <option key={v.install_dir} value={v.tag}>{v.tag}</option>)}
+                      </select> : tr('Não instalada', 'Not installed')}
                     </div>
                   </div>
                   <div className="bg-[#09090F] border border-white/10 rounded-xl p-2.5">
@@ -354,14 +412,20 @@ export function ProjectsPage({
               </div>
 
               <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/10 text-xs">
-                {p.installed_versions.length > 0 && p.active_version && (
+                {selected && (compatible || p.manifest.id === 'nexus-vodka') && (
                   <button
                     type="button"
-                    disabled={busy || running}
-                    onClick={() => handleActivateVersion(p.manifest.id, p.active_version!)}
+                    disabled={busy || running || selected.tag === currentTag}
+                    onClick={() => handleActivateVersion(p.manifest.id, selected.tag)}
                     className="nexus-play-glow px-3 py-1.5 rounded-lg font-semibold text-white flex items-center gap-1 disabled:opacity-40"
                   >
-                    <CheckCircle2 className="w-3.5 h-3.5" /> {tr('Usar versão', 'Use')}
+                    <CheckCircle2 className="w-3.5 h-3.5" /> {selected.tag === currentTag ? tr('Usando esta versão', 'Using this version') : tr('Usar versão', 'Use version')}
+                  </button>
+                )}
+                {p.manifest.id === 'nexus-vodka' && selected?.tag === 'v0.4.14' && (
+                  <button type="button" disabled={running || busy} onClick={repairVodkaDependencies}
+                    className="px-3 py-1.5 rounded-lg border border-white/15 disabled:opacity-40">
+                    {tr('Verificar / instalar DLLs', 'Verify / install DLLs')}
                   </button>
                 )}
                 {p.manifest.source_kind !== 'local_dir' && (
@@ -382,11 +446,18 @@ export function ProjectsPage({
                 </button>
                 <button
                   type="button"
-                  onClick={() => onNavigate('home')}
+                  disabled={!selected || busy || running || (!compatible && p.manifest.compatibility !== 'independent')}
+                  onClick={() => selected && setPending({ project: p, tag: selected.tag, benchmark: false })}
                   className="px-3 py-1.5 rounded-lg bg-[#191927] border border-white/10 hover:border-white/25 text-[#D4D4D8]"
                 >
-                  {tr('Benchmark / Jogar', 'Benchmark / Play')}
+                  {tr('Jogar', 'Play')}
                 </button>
+                {compatible && selected && (
+                  <button type="button" className="px-3 py-1.5 rounded-lg border border-white/15"
+                    disabled={busy || running} onClick={() => setPending({ project: p, tag: selected.tag, benchmark: true })}>
+                    {tr('Benchmark de FPS base', 'Base FPS benchmark')}
+                  </button>
+                )}
                 {p.manifest.source_url.startsWith('http') && (
                   <button
                     type="button"
@@ -423,6 +494,15 @@ export function ProjectsPage({
       </div>
 
       {/* Modal: + Adicionar Projeto */}
+      <Modal open={pending !== null} onClose={() => !busy && setPending(null)}
+        title={pending?.benchmark ? tr('Iniciar sessão de benchmark', 'Start benchmark session') : tr('Iniciar projeto', 'Start project')}
+        footer={<button disabled={busy} className="px-4 py-2 rounded-lg bg-[#6747b9]" onClick={startSelected}>{tr('Iniciar', 'Start')}</button>}>
+        {pending && <>
+          <p>{pending.project.manifest.name} · {pending.tag}</p>
+          <code className="break-all">{pending.project.installed_versions.find(v => v.tag === pending.tag)?.executable_path}</code>
+          {pending.benchmark && <p className="mt-3">{tr('Percorra o mesmo trecho do save com FG desligado. Ao encerrar o jogo, compare esta sessão em Diagnóstico.', 'Use the same save and route with FG off. After closing the game, compare the session in Diagnostics.')}</p>}
+        </>}
+      </Modal>
       <Modal
         open={addOpen}
         onClose={() => !busy && !discovering && setAddOpen(false)}
@@ -544,15 +624,17 @@ export function ProjectsPage({
                     <div className="flex gap-2">
                       <button
                         type="button"
-                        disabled={busy || running}
+                        disabled={busy || running || activeTag(relProject) === v.tag}
                         onClick={() => handleActivateVersion(relProject.manifest.id, v.tag)}
                         className="px-3 py-1 rounded-lg bg-[#8B5CF6]/25 border border-[#8B5CF6]/45 text-white font-semibold"
                       >
-                        {tr('Ativar / Rollback', 'Activate')}
+                        {activeTag(relProject) === v.tag ? tr('Usando esta versão', 'Using this version') : tr('Ativar / Rollback', 'Activate')}
                       </button>
                       <button
                         type="button"
-                        disabled={busy || running}
+                        disabled={busy || running || (activeTag(relProject) === v.tag)}
+                        title={activeTag(relProject) === v.tag
+                          ? tr('Selecione outra engine ou versão antes de desinstalar.', 'Select another engine or version before uninstalling.') : undefined}
                         onClick={() => handleUninstallVersion(relProject.manifest.id, v.tag)}
                         className="px-2.5 py-1 rounded-lg bg-rose-500/15 border border-rose-400/35 text-rose-200"
                       >

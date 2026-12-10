@@ -1,0 +1,190 @@
+--- a/crates/larp-hle/src/modules/dstorage/store.rs
++++ b/crates/larp-hle/src/modules/dstorage/store.rs
+@@ -34,7 +34,7 @@
+ use std::os::windows::fs::{FileExt, MetadataExt, OpenOptionsExt};
+ use std::path::{Path, PathBuf};
+ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering::{Acquire, Relaxed, Release}};
+-use std::sync::{Condvar, Mutex, OnceLock, RwLock};
++use std::sync::{Arc, Condvar, Mutex, OnceLock, RwLock};
+ 
+ use super::{BCPACK, MEMORY_SOURCE, Request, ZLIB};
+ 
+@@ -127,7 +127,43 @@
+ 
+ type IndexMap = HashMap<Key, Loc, BuildHasherDefault<KeyHasher>>;
+ 
++/// The process-local cache holds only records successfully verified by the disk reader.
++/// Limit both payload/path bytes and the number of entries (metadata overhead).
++struct HotRecords {
++    entries: VecDeque<(Key, Loc, Box<str>, Arc<[u8]>)>,
++    used: usize,
++    limit: usize,
++}
++
++impl HotRecords {
++    fn new(limit: usize) -> Self {
++        Self { entries: VecDeque::new(), used: 0, limit }
++    }
++
++    fn find(&mut self, key: Key, loc: Loc, path: &str) -> Option<Stored> {
++        let i = self.entries.iter().position(|(k, l, p, _)| *k == key && *l == loc && p.as_ref() == path)?;
++        let entry = self.entries.remove(i)?;
++        let shared = Arc::clone(&entry.3);
++        self.entries.push_back(entry);
++        Some(Stored { record: Vec::new(), start: 0, end: 0, shared: Some(shared) })
++    }
++
++    fn remember(&mut self, key: Key, loc: Loc, path: &str, bytes: &[u8]) {
++        let size = path.len().saturating_add(bytes.len());
++        if size > self.limit || bytes.is_empty() || self.entries.iter().any(|(k,l,p,_)| *k == key && *l == loc && p.as_ref() == path) {
++            return;
++        }
++        while self.entries.len() >= 64 || self.used > self.limit - size {
++            let old = self.entries.pop_front().expect("occupied cache");
++            self.used -= old.2.len() + old.3.len();
++        }
++        self.entries.push_back((key, loc, path.into(), bytes.into()));
++        self.used += size;
++    }
++}
++
+ struct Store {
++    hot: Option<Mutex<HotRecords>>,
+     data: PathBuf,
+     cap: u64,
+     /// By the exact 48-byte request key: where the entry's data record is.
+@@ -139,6 +175,7 @@
+ impl Store {
+     fn new(dir: &Path, cap: u64) -> Self {
+         Self {
++            hot: None,
+             data: dir.join("data.bin"),
+             cap,
+             index: RwLock::new(IndexMap::default()),
+@@ -180,7 +217,15 @@
+ /// store is read on a thread of its own; until it is, nothing is served.
+ pub(crate) fn open(dir: PathBuf) {
+     let cap = parse_cap_bytes(std::env::var("LARP_DSTORAGE_CACHE_GB").ok().as_deref());
+-    let store = Store::new(&dir, cap);
++    let mut store = Store::new(&dir, cap);
++    let mb = match std::env::var("NEXUS_DSTORAGE_RAM_MB") {
++        Ok(value) => value.parse::<usize>().unwrap_or(0),
++        Err(std::env::VarError::NotPresent) => 64,
++        Err(_) => 0,
++    };
++    if (1..=256).contains(&mb) {
++        store.hot = Some(Mutex::new(HotRecords::new(mb << 20)));
++    }
+     if STORE.set(store).is_err() {
+         return;
+     }
+@@ -610,6 +655,7 @@
+ /// A stored result read back: the thread-local scratch buffer returned on
+ /// drop, and the slice of decoded bytes inside it.
+ pub(crate) struct Stored {
++    shared: Option<Arc<[u8]>>,
+     record: Vec<u8>,
+     start: usize,
+     end: usize,
+@@ -617,7 +663,7 @@
+ 
+ impl Stored {
+     pub(crate) fn bytes(&self) -> &[u8] {
+-        &self.record[self.start..self.end]
++        self.shared.as_deref().unwrap_or_else(|| &self.record[self.start..self.end])
+     }
+ }
+ 
+@@ -667,8 +713,18 @@
+             MISSES.fetch_add(1, Relaxed);
+             return None;
+         };
++        if let Some(hot) = &store.hot {
++            if let Some(stored) = hot.lock().unwrap_or_else(|e| e.into_inner()).find(self.key, loc, &self.file.path) {
++                HITS.fetch_add(1, Relaxed);
++                HIT_BYTES.fetch_add(u64::from(loc.len), Relaxed);
++                return Some(stored);
++            }
++        }
+         match self.read(store, loc) {
+             Ok(stored) => {
++                if let Some(hot) = &store.hot {
++                    hot.lock().unwrap_or_else(|e| e.into_inner()).remember(self.key, loc, &self.file.path, stored.bytes());
++                }
+                 HITS.fetch_add(1, Relaxed);
+                 HIT_BYTES.fetch_add(u64::from(loc.len), Relaxed);
+                 Some(stored)
+@@ -717,7 +773,7 @@
+             && slice[RECORD_HEAD..start] == *self.file.path.as_bytes()
+             && zlib_rs::crc32::crc32(0, &slice[start..]) == loc.crc;
+         if ok {
+-            Ok(Stored { record, start, end: need })
++            Ok(Stored { record, start, end: need, shared: None })
+         } else {
+             READER.with(|cell| cell.borrow_mut().return_scratch(std::mem::take(&mut record)));
+             Err(Unread::Bad)
+@@ -953,6 +1009,64 @@
+     }
+ 
+     #[test]
++    #[ignore = "opt-in synthetic decoded-store benchmark"]
++    fn compare_warm_disk_reader_and_hot_ram_reader() {
++        let dir = TempDir::new("hot-bench");
++        let mut store = Store::new(&dir.0, 64 << 20);
++        let mut files = load(&store, &dir.0).unwrap();
++        let file = fake_file("generated.rpf");
++        let bytes = (0..524_288).map(|i| (i % 251) as u8).collect::<Vec<_>>();
++        let entry = make_entry(&file, 128, bytes.clone());
++        append_entry(&store, &mut files, &entry, &mut Vec::new()).unwrap();
++        let request = Wanted { key: entry.key, file: &file };
++        for hot in [false, true, true, false, false, true] {
++            store.hot = hot.then(|| Mutex::new(HotRecords::new(1 << 20)));
++            assert_eq!(request.get_from(&store).unwrap().bytes(), bytes);
++            let begin = std::time::Instant::now();
++            for i in 0..256 {
++                let record = request.get_from(&store).unwrap();
++                assert_eq!(std::hint::black_box(record.bytes())[i], bytes[i]);
++            }
++            println!("hot={hot} repeated_reads=256 payload_bytes=524288 elapsed_us={}", begin.elapsed().as_micros());
++        }
++    }
++
++    #[test]
++    fn checked_disk_record_reaches_hot_cache_and_replays() {
++        let dir = TempDir::new("hot-roundtrip");
++        let mut store = Store::new(&dir.0, 64 << 20);
++        store.hot = Some(Mutex::new(HotRecords::new(1024)));
++        let mut files = load(&store, &dir.0).unwrap();
++        let file = fake_file("example.rpf");
++        let entry = make_entry(&file, 64, vec![5, 8, 13]);
++        append_entry(&store, &mut files, &entry, &mut Vec::new()).unwrap();
++        let request = Wanted { key: entry.key, file: &file };
++        let disk = request.get_from(&store).unwrap();
++        assert!(disk.start > 0);
++        let replay = request.get_from(&store).unwrap();
++        assert!(replay.shared.is_some());
++        assert_eq!(replay.bytes().as_ptr(), request.get_from(&store).unwrap().bytes().as_ptr());
++        assert_eq!(replay.bytes(), &[5, 8, 13]);
++        assert_eq!(replay.bytes(), disk.bytes());
++    }
++
++    #[test]
++    fn hot_cache_requires_exact_identity_and_evicts_by_bytes() {
++        let loc = Loc { offset: 1, path_len: 1, len: 3, crc: 123 };
++        let key = Key([0; KEY]);
++        let mut hot = HotRecords::new(8);
++        hot.remember(key, loc, "a", &[1,2,3]);
++        hot.remember(key, loc, "b", &[4,5,6]);
++        assert_eq!(hot.find(key, loc, "a").unwrap().bytes(), &[1,2,3]);
++        assert!(hot.find(key, Loc { crc: 124, ..loc }, "a").is_none());
++        hot.remember(key, loc, "c", &[7,8,9]);
++        assert!(hot.find(key, loc, "b").is_none());
++        hot.remember(key, loc, "d", &[0; 12]);
++        assert!(hot.find(key, loc, "d").is_none());
++        assert_eq!(hot.used, 8);
++    }
++
++    #[test]
+     fn reader_scratch_buffer_reused_and_outlier_not_retained() {
+         let dir = TempDir::new("scratch");
+         let store = Store::new(&dir.0, 64 << 20);
