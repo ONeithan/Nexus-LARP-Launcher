@@ -138,7 +138,7 @@ pub fn run() {
         std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", wv_dir);
     }
 
-    config::append_launcher_log("INFO", "Nexus LARP Launcher v1.0.12 iniciado.");
+    config::append_launcher_log("INFO", "Nexus LARP Launcher v1.0.13 iniciado.");
     let app_state = commands::init_app_state();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())

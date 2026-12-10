@@ -624,7 +624,7 @@ pub fn load_projects_at(registry_path: &Path) -> Vec<ManagedProject> {
         match project.manifest.id.as_str() {
             "nexus-hybrid-test1-vodka" if matches!(project.manifest.name.as_str(), "Nexus Hybrid — test1 + VODKA" | "Nexus Fusão — Motor Híbrido" | "LARP × VODKA") => {
                 project.manifest.name = "Nexus Hydra".into();
-                project.manifest.description = "Motor híbrido do Nexus LARP Launcher v1.0.12. Esta fusão combina o LARP test1 da LarpCity com a conversão paralela de texturas e três shaders do VODKA v0.4.14 em um só motor.".into();
+                project.manifest.description = "Motor híbrido do Nexus LARP Launcher v1.0.13. Esta fusão combina o LARP test1 da LarpCity com a conversão paralela de texturas e três shaders do VODKA v0.4.14 em um só motor.".into();
                 project.readme_excerpt = Some(project.manifest.description.clone());
             }
             "nexus-vodka" if project.manifest.name == "Nexus Hybrid (LARP + VODKA)" => {
@@ -685,7 +685,7 @@ pub fn load_projects_at(registry_path: &Path) -> Vec<ManagedProject> {
     }
     if let Some(root) = registry_path.parent().and_then(Path::parent) {
         let id = "nexus-hybrid-test1-vodka";
-        let tag = "v1.3.1-hydra.2";
+        for tag in ["v1.3.1-hydra.2", "v1.3.1-hydra.3"] {
         let dir = root.join("engines").join(id).join(tag);
         let exe = dir.join("bin/larp.exe");
         if let Some(meta) = fs::metadata(&exe).ok().filter(|m| m.is_file()) {
@@ -706,6 +706,7 @@ pub fn load_projects_at(registry_path: &Path) -> Vec<ManagedProject> {
                 });
             }
         }
+    }
     }
     if let Some(exp_proj) = projects.iter_mut().find(|p| p.manifest.id == "nexus-larp-exp") {
         for eng_root in candidate_roots {

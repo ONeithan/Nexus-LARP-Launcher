@@ -11,11 +11,11 @@ $repoRoot = Split-Path -Parent $launcherDir
 $standaloneDir = Join-Path $launcherDir "standalone-exe"
 $hydraZip = Join-Path $standaloneDir "hydra.zip"
 if ($HydraPackage) {
-  if ((Get-FileHash -LiteralPath $HydraPackage).Hash -ne "00B91D798E450872187624C591AC8B72AA98DBC31C4EBE8D9D524EA39DA9D7FB") { throw "Pacote Hydra v12 divergente." }
+  if ((Get-FileHash -LiteralPath $HydraPackage).Hash -ne "AC80A901BAD279ED0083EF654BF3EFFE4BAD4692CB1D32BA67C5E50097E484C9") { throw "Pacote Hydra v13 divergente." }
   if ((Resolve-Path $HydraPackage).Path -ne $hydraZip) { Copy-Item -LiteralPath $HydraPackage -Destination $hydraZip -Force }
 }
-if (!(Test-Path -LiteralPath $hydraZip) -or (Get-FileHash -LiteralPath $hydraZip).Hash -ne "00B91D798E450872187624C591AC8B72AA98DBC31C4EBE8D9D524EA39DA9D7FB") {
-  throw "Para recompilar a v12, use -HydraPackage com o Nexus-Hydra-runtime.zip dos assets da release."
+if (!(Test-Path -LiteralPath $hydraZip) -or (Get-FileHash -LiteralPath $hydraZip).Hash -ne "AC80A901BAD279ED0083EF654BF3EFFE4BAD4692CB1D32BA67C5E50097E484C9") {
+  throw "Para recompilar a v13, use -HydraPackage com o Nexus-Hydra-runtime.zip dos assets da release."
 }
 $payloadZip = Join-Path $standaloneDir "payload.zip"
 

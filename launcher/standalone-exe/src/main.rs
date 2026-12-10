@@ -403,7 +403,7 @@ fn ensure_extracted(runtime_root: &Path, hash12: &str) -> Result<PathBuf, String
 fn ensure_bundled_hydra(root: &Path) -> Result<(), String> {
     let bytes = include_bytes!("../hydra.zip");
     let parent = root.join("engines").join("nexus-hybrid-test1-vodka");
-    let target = parent.join("v1.3.1-hydra.2");
+    let target = parent.join("v1.3.1-hydra.3");
     if target.join("bin/larp.exe").is_file() { return Ok(()); }
     if target.exists() { return Err(format!("Pasta Hydra incompleta: {}", target.display())); }
     fs::create_dir_all(&parent).map_err(|e| e.to_string())?;

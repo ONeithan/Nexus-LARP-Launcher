@@ -1,6 +1,6 @@
 [package]
 name = "nexus-larp-launcher"
-version = "1.0.12"
+version = "1.0.13"
 description = "Launcher moderno e gerenciador integrado para o LARP"
 authors = ["Nexus LARP Launcher Contributors"]
 edition = "2021"

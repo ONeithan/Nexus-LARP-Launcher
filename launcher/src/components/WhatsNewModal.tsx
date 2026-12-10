@@ -9,13 +9,18 @@ interface WhatsNewModalProps {
   onClose: () => void;
 }
 
-export const CURRENT_LAUNCHER_VERSION = '1.0.12';
+export const CURRENT_LAUNCHER_VERSION = '1.0.13';
 
 export function WhatsNewModal({ open, onClose }: WhatsNewModalProps) {
   const { tr } = useI18n();
   const [showPrevious, setShowPrevious] = useState(false);
 
-  const itemsV1012 = [
+  const itemsV1013 = [
+    {
+      badge: 'Nexus Hydra',
+      title: tr('Histórico de pipelines do híbrido anterior', 'Pipeline history from the previous hybrid'),
+      desc: tr('Aproveita as pipelines já usadas pelo híbrido test1 na preparação do Hydra.', 'Reuses pipelines seen by the test1 hybrid when preparing Hydra.'),
+    },
     {
       badge: tr('Diagnóstico', 'Diagnostics'),
       title: tr('Histórico e pressão de memória de vídeo', 'Session history and video memory pressure'),
@@ -87,7 +92,7 @@ export function WhatsNewModal({ open, onClose }: WhatsNewModalProps) {
         </div>
 
         <div className="space-y-2.5 max-h-[340px] overflow-y-auto pr-1">
-          {itemsV1012.map((item) => (
+          {itemsV1013.map((item) => (
             <div
               key={item.title}
               className="rounded-xl bg-[#09090F] border border-white/10 p-3.5 space-y-1 text-xs"

@@ -502,8 +502,22 @@ pub fn prepare_launch_cache(
     use std::path::PathBuf;
     fs::create_dir_all(dest)?;
     let marker = dest.join(".nexus-launch-cache-v1");
-    if hybrid && dest.file_name().and_then(|s| s.to_str()) == Some("v1.3.1-hydra.2") {
+    if hybrid && dest.file_name().and_then(|s| s.to_str()) .is_some_and(|v| matches!(v, "v1.3.1-hydra.2" | "v1.3.1-hydra.3")) {
         seed_hydra_night_history(dest)?;
+        if dest.ends_with("v1.3.1-hydra.3") {
+            let source = base.join("versions/v1.3.1-hydra.2/pipelines");
+            let imported = dest.join(".nexus-hydra2-history");
+            if source.join("drawn-pipelines.txt").is_file() && !imported.exists() {
+                merge_draw_history(&source, dest)?;
+                crate::atomic::atomic_write_str(&imported, "1")?;
+            }
+        }
+        let migrated = dest.join(".nexus-hybrid-history-v13");
+        let previous = base.join("versions/v1.3.1-test1-vodka.1/pipelines");
+        if !migrated.exists() && previous.join("drawn-pipelines.txt").is_file() {
+            merge_draw_history(&previous, dest)?;
+            crate::atomic::atomic_write_str(&migrated, "1")?;
+        }
     }
     if marker.is_file() { return Ok(()); }
     update("scan", 0, 0);
@@ -585,11 +599,15 @@ fn seed_hydra_night_history(dest: &Path) -> AppResult<()> {
 }
 
 fn inherit_test1_draw_history(base: &Path, dest: &Path) -> AppResult<()> {
+    merge_draw_history(&base.join("versions/v1.3.1-rc.3-test1/pipelines"), dest)
+}
+
+fn merge_draw_history(source: &Path, dest: &Path) -> AppResult<()> {
     use std::collections::BTreeSet;
     // The test1-derived hybrid uses the same 128-bit pipeline keys. These lists
     // are hints only. Never import serialized pipeline descriptors or mutable stores.
     for name in ["drawn-pipelines.txt", "quad-pipelines.txt"] {
-        let src = base.join("versions/v1.3.1-rc.3-test1/pipelines").join(name);
+        let src = source.join(name);
         if !src.is_file() { continue; }
         let target = dest.join("pipelines").join(name);
         let mut content = if target.exists() { fs::read_to_string(&target)? } else { String::new() };
@@ -611,6 +629,24 @@ fn inherit_test1_draw_history(base: &Path, dest: &Path) -> AppResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn previous_hybrid_history_survives_upgrade_without_rescan() {
+        let tmp = tempfile::tempdir().unwrap();
+        let old = tmp.path().join("versions/v1.3.1-test1-vodka.1/pipelines");
+        fs::create_dir_all(&old).unwrap();
+        let key = "12345678123456781234567812345678";
+        fs::write(old.join("drawn-pipelines.txt"), format!("{key}\ninvalid\n")).unwrap();
+        let dest = tmp.path().join("versions/v1.3.1-hydra.2");
+        fs::create_dir_all(&dest).unwrap();
+        fs::write(dest.join(".nexus-launch-cache-v1"), "1").unwrap();
+        for _ in 0..2 {
+            prepare_launch_cache(tmp.path(), &dest, true, |_,_,_| panic!("rescan")).unwrap();
+        }
+        let result = fs::read_to_string(dest.join("pipelines/drawn-pipelines.txt")).unwrap();
+        assert_eq!(result.lines().filter(|k| *k == key).count(), 1);
+        assert!(!result.contains("invalid"));
+    }
 
     #[test]
     fn night_history_augments_completed_cache_once() {

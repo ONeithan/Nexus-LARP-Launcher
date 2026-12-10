@@ -1,0 +1,41 @@
+--- a/crates/larp-gpu/src/pipeline/make.rs
++++ b/crates/larp-gpu/src/pipeline/make.rs
+@@ -937,11 +937,11 @@
+     let waited = started.elapsed();
+     BLOCKED_US.fetch_add(waited.as_micros() as u64, Ordering::Relaxed);
+     if long_in_play(waited, holding_input()) {
+-        // Said for the first 16 and then at each power of two: which pipeline
++        // Record every qualifying wait, including which pipeline
+         // a frame of the world stood for, and whether this thread made it.
+         static SAID: AtomicU64 = AtomicU64::new(0);
+         let nth = SAID.fetch_add(1, Ordering::Relaxed) + 1;
+-        if nth <= 16 || nth.is_power_of_two() {
++        {
+             let (from_blob, compiled) = super::blobs::in_play_counts();
+             tracing::info!(
+                 ms = waited.as_millis() as u64,
+@@ -1394,6 +1394,24 @@
+         && world_load_admits(&p)
+     {
+         p.world.store(true, Ordering::Relaxed);
++    }
++    // A cached blob still needs a live driver PSO. If the title encounters
++    // it again during play, let a worker start before the first draw.
++    // Only one reservation per pipeline, bounded for the process lifetime.
++    static IN_PLAY_PREFETCH: AtomicU64 = AtomicU64::new(0);
++    if PHASES_DONE.load(Ordering::Relaxed) && p.warmed.load(Ordering::Relaxed)
++        && !p.world.load(Ordering::Relaxed) && !p.computes()
++        && p.asked.load(Ordering::Relaxed) == u64::MAX && keep_drawn_pipelines_enabled()
++        && IN_PLAY_PREFETCH.load(Ordering::Relaxed) < 96
++    {
++        refresh_drawn_commit_guard();
++        if !DRAWN_COMMIT_LOW.load(Ordering::Relaxed)
++            && p.world.compare_exchange(false, true, Ordering::Relaxed, Ordering::Relaxed).is_ok()
++            && IN_PLAY_PREFETCH.fetch_update(Ordering::Relaxed, Ordering::Relaxed,
++                |n| (n < 96).then_some(n + 1)).is_err()
++        {
++            p.world.store(false, Ordering::Relaxed);
++        }
+     }
+     queue(&p);
+     // `LARP_QUAD_PREWARM`: a creation before the render phases (the menu's
