@@ -502,6 +502,9 @@ pub fn prepare_launch_cache(
     use std::path::PathBuf;
     fs::create_dir_all(dest)?;
     let marker = dest.join(".nexus-launch-cache-v1");
+    if hybrid && dest.file_name().and_then(|s| s.to_str()) == Some("v1.3.1-hydra.2") {
+        seed_hydra_night_history(dest)?;
+    }
     if marker.is_file() { return Ok(()); }
     update("scan", 0, 0);
     let mut sources = vec![base.to_path_buf()];
@@ -558,6 +561,29 @@ pub fn prepare_launch_cache(
     Ok(())
 }
 
+// Exact PSOs that blocked a draw for 311-1273 ms in the hydra.2 driving trace.
+fn seed_hydra_night_history(dest: &Path) -> AppResult<()> {
+    let dir = dest.join("pipelines");
+    fs::create_dir_all(&dir)?;
+    let path = dir.join("drawn-pipelines.txt");
+    let mut history = match fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e.into()),
+    };
+    let original_len = history.len();
+    for key in ["806155f96cb8139c95be3d03cfd59a12", "b032045558d67c5d8bbc2f288a0e5f98",
+                "24a72e573cd6526bc426f5e68e1e0aea", "23cb82853ff0be41628879cdc527e343"] {
+        if !history.lines().any(|line| line == key) {
+            if !history.is_empty() && !history.ends_with('\n') { history.push('\n'); }
+            history.push_str(key);
+            history.push('\n');
+        }
+    }
+    if history.len() != original_len { crate::atomic::atomic_write_str(&path, &history)?; }
+    Ok(())
+}
+
 fn inherit_test1_draw_history(base: &Path, dest: &Path) -> AppResult<()> {
     use std::collections::BTreeSet;
     // The test1-derived hybrid uses the same 128-bit pipeline keys. These lists
@@ -585,6 +611,23 @@ fn inherit_test1_draw_history(base: &Path, dest: &Path) -> AppResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn night_history_augments_completed_cache_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dest = tmp.path().join("versions/v1.3.1-hydra.2");
+        fs::create_dir_all(dest.join("pipelines")).unwrap();
+        fs::write(dest.join(".nexus-launch-cache-v1"), "1").unwrap();
+        let path = dest.join("pipelines/drawn-pipelines.txt");
+        fs::write(&path, "existing").unwrap();
+        for _ in 0..2 {
+            prepare_launch_cache(tmp.path(), &dest, true, |_,_,_| panic!("unexpected scan")).unwrap();
+        }
+        let history = fs::read_to_string(path).unwrap();
+        assert_eq!(history.lines().count(), 5);
+        assert_eq!(history.lines().next(), Some("existing"));
+        assert!(history.lines().any(|key| key == "23cb82853ff0be41628879cdc527e343"));
+    }
 
     #[test]
     fn launch_seed_reports_remaining_and_reuses_completed_cache() {
